@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>webui inventory</title>
+<link rel="stylesheet" href="inventory.css">
+</head>
+<body>
+	<main class="inv">
+		<header class="top">
+			<div class="title">ИНВЕНТАРЬ <span class="sub">HTML · webui</span></div>
+			<input id="search" class="search" type="text" placeholder="Поиск: название или секция…" autocomplete="off">
+			<select id="sort" class="sort">
+				<option value="cat">По категории</option>
+				<option value="name">По названию</option>
+				<option value="weight">По весу ↓</option>
+				<option value="cost">По цене ↓</option>
+				<option value="cond">По состоянию ↑</option>
+			</select>
+			<label class="stress"><input id="icons3d" type="checkbox" checked> 3D</label>
+			<label class="stress"><input id="stress" type="checkbox"> Стресс ×20</label>
+			<div class="fps" title="кадры игры в секунду / моделей в окнах">игра <span id="gfps">--</span> fps · <span id="models">0</span> 3D</div>
+			<div class="fps" title="кадры страницы в секунду"><span id="fps">--</span> fps стр.</div>
+			<button class="close" id="close" title="Esc">✕</button>
+		</header>
+
+		<nav class="cats" id="cats"></nav>
+
+		<section class="grid-wrap" id="grid-wrap">
+			<div class="grid" id="grid"></div>
+			<div class="empty" id="empty" hidden>Ничего не найдено</div>
+		</section>
+
+		<aside class="details" id="details">
+			<div class="d-empty">Выбери предмет</div>
+		</aside>
+
+		<footer class="bottom">
+			<div class="weight">
+				<span>Вес</span>
+				<div class="wbar"><div class="wfill" id="wfill"></div></div>
+				<span id="wtext">0 / 0 кг</span>
+			</div>
+			<div class="money"><span id="money">0</span> RU</div>
+			<div class="count"><span id="count">0</span> предметов, в DOM <span id="nodes">0</span> карточек</div>
+		</footer>
+	</main>
+	<script src="inventory.js"></script>
+</body>
+</html>

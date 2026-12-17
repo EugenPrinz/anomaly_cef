@@ -1,0 +1,193 @@
+-- [ext:webui] webui_kit_addons: the manager of the webui addons - a page of the kit (kit/pages/addons.html) where the
+-- player turns addons off and on and sets the dangerous permissions of each one (ask / on / off).
+--
+-- Opened from the main menu (a native button added through the callback main_menu_on_init, the menu itself is not
+-- changed) and in the game from the showcase of the kit (or webui_kit_addons.open() from any Lua).
+--
+-- Only a page of the GAME may change anything: every message is checked to come from this view and from a page that
+-- is not an addon's (webui_bridge.source(view) == "core"); addons have no way to call it.
+--
+-- Page <-> Lua (replies are kit.res, so the page uses bridge.rpc):
+--   { type = "addons.list", rid }                      -> { can_toggle, can_perm, addons = { ... }, conflicts = { lines } }
+--   { type = "addons.perm", rid, folder, perm, state }  "ask" | "on" | "off" | "default" - at once (webui.set_permission)
+--   { type = "addons.apply", rid, enabled = { folder = bool, ... } }   the switches, all in one frame: the engine
+--                                                      applies them at its next update with ONE reload of the registry
+--                                                      and every open view (this page too: it gets "reloaded")
+--   { type = "addons.close" }                           the page closes itself
+-- Lua -> page: { type = "addons.changed" } (an addon switched or a permission changed elsewhere: ask the list again)
+--
+-- The engine side (stage 1a): webui.addons() (+ enabled, description, windows, hud, extends when present),
+-- webui.addon_enabled / webui.set_addon_enabled, webui.permission_state / webui.set_permission, webui.reload.
+-- Without set_addon_enabled the toggles are shown read-only.
+
+VIEW = "kit-addons"
+local PAGE = "kit/pages/addons.html"
+
+-- the permissions the player decides about (the rest are on when declared)
+local DANGEROUS = { ["inventory.write"] = true, ["money.write"] = true, ["actor.write"] = true, ["spawn"] = true,
+	["world.write"] = true, ["network"] = true }
+local STATES = { ask = true, on = true, off = true, default = true }
+
+local opened_from_menu = false
+
+local function send(m) webui_bridge.send(VIEW, m) end
+local function reply(rid, ok, data)
+	if ok then send({ type = "kit.res", rid = rid, ok = true, data = data })
+	else send({ type = "kit.res", rid = rid, ok = false, error = data }) end
+end
+
+local function core_page(view)
+	if view ~= VIEW then return false end
+	if webui_bridge.source then return webui_bridge.source(view) == "core" end
+	return true -- an engine without senders: only the pages of the build reach this view
+end
+
+local function list_of(t) return type(t) == "table" and t or {} end
+
+-- an addon as the page shows it
+local function addon_info(a, windows, conflicts)
+	local folder = a.folder or ""
+	local enabled = a.enabled
+	if enabled == nil and webui.addon_enabled then enabled = webui.addon_enabled(folder) end
+	if enabled == nil then enabled = true end
+	-- what it adds: the registry says it (windows/hud/extends), else the windows whose page lies in its folder
+	local wins = {}
+	for _, id in ipairs(list_of(a.windows)) do wins[#wins + 1] = id end
+	if #wins == 0 then
+		for id, w in pairs(windows) do
+			if type(w) == "table" and type(w.page) == "string" and w.page:sub(1, #folder + 9) == "addons/" .. folder .. "/" then
+				wins[#wins + 1] = id
+			end
+		end
+		table.sort(wins)
+	end
+	local perms = {}
+	for _, p in ipairs(list_of(a.permissions)) do
+		local st = webui.permission_state and webui.permission_state(folder, p) or "on"
+		perms[#perms + 1] = { name = p, state = st, dangerous = DANGEROUS[p] or false }
+	end
+	local mine = {}
+	for _, line in ipairs(conflicts) do
+		if line:find(folder, 1, true) or (a.name and a.name ~= "" and line:find(a.name, 1, true)) then mine[#mine + 1] = line end
+	end
+	return {
+		folder = folder, name = (a.name and a.name ~= "") and a.name or folder, version = a.version or "", author = a.author or "",
+		description = a.description or "", priority = a.priority or 0, error = a.error or "",
+		enabled = enabled,
+		theme = (a.theme or "") ~= "", module = (a.module or "") ~= "", pages = list_of(a.pages),
+		windows = wins, hud = list_of(a.hud), extends = list_of(a.extends),
+		permissions = perms, conflicts = mine,
+	}
+end
+
+function list()
+	local ok, addons = pcall(webui_bridge.addons)
+	local okw, windows = pcall(webui_bridge.windows)
+	local okc, conflicts = pcall(webui_bridge.conflicts)
+	addons = ok and type(addons) == "table" and addons or {}
+	windows = okw and type(windows) == "table" and windows or {}
+	conflicts = okc and type(conflicts) == "table" and conflicts or {}
+	local out = {}
+	for _, a in ipairs(addons) do
+		if type(a) == "table" then out[#out + 1] = addon_info(a, windows, conflicts) end
+	end
+	return { can_toggle = webui.set_addon_enabled ~= nil, can_perm = webui.set_permission ~= nil, addons = out,
+		conflicts = conflicts, dangerous = (function() local t = {} for p in pairs(DANGEROUS) do t[#t + 1] = p end table.sort(t) return t end)() }
+end
+
+local function known_addon(folder)
+	if type(folder) ~= "string" or folder == "" or #folder > 64 or not folder:find("^[%w_%.%-]+$") then return false end
+	local ok, addons = pcall(webui_bridge.addons)
+	for _, a in ipairs(ok and addons or {}) do if a.folder == folder then return true end end
+	return false
+end
+
+local function on_message(view, m)
+	if type(m) ~= "table" or type(m.type) ~= "string" or m.type:sub(1, 7) ~= "addons." then return end
+	if not core_page(view) then
+		printf("! webui_kit_addons: %s from a page that is not the game's (%s) - refused", m.type, tostring(webui_bridge.source and webui_bridge.source(view)))
+		if m.rid then webui_bridge.send(view, { type = "kit.res", rid = m.rid, ok = false, error = "not allowed" }) end
+		return
+	end
+	local t = m.type
+	if t == "addons.list" then
+		local ok, data = pcall(list)
+		reply(m.rid, ok, ok and data or tostring(data))
+	elseif t == "addons.perm" then
+		if not webui.set_permission then return reply(m.rid, false, "no permissions in this engine") end
+		if not known_addon(m.folder) or type(m.perm) ~= "string" or not DANGEROUS[m.perm] or not STATES[m.state] then
+			return reply(m.rid, false, "bad permission")
+		end
+		local ok, err = pcall(webui.set_permission, m.folder, m.perm, m.state)
+		reply(m.rid, ok, ok and { state = webui.permission_state and webui.permission_state(m.folder, m.perm) or m.state } or tostring(err))
+	elseif t == "addons.apply" then
+		if not webui.set_addon_enabled then return reply(m.rid, false, "the engine can not turn addons off yet") end
+		local changes = type(m.enabled) == "table" and m.enabled or {}
+		local bad = {}
+		for folder, on in pairs(changes) do
+			if not known_addon(folder) or type(on) ~= "boolean" then bad[#bad + 1] = tostring(folder) end
+		end
+		if #bad > 0 then return reply(m.rid, false, "bad addon: " .. table.concat(bad, ", ")) end
+		-- all in this frame: the engine reloads ONCE at its next update (no reload call here - it would be a second one)
+		local n = 0
+		for folder, on in pairs(changes) do
+			local ok, err = pcall(webui.set_addon_enabled, folder, on)
+			if not ok then return reply(m.rid, false, tostring(err)) end
+			n = n + 1
+		end
+		reply(m.rid, true, { changed = n })
+	elseif t == "addons.close" then
+		close()
+	end
+end
+
+function close()
+	if not webui or not webui.is_open(VIEW) then return end
+	webui.close(VIEW) -- (releases the focus and the menu mode)
+	opened_from_menu = false
+end
+
+-- open the manager: over the main menu (no level, or the menu shown) or over the game
+function open()
+	if not webui or not webui.available() then
+		if actor_menu and level.present() then actor_menu.set_msg(1, "webui: " .. (webui and webui.last_error() or "no module"), 4) end
+		return false
+	end
+	local in_menu = (webui.in_menu and webui.in_menu()) or not level.present()
+	opened_from_menu = in_menu
+	if not webui.is_open(VIEW) then webui.open(VIEW, PAGE) end
+	if webui.hidden then webui.hidden(VIEW, false) end
+	if in_menu and webui.menu then webui.menu(VIEW, true) end
+	webui.hud(VIEW, true)
+	webui.focus(VIEW, true)
+	return true
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the main menu: one native button, added through the callback the menu fires (ui_main_menu: main_menu_on_init)
+
+local function on_main_menu(menu)
+	if not menu or menu.webui_addons_btn then return end
+	local ok, err = pcall(function()
+		local xml = CScriptXmlInit()
+		xml:ParseFile("ui_webui_kit_mm.xml")
+		local btn = xml:Init3tButton("btn_webui_addons", menu)
+		menu.webui_addons_btn = btn
+		menu:Register(btn, "btn_webui_addons")
+		menu:AddCallback("btn_webui_addons", ui_events.BUTTON_CLICKED, function() open() end, menu)
+	end)
+	if not ok then printf("! webui_kit_addons: the main menu button: %s", tostring(err)) end
+end
+
+function on_game_start()
+	if not webui or not webui_bridge then return end
+	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("on_webui_message", on_message)
+	RegisterScriptCallback("on_webui_event", function(view, kind)
+		if view == VIEW and (kind == "closed" or kind == "load_error") then opened_from_menu = false end
+		-- an addon switched (after the engine's reload; view "") or a permission changed (the console, the consent
+		-- page): the open page asks the list again. On "reloaded" the page reloads itself and asks it on its own
+		if (kind == "addons" or kind == "permission") and webui.is_open(VIEW) then send({ type = "addons.changed" }) end
+	end)
+	RegisterScriptCallback("main_menu_on_init", on_main_menu)
+end

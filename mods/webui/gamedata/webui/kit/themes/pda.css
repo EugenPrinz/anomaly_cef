@@ -1,0 +1,22 @@
+/* webui kit theme "pda": the green screen of a PDA. A theme only redefines --kit-* variables. */
+:root {
+	--kit-bg: rgba(8, 18, 12, 0.93);
+	--kit-bg-2: rgba(16, 34, 22, 0.93);
+	--kit-bg-3: rgba(24, 52, 32, 0.95);
+	--kit-bg-overlay: rgba(8, 20, 12, 0.97);
+	--kit-line: rgba(110, 220, 130, 0.30);
+	--kit-line-soft: rgba(110, 220, 130, 0.10);
+	--kit-grid-line: rgba(110, 220, 130, 0.12);
+	--kit-text: #c8f0c8;
+	--kit-muted: #7fae86;
+	--kit-dim: #4f7656;
+	--kit-accent: #6edc82;
+	--kit-accent-text: #06140a;
+	--kit-accent-soft: rgba(110, 220, 130, 0.12);
+	--kit-accent-hover: rgba(110, 220, 130, 0.20);
+	--kit-font: "Consolas", "Lucida Console", monospace;
+	--kit-head-spacing: 3px;
+	--kit-radius: 2px;
+	--kit-radius-sm: 1px;
+	--kit-radius-lg: 3px;
+}

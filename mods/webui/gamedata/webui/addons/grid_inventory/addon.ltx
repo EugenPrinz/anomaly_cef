@@ -1,0 +1,18 @@
+; [ext:webui] grid_inventory: the player's inventory as grids of containers (a TEST of a deep rework as an addon).
+; Items take W x H cells, turn, lie in pockets, a lining, the pouches of the worn outfit and the backpack; equipment
+; around a figure; stacks, splitting, quick moves, search. The game's inventory stays vanilla (one ruck): the places
+; of the items are this addon's data in the save (game.storage). See README.md.
+; Off: webui_window inventory native, or switch the addon off - the native inventory is untouched either way.
+
+[addon]
+name        = Сеточный инвентарь (тест)
+version     = 0.1
+author      = webui
+priority    = 100
+requires    = 2
+; inventory.write: put on / take off / use / drop / unload, ammo boxes merge and split, quick slots (asked once);
+; storage: the places of the items in the save game
+permissions = inventory.write, storage
+
+[windows]
+inventory   = inventory.html

@@ -1,0 +1,416 @@
+-- [ext:webui] The Lua half of the addon "hud_fx" (gamedata\webui\addons\hud_fx\): HUD screen effects as WebGL shaders
+-- on a transparent full-screen page - a test of what shaders and full-screen animation cost in webui.
+--
+-- The engine opens the page itself in a level (addon.ltx [hud] hud_fx = fx.html). This script gives it what the SDK
+-- does not have, and nothing else:
+--   * the state of the actor ~20 times a second, only when it changed (hud_fx.state): the CSS variables of webui_bridge
+--     are rounded to 0.01 and sent 4 times a second, and have no emission phase, psi storm, rain or visor;
+--   * the hits with a direction (hud_fx.hit): actor_on_before_hit (the type, the direction) + actor_on_hit_callback
+--     (the hit really happened); the SDK event actor_hit has no direction;
+--   * the visibility: the page is drawn only while the game shows its HUD (main_hud_shown(): no inventory, PDA,
+--     dialog, scope, cutscene; alive), and not at all while the page says it is idle (no effect runs): then the
+--     view is hidden (webui.hidden: no paints, no requestAnimationFrame) - the addon costs nothing when nothing happens;
+--   * F6 in a level: the settings panel (the view takes the mouse; Esc or Done gives it back);
+--   * the bench (button Bench in the panel, or webui_hud_fx.bench()): every effect alone and all together at canvas
+--     scale 1 and 0.5, game frame times + webui.stats of the view, one log line each (see README.md).
+--     From Lua: webui_hud_fx.bench_start() / webui_hud_fx.bench_stop(); webui_hud_fx.settings() - the panel.
+
+local VIEW = "hud_fx"        -- the view of the widget (addon.ltx [hud]); also the addon folder
+local PANEL_KEY = "DIK_F6"   -- F6 is free in Anomaly's default binds (F5 quick save, F7 custom17, F8 hud_web editor)
+local STATE_MS = 50          -- the state at most 20 times a second (only when it changed)
+local HIT_GAP_MS = 150       -- one kind of hit at most this often (anomaly ticks, fire: hits every frame)
+
+local ready = false          -- the page said hud_fx.ready (after each load)
+local idle = true            -- the page says no effect runs
+local panel = false          -- the settings panel is open (the view has the mouse)
+local shown = nil            -- the view is drawn now
+local next_state, next_vis, next_ping = 0, 0, 0
+local last_state = ""
+local pending_hit = nil      -- from actor_on_before_hit: { kind, dir, t }
+local last_hit_at = {}       -- kind -> time_global of the last hit sent
+local bench = nil            -- the bench running (see below)
+
+local function enc(t) return webui_bridge.json_encode(t) end
+local function send_raw(s) if webui.is_open(VIEW) then webui.send(VIEW, s) end end
+local function send(t) send_raw(enc(t)) end
+local function tc() return device():time_continual() end   -- real ms (the game time runs 10x in an emission)
+local function r3(v) return math.floor((tonumber(v) or 0) * 1000 + 0.5) / 1000 end
+local function clamp01(v) v = tonumber(v) or 0 return v < 0 and 0 or v > 1 and 1 or v end
+
+------------------------------------------------------------------------------------------------------------------
+-- the state
+
+local function emission()
+	-- seconds since the emission began (real seconds: the game time runs 10x during it), its length; -1 - none
+	local sec, len = -1, 222
+	pcall(function()
+		local sm = surge_manager and surge_manager.get_surge_manager and surge_manager.get_surge_manager()
+		if sm and sm.started and sm.inited_time then
+			sec = game.get_game_time():diffSec(sm.inited_time) / level.get_time_factor()
+			len = sm.surge_time or len
+		end
+	end)
+	return sec, len
+end
+
+local function psi_storm()
+	local ok, on = pcall(function() return psi_storm_manager and psi_storm_manager.is_started and psi_storm_manager.is_started() end)
+	return ok and on and 1 or 0
+end
+
+local function rain()
+	-- the density of the rain of the weather x how much the actor is under the sky (rain_hemi: 0 under a roof)
+	local ok, v = pcall(function() return (level.rain_factor() or 0) * clamp01(level.rain_hemi()) end)
+	return ok and clamp01(v) or 0
+end
+
+local function mask()
+	-- the visor overlay of actor_effects (a helmet or a suit with a glass; the option "mask HUD" on); the respirator
+	local m, r = 0, 0
+	pcall(function()
+		if actor_effects.is_mask_on and actor_effects.is_mask_on() then m = 1 end
+		if actor_effects.is_respi_on and actor_effects.is_respi_on() then r = 1 end
+	end)
+	return m, r
+end
+
+local function state()
+	local a = db.actor
+	local em, em_len = emission()
+	local m, respi = mask()
+	return {
+		type = "hud_fx.state",
+		hp = r3(a.health), rad = r3(clamp01(a.radiation)), psy = r3(clamp01(1 - (a.psy_health or 1))),
+		bleed = r3(clamp01(a.bleeding or 0)), st = r3(clamp01(a.power)),
+		em = em < 0 and -1 or math.floor(em * 10 + 0.5) / 10, em_len = em_len, storm = psi_storm(),
+		rain = r3(rain()), mask = m, respi = respi,
+	}
+end
+
+local function push_state(force)
+	if not db.actor then return end
+	local now = time_global()
+	if not force and now < next_state then return end
+	next_state = now + STATE_MS
+	local s = enc(state())
+	if force or s ~= last_state then last_state = s; send_raw(s) end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the hits
+
+local KIND = {}              -- hit type number -> name
+do
+	for _, n in ipairs({ "burn", "shock", "chemical_burn", "radiation", "telepatic", "wound", "fire_wound", "strike",
+		"explosion", "wound_2", "light_burn" }) do
+		local ok, v = pcall(function() return hit[n] end)
+		if ok and type(v) == "number" then KIND[v] = n end
+	end
+end
+
+-- the side the hit came from, in degrees from the camera (0 ahead, 90 right, 180 behind), nil - no direction
+local function rel_angle(v)
+	if not v then return nil end
+	local d = device().cam_dir
+	local fx, fz = d.x, d.z
+	local fl = math.sqrt(fx * fx + fz * fz)
+	local vl = math.sqrt(v.x * v.x + v.z * v.z)
+	if fl < 0.01 or vl < 0.05 then return nil end
+	fx, fz = fx / fl, fz / fl
+	local ahead = v.x * fx + v.z * fz
+	local right = v.x * fz - v.z * fx
+	return math.floor(math.deg(math.atan2(right, ahead)) + 0.5)
+end
+
+local function on_before_hit(shit, bone_id, flags)
+	if not shit then return end
+	local kind = KIND[shit.type] or "hit"
+	local src
+	local who = shit.draftsman
+	if who and db.actor and who:id() ~= db.actor:id() then
+		local p, a = who:position(), db.actor:position()
+		src = vector():set(p.x - a.x, p.y - a.y, p.z - a.z)
+	elseif shit.direction then
+		local d = shit.direction
+		src = vector():set(-d.x, -d.y, -d.z)   -- the hit flies along direction: it came from the other side
+	end
+	pending_hit = { kind = kind, dir = rel_angle(src), t = time_global() }
+end
+
+local function on_hit(obj, amount, local_dir, who, bone)
+	if not ready or not db.actor then return end
+	amount = tonumber(amount) or 0
+	local now = time_global()
+	local p = pending_hit
+	if p and now - p.t > 100 then p = nil end
+	pending_hit = nil
+	local kind = p and p.kind or "hit"
+	-- radiation and the psy field have effects of their own; tiny ticks are not hits
+	if kind == "radiation" or kind == "telepatic" or amount < 0.003 then return end
+	if last_hit_at[kind] and now - last_hit_at[kind] < HIT_GAP_MS then return end
+	last_hit_at[kind] = now
+	send({ type = "hud_fx.hit", a = r3(amount), d = p and p.dir or false, k = kind })
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the visibility
+
+local function hud_shown()
+	if not db.actor or not db.actor:alive() then return false end
+	if panel then return true end
+	return main_hud_shown and main_hud_shown() or false
+end
+
+local function set_shown(on)
+	if shown == on then return end
+	shown = on
+	if webui.is_open(VIEW) then
+		webui.hidden(VIEW, not on)   -- no paints while not seen
+		webui.hud(VIEW, on)
+	end
+end
+
+local function want_shown()
+	if not ready then return false end
+	if bench then return bench.show end
+	return hud_shown() and (panel or not idle)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the settings panel
+
+local function set_panel(on)
+	if on == panel then return end
+	if on and not ready then
+		actor_menu.set_msg(1, "HUD FX: the page is not loaded", 3)
+		return
+	end
+	panel = on
+	send({ type = "hud_fx.panel", on = on })
+	next_vis = 0
+	if on then
+		set_shown(true)
+		webui.focus(VIEW, true)
+	else
+		pcall(webui.focus, VIEW, false)
+	end
+end
+
+function settings() set_panel(not panel) end
+
+------------------------------------------------------------------------------------------------------------------
+-- the bench: per step the page shows one effect at full strength (or nothing), Lua measures the game frames and the
+-- counters of the view, the page its own frames; one log line per step, a table at the end.
+
+local BENCH_WARM_MS = 1500
+local BENCH_MEASURE_MS = 5000
+local BENCH_FX = { "idle", "clear", "hit", "bleed", "rad", "psy", "stamina", "emission", "rain", "cond", "all" }
+
+local function stats_now()
+	local ok, t = pcall(function() return webui_bridge.json_decode(webui.stats(VIEW)) end)
+	return ok and type(t) == "table" and t or {}
+end
+
+local function bench_steps()
+	local steps = { { fx = "hidden", scale = 1, fps = 60 } }
+	for _, scale in ipairs({ 1, 0.5 }) do
+		for _, fx in ipairs(BENCH_FX) do steps[#steps + 1] = { fx = fx, scale = scale, fps = 60 } end
+		steps[#steps + 1] = { fx = "all", scale = scale, fps = 30 }
+	end
+	return steps
+end
+
+local function bench_log(s)
+	printf("~ hud_fx bench | %s", s)
+end
+
+local function bench_begin_step()
+	local st = bench.steps[bench.i]
+	if not st then
+		bench_log("done: mode | fx | scale | fps cap || game fps | frame ms avg / p95 / max || paints/s | browser paint ms avg / max | shown/s | dropped | main ms || page fps | page js ms | page gpu ms | canvas")
+		for _, l in ipairs(bench.rows) do bench_log(l) end
+		send({ type = "hud_fx.bench", on = false })
+		bench = nil
+		next_vis = 0
+		actor_menu.set_msg(1, "HUD FX: bench done (log: ~ hud_fx bench; 'flush')", 5)
+		return
+	end
+	bench.step = st
+	bench.show = st.fx ~= "hidden"
+	bench.phase = "warm"
+	bench.until_t = tc() + BENCH_WARM_MS
+	set_shown(bench.show)
+	send({ type = "hud_fx.bench", on = true, fx = st.fx, scale = st.scale, fps = st.fps })
+end
+
+local function bench_measure_start()
+	bench.phase = "measure"
+	bench.until_t = tc() + BENCH_MEASURE_MS
+	bench.frames, bench.dts, bench.last_t, bench.hud_lost = 0, {}, nil, false
+	pcall(exec_console_cmd, "webui_stats")   -- resets the counters of webui_stats (the line at the end has this step)
+	bench.s0 = stats_now()
+	bench.t0 = tc()
+	send({ type = "hud_fx.perf_reset" })
+end
+
+local function bench_measure_end()
+	local t1 = tc()
+	local s1 = stats_now()
+	local s0 = bench.s0
+	local secs = math.max(0.001, (t1 - bench.t0) / 1000)
+	table.sort(bench.dts)
+	local n = #bench.dts
+	local sum = 0
+	for _, v in ipairs(bench.dts) do sum = sum + v end
+	local p95 = n > 0 and bench.dts[math.max(1, math.ceil(n * 0.95))] or 0
+	local mx = n > 0 and bench.dts[n] or 0
+	local function d(k) return (tonumber(s1[k]) or 0) - (tonumber(s0[k]) or 0) end
+	local paints = d("paints")
+	local paint_ms = paints > 0 and (((tonumber(s1.paint_ms) or 0) * (tonumber(s1.paints) or 0) - (tonumber(s0.paint_ms) or 0) * (tonumber(s0.paints) or 0)) / paints) or 0
+	local mf = d("main_frames")
+	local main_ms = mf > 0 and (((tonumber(s1.main_ms) or 0) * (tonumber(s1.main_frames) or 0) - (tonumber(s0.main_ms) or 0) * (tonumber(s0.main_frames) or 0)) / mf) or 0
+	local st = bench.step
+	bench.result = string.format("%s | %s | %.2f | %d || %.1f | %.2f / %d / %d || %.1f | %.2f / %.2f | %.1f | %d | %.3f%s",
+		tostring(s1.mode or "?"), st.fx, st.scale, st.fps,
+		bench.frames / secs, n > 0 and sum / n or 0, p95, mx,
+		paints / secs, paint_ms, tonumber(s1.paint_ms_max) or 0, d("shown") / secs, d("dropped"), main_ms,
+		bench.hud_lost and " (!) the HUD was hidden during the step" or "")
+	pcall(exec_console_cmd, "webui_stats")   -- this step in the words of the engine (frame -> screen, latency)
+	bench.phase = "perf"
+	bench.until_t = tc() + 1000
+	send({ type = "hud_fx.perf_req" })
+end
+
+local function bench_row(page)
+	local row = bench.result .. " || " .. (page or "- | - | - | -")
+	bench.rows[#bench.rows + 1] = row
+	bench_log(row)
+	bench.i = bench.i + 1
+	bench_begin_step()
+end
+
+local function bench_update()
+	local now = tc()
+	if bench.phase == "measure" then
+		if bench.last_t then bench.dts[#bench.dts + 1] = now - bench.last_t end
+		bench.last_t = now
+		bench.frames = bench.frames + 1
+		if not (main_hud_shown and main_hud_shown()) then bench.hud_lost = true end
+	end
+	if now < bench.until_t then return end
+	if bench.phase == "warm" then bench_measure_start()
+	elseif bench.phase == "measure" then bench_measure_end()
+	elseif bench.phase == "perf" then bench_row(nil) end   -- the page did not answer
+end
+
+function bench_start()
+	if bench then return end
+	if not ready then
+		actor_menu.set_msg(1, "HUD FX: the page is not loaded", 3)
+		return
+	end
+	if panel then set_panel(false) end
+	bench = { steps = bench_steps(), i = 1, rows = {} }
+	local s = stats_now()
+	bench_log(string.format("start: paint mode %s, %dx%d, %d steps of %.1f s; stand still, HUD on, game window in front",
+		tostring(s.mode or "?"), device().width, device().height, #bench.steps, (BENCH_WARM_MS + BENCH_MEASURE_MS) / 1000))
+	actor_menu.set_msg(1, "HUD FX: bench running (~3 min), do not touch the game", 5)
+	bench_begin_step()
+end
+
+function bench_stop()
+	if not bench then return end
+	send({ type = "hud_fx.bench", on = false })
+	bench = nil
+	next_vis = 0
+	bench_log("stopped")
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- callbacks
+
+local function reset_level_state()
+	ready, idle, panel, shown = false, true, false, nil
+	last_state, pending_hit, last_hit_at = "", nil, {}
+	if bench then bench = nil end
+end
+
+local function on_update()
+	if not db.actor then return end
+	local now = time_global()
+	if bench then bench_update() end
+	if ready then
+		if now >= next_vis then
+			next_vis = now + 100
+			set_shown(want_shown())
+		end
+		push_state(false)
+	end
+	-- the page said ready before Lua was listening (the load order of the level, a reset): ask again, once a second
+	if not ready and now >= next_ping and webui.is_open(VIEW) then
+		next_ping = now + 1000
+		send({ type = "hud_fx.ping" })
+	end
+end
+
+local function on_message(m)
+	if type(m) ~= "table" or type(m.type) ~= "string" then return end
+	if webui_bridge.source and webui_bridge.source(VIEW) ~= VIEW then return end -- only the page of this addon
+	if m.type == "hud_fx.ready" then
+		ready = true
+		idle = m.idle ~= false
+		shown = nil
+		next_vis = 0
+		last_state = ""
+		push_state(true)
+		if panel then send({ type = "hud_fx.panel", on = true }) end
+	elseif m.type == "hud_fx.idle" then
+		idle = m.on and true or false
+		-- waking up: show at once (this frame), the page already draws
+		if not idle and ready and not bench and hud_shown() then set_shown(true) end
+	elseif m.type == "hud_fx.panel_done" then
+		set_panel(false)
+	elseif m.type == "hud_fx.bench_start" then
+		bench_start()
+	elseif m.type == "hud_fx.bench_stop" then
+		bench_stop()
+	elseif m.type == "hud_fx.perf" then
+		if bench and bench.phase == "perf" then
+			bench_row(string.format("%.1f | %.3f | %s | %s", tonumber(m.fps) or 0, tonumber(m.js) or 0,
+				m.gpu and string.format("%.3f", tonumber(m.gpu) or 0) or "-", tostring(m.canvas or "?")))
+		end
+	end
+end
+
+local function on_event(kind)
+	if kind == "loaded" or kind == "reloaded" then
+		ready = false          -- the new page says when it is ready
+		shown = nil
+		idle = true
+		last_state = ""
+	elseif kind == "load_error" or kind == "closed" then
+		ready, shown, panel = false, nil, false
+		if bench then bench = nil end
+	elseif kind == "blur" then
+		-- Esc: the engine took the mouse back
+		if panel then panel = false; send({ type = "hud_fx.panel", on = false }); next_vis = 0 end
+	end
+end
+
+local function on_key_press(dik)
+	if dik == DIK_keys[PANEL_KEY] and db.actor and not bench and main_hud_shown and main_hud_shown() then set_panel(not panel) end
+end
+
+function on_game_start()
+	if not webui then return end -- an engine without webui
+	webui_bridge.on(VIEW, on_message)
+	webui_bridge.on_events(VIEW, on_event)
+	RegisterScriptCallback("actor_on_first_update", reset_level_state)
+	RegisterScriptCallback("actor_on_update", on_update)
+	RegisterScriptCallback("actor_on_net_destroy", reset_level_state)
+	RegisterScriptCallback("actor_on_before_hit", on_before_hit)
+	RegisterScriptCallback("actor_on_hit_callback", on_hit)
+	RegisterScriptCallback("GUI_on_show", function() next_vis = 0 end)
+	RegisterScriptCallback("GUI_on_hide", function() next_vis = 0 end)
+	RegisterScriptCallback("on_key_press", on_key_press)
+end

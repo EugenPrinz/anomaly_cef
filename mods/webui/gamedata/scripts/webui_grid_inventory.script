@@ -1,0 +1,186 @@
+-- [ext:webui] grid_inventory addon (gamedata\webui\addons\grid_inventory\): the Lua part, only for what the JS SDK of
+-- the kit can not do. The page is the "inventory" window of the addon; it reads the inventory with the kit
+-- (game.inventory), changes it with the SDK (actor.equip / unequip / use / drop / item.unload) and keeps the places of the
+-- items in its own storage in the save (game.storage). This script answers only the page of this addon
+-- (webui_bridge.source(view) == ADDON) and changes the game only after the player allowed inventory.write.
+--
+--   page -> Lua  { type = "grid_inventory.state" }                   -> { type = "grid_inventory.state", quick, belt_max }
+--                { type = "grid_inventory.secs", secs = {...} }      -> { type = "grid_inventory.secinfo", info = { sec = {...} } }
+--                { type = "grid_inventory.merge", tag, from, to }    ammo: rounds of box `from` into box `to` (same section)
+--                { type = "grid_inventory.split", tag, id, n }       ammo: n rounds of box `id` into a new box
+--                { type = "grid_inventory.quick", tag, i, sec }      quick slot i (0..3) = section (console slot_<i>)
+--   Lua -> page  { type = "grid_inventory.done", tag, ok, error, id } (id: the new box of a split)
+--
+-- Nothing here runs unless the page asks: no callbacks of the game are taken, the native inventory is not touched.
+
+local ADDON = "grid_inventory"
+local PREFIX = ADDON .. "."
+local SEC_MAX = 256          -- sections in one secs question
+local OPS_PER_SEC = 20       -- changes a second (merge / split / quick)
+
+local ops_window, ops_count = 0, 0
+
+local function send(view, t)
+	if webui.is_open(view) then webui_bridge.send(view, t) end
+end
+
+local function safe(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if ok then return v end
+end
+
+local function valid_sec(sec)
+	return type(sec) == "string" and #sec > 0 and #sec <= 128 and sec:match("^[%w_%.%-]+$") ~= nil
+		and ini_sys:section_exist(sec)
+end
+
+-- an item of the actor by id (a number from the page)
+local function own(id)
+	id = tonumber(id)
+	if not id or id ~= math.floor(id) or id < 1 or id > 65534 then return nil end
+	local obj = level.object_by_id(id)
+	local parent = obj and obj:parent()
+	if parent and parent:id() == AC_ID then return obj end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- reads
+
+local function quick_slots()
+	local t = {}
+	for i = 0, 3 do
+		local s = safe(get_console_cmd, 0, "slot_" .. i)
+		t[#t + 1] = (type(s) == "string" and s ~= "(NULL)") and s or ""
+	end
+	return t
+end
+
+-- the artefacts the worn outfit takes (with its upgrades): what the native inventory uses
+local function belt_max()
+	local outfit = db.actor:item_in_slot(7)
+	if not outfit then return 0 end
+	local n = safe(function() return outfit:cast_CustomOutfit():get_artefact_count() end)
+	if type(n) ~= "number" then n = SYS_GetParam(2, outfit:section(), "artefact_count") or 0 end
+	return n
+end
+
+local function state(view)
+	send(view, { type = PREFIX .. "state", quick = quick_slots(), belt_max = belt_max() })
+end
+
+-- what the page needs of a section and the kit does not give: the base slot (1..13, 0 - none), the artefacts of an
+-- outfit, the extra carry weight (backpacks, outfits: the size of their grids), the box size of ammo, kind and class
+local function sec_info(sec)
+	local slot = SYS_GetParam(2, sec, "slot", -1) or -1
+	return {
+		slot = slot + 1,
+		art = SYS_GetParam(2, sec, "artefact_count", 0) or 0,
+		aiw = SYS_GetParam(2, sec, "additional_inventory_weight", 0) or 0,
+		box = SYS_GetParam(2, sec, "box_size", 0) or 0,
+		kind = SYS_GetParam(0, sec, "kind") or "",
+		cls = SYS_GetParam(0, sec, "class") or "",
+		quick = IsItem("consumable", sec) and true or false,
+	}
+end
+
+local function secs(view, list)
+	local info = {}
+	if type(list) == "table" then
+		local n = 0
+		for _, sec in ipairs(list) do
+			n = n + 1
+			if n > SEC_MAX then break end
+			if valid_sec(sec) then
+				local ok, t = pcall(sec_info, sec)
+				if ok then info[sec] = t end
+			end
+		end
+	end
+	send(view, { type = PREFIX .. "secinfo", info = info })
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- changes (after inventory.write)
+
+local function merge(m)
+	local from, to = own(m.from), own(m.to)
+	if not from or not to or from:id() == to:id() then return false, "no such items" end
+	if not IsAmmo(from) or not IsAmmo(to) then return false, "not ammo" end
+	if from:section() ~= to:section() then return false, "not the same ammo" end
+	local box = SYS_GetParam(2, to:section(), "box_size", 0) or 0
+	local cf, ct = from:ammo_get_count(), to:ammo_get_count()
+	local take = math.min(cf, box - ct)
+	if take <= 0 then return false, "the box is full" end
+	to:ammo_set_count(ct + take)
+	if cf - take <= 0 then
+		alife_release_id(from:id())
+	else
+		from:ammo_set_count(cf - take)
+	end
+	return true
+end
+
+local function split(m)
+	local obj = own(m.id)
+	if not obj or not IsAmmo(obj) then return false, "not ammo" end
+	local n = tonumber(m.n)
+	local count = obj:ammo_get_count()
+	if not n or n ~= math.floor(n) or n < 1 or n >= count then return false, "bad amount" end
+	local se = alife_create_item(obj:section(), db.actor, { ammo = n })
+	if not se then return false, "no new box" end
+	obj:ammo_set_count(count - n)
+	return true, nil, se.id
+end
+
+local function quick(view, m)
+	local i = tonumber(m.i)
+	if not i or i ~= math.floor(i) or i < 0 or i > 3 then return false, "bad slot" end
+	if not valid_sec(m.sec) or not IsItem("consumable", m.sec) then return false, "not a consumable" end
+	exec_console_cmd("slot_" .. i .. " " .. m.sec)
+	state(view)
+	return true
+end
+
+local CHANGES = { merge = merge, split = split, quick = quick }
+
+local function change(view, kind, m)
+	local now = time_global()
+	if now - ops_window > 1000 then ops_window, ops_count = now, 0 end
+	ops_count = ops_count + 1
+	local function done(ok, err, id)
+		send(view, { type = PREFIX .. "done", tag = m.tag, ok = ok and true or false, error = err, id = id })
+	end
+	if ops_count > OPS_PER_SEC then return done(false, "too many changes") end
+	webui_bridge.ask_permission(view, ADDON, "inventory.write", function(granted)
+		if not granted then return done(false, "inventory.write is not allowed") end
+		if not db.actor or not webui.is_open(view) then return end
+		local ok, a, b, c = pcall(CHANGES[kind], kind == "quick" and view or m, m)
+		if not ok then
+			printf("! webui_grid_inventory %s: %s", kind, tostring(a))
+			return done(false, "failed")
+		end
+		done(a, b, c)
+	end)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
+local function on_webui_message(view, m)
+	if type(m) ~= "table" or type(m.type) ~= "string" or m.type:sub(1, #PREFIX) ~= PREFIX then return end
+	-- only the page of this addon (another page could ask in our name otherwise)
+	if webui_bridge.source(view) ~= ADDON or not db.actor then return end
+	local kind = m.type:sub(#PREFIX + 1)
+	if kind == "state" then
+		state(view)
+	elseif kind == "secs" then
+		secs(view, m.secs)
+	elseif CHANGES[kind] then
+		change(view, kind, m)
+	end
+end
+
+function on_game_start()
+	if not webui or not webui_bridge then return end
+	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("on_webui_message", on_webui_message)
+end

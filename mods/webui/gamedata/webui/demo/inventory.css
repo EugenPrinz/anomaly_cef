@@ -1,0 +1,107 @@
+:root {
+	--bg: rgba(12, 14, 12, 0.92);
+	--panel: rgba(26, 30, 25, 0.95);
+	--line: rgba(214, 170, 76, 0.25);
+	--text: #e8e2d0;
+	--muted: #9d978a;
+	--accent: #d6aa4c;
+	--weapon: #d0583f;
+	--ammo: #c9a227;
+	--outfit: #5a8fbf;
+	--artefact: #9b6bd6;
+	--consumable: #6fbf5a;
+	--misc: #8a8a80;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--text);
+	font: 16px/1.4 "Segoe UI", Roboto, Arial, sans-serif; user-select: none; }
+
+/* the 3D models are drawn by the game UNDER the page: everything over a model's window must be transparent - no
+   shade over the screen, no background behind the grid; the world behind is blurred by the game (depth of field) */
+.inv {
+	position: absolute; inset: 60px 90px;
+	display: grid; grid-template-columns: 200px 1fr 320px; grid-template-rows: auto 1fr auto;
+	grid-template-areas: "top top top" "cats grid details" "bottom bottom bottom";
+	border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+	animation: pop-in 0.25s ease-out both;
+}
+.top, .cats, .details, .bottom { background: var(--bg); }
+
+.top { grid-area: top; display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.title { font-weight: 700; letter-spacing: 3px; color: var(--accent); white-space: nowrap; }
+.sub { font-weight: 400; letter-spacing: 0; color: var(--muted); font-size: 13px; margin-left: 6px; }
+.search { flex: 1; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+	border-radius: 8px; padding: 8px 12px; outline: none; user-select: text; }
+.search:focus { border-color: var(--accent); }
+.sort { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+.stress { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+.stress input { accent-color: var(--accent); }
+.fps { min-width: 70px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.close { font: inherit; font-size: 20px; color: var(--text); background: none; border: 0; border-radius: 8px; padding: 2px 10px; cursor: pointer; }
+.close:hover { background: rgba(214,170,76,0.15); }
+
+.cats { grid-area: cats; padding: 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.cat { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+	transition: background 0.15s; }
+.cat:hover { background: rgba(255,255,255,0.05); }
+.cat.active { background: rgba(214,170,76,0.16); color: var(--accent); }
+.cat i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.cat b { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 13px; }
+
+.grid-wrap { grid-area: grid; overflow: auto; padding: 14px; position: relative; }
+.grid-wrap::-webkit-scrollbar { width: 10px; }
+.grid-wrap::-webkit-scrollbar-thumb { background: rgba(214,170,76,0.3); border-radius: 5px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.card {
+	--c: var(--misc);
+	position: relative; height: 170px; border-radius: 10px; cursor: pointer;
+	display: flex; flex-direction: column; overflow: hidden;
+	border: 1px solid rgba(255,255,255,0.10);
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+	animation: card-in 0.3s ease both;
+}
+.card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); z-index: 1; }
+.card:hover { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+.card.selected { border-color: var(--accent); box-shadow: inset 0 0 0 2px rgba(214,170,76,0.6); }
+/* the window: the game draws the model here, under the page */
+.card .window { flex: 1; position: relative; background: transparent;
+	background-image: radial-gradient(circle at 50% 55%, rgba(255,255,255,0.05), transparent 70%); }
+.no3d .card .window { background: rgba(26,30,25,0.85); }
+.card .glyph { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 44px; height: 44px;
+	border-radius: 10px; display: grid; place-items: center; font-weight: 700; font-size: 18px; color: #111;
+	background: var(--c); opacity: 0.9; }
+.card.has3d .glyph { display: none; }
+.card .label { background: rgba(20,23,19,0.92); padding: 6px 10px 7px; }
+.card .name { font-size: 13px; line-height: 1.25; height: 1.25em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card .meta { display: flex; justify-content: space-between;
+	font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.card .cond { position: absolute; top: 10px; right: 10px; z-index: 1; width: 36px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.card .cond > div { height: 100%; background: linear-gradient(90deg, var(--weapon), var(--consumable)); }
+.c-weapon { --c: var(--weapon); } .c-ammo { --c: var(--ammo); } .c-outfit { --c: var(--outfit); }
+.c-artefact { --c: var(--artefact); } .c-consumable { --c: var(--consumable); } .c-misc { --c: var(--misc); }
+.empty { color: var(--muted); padding: 40px; text-align: center; }
+
+.details { grid-area: details; border-left: 1px solid var(--line); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.d-empty { color: var(--muted); margin-top: 40px; text-align: center; }
+.d-head { display: flex; gap: 12px; align-items: center; animation: fade-in 0.2s ease both; }
+.d-head .glyph { width: 64px; height: 64px; border-radius: 14px; display: grid; place-items: center; font-size: 26px; font-weight: 700; color: #111; background: var(--c); }
+.d-name { font-size: 20px; font-weight: 600; }
+.d-sec { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
+.d-rows { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-variant-numeric: tabular-nums; }
+.d-rows span:nth-child(odd) { color: var(--muted); }
+.d-actions { display: flex; gap: 10px; margin-top: auto; }
+.btn { flex: 1; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; cursor: pointer; transition: background 0.15s; }
+.btn:hover { background: rgba(214,170,76,0.15); }
+.btn.primary { background: var(--accent); color: #1a1710; font-weight: 600; border-color: var(--accent); }
+.btn:disabled { opacity: 0.35; cursor: default; }
+
+.bottom { grid-area: bottom; display: flex; align-items: center; gap: 24px; padding: 12px 18px; border-top: 1px solid var(--line); color: var(--muted); }
+.weight { display: flex; align-items: center; gap: 10px; }
+.wbar { width: 240px; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.wfill { height: 100%; width: 0; background: var(--accent); transition: width 0.3s ease, background 0.3s; }
+.money { color: var(--accent); font-weight: 600; }
+.count { margin-left: auto; font-size: 13px; }
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.97); } }
+@keyframes card-in { from { opacity: 0; transform: translateY(8px); } }

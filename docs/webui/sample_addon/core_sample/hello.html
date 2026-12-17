@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- [ext:webui] a window of the sample addon ("core_sample.hello"). Try it: webui_open hello addons/core_sample/hello.html
+     then webui_focus hello (Esc gives the input back); in Lua: webui_bridge.open_window("core_sample.hello", {...}) -->
+<html><head><meta charset="utf-8"><style>
+	html, body { margin: 0; height: 100%; background: transparent; font: 16px "Segoe UI", sans-serif; color: #eee; }
+	.box { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 24px 32px;
+		background: rgba(18, 18, 18, 0.9); border: 1px solid var(--kit-accent, #888); border-radius: 6px; }
+	button { font: inherit; padding: 6px 16px; margin-top: 12px; }
+</style></head>
+<body><div class="box"><b>core_sample.hello</b><div id="m">a window of an addon</div>
+<button id="close">Close</button></div>
+<script src="hello.js"></script></body></html>

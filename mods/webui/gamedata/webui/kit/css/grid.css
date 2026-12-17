@@ -1,0 +1,171 @@
+/* webui kit: the item grid. The game may draw 3D models UNDER the page in the windows of the items (.kit-item--3d):
+   there the page stays transparent (frames, text only); without a model an item shows its icon or a glyph. */
+.kit-grid {
+	position: relative;
+	flex: none;
+	background-color: var(--kit-grid-bg, transparent);
+	background-image:
+		linear-gradient(to right, var(--kit-grid-line) 1px, transparent 1px),
+		linear-gradient(to bottom, var(--kit-grid-line) 1px, transparent 1px);
+	background-size: var(--kit-cell) var(--kit-cell);
+	border-right: 1px solid var(--kit-grid-line);
+	border-bottom: 1px solid var(--kit-grid-line);
+	outline: none;
+}
+.kit-grid-wrap {
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: 2px;
+	border: var(--kit-border) solid var(--kit-line);
+	border-radius: var(--kit-radius-lg);
+	min-height: 0;
+}
+body.kit-kbd .kit-grid:focus { box-shadow: 0 0 0 2px var(--kit-accent); }
+.kit-grid--target { box-shadow: 0 0 0 2px var(--kit-good) !important; }
+.kit-grid--slot { background-image: none; background-color: var(--kit-bg-2); border: 1px dashed var(--kit-line); border-radius: var(--kit-radius); }
+.kit-grid--slot::before {
+	content: attr(data-label);
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--kit-dim);
+	font-size: var(--kit-fs-xs);
+	text-transform: uppercase;
+	letter-spacing: 1px;
+	pointer-events: none;
+}
+.kit-grid--slot.kit-grid--busy::before { content: none; }
+
+.kit-item {
+	--kit-c: var(--kit-cat-misc);
+	position: absolute;
+	left: 0;
+	top: 0;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	border-radius: var(--kit-radius-sm);
+	background: var(--kit-item-bg, rgba(26, 30, 25, 0.85));
+	cursor: grab;
+	contain: layout paint;
+	transition: border-color var(--kit-anim), box-shadow var(--kit-anim), background-color 160ms ease-out;
+}
+/* 3D. A cell whose model is coming (--3d-wait) looks like any item - its background, name, count, bar - with a small
+   spinner where the model will be (no flat icon). When the game says the model is there (--3d-on) the background fades
+   out (160 ms) and the cell is a clean hole over the model: no texture, no icon; the frame line, the name, the count
+   and the bar stay. A model that never comes (WAIT_MS in icons3d.js) - the flat icon, like with 3D off. */
+.kit-item--3d-on { background-color: transparent !important; background-image: none !important; }
+.kit-item--3d-wait .kit-item__glyph, .kit-item--3d-wait .kit-item__icon, .kit-item--3d-wait .kit-item__img { visibility: hidden; }
+.kit-item--3d-wait::after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 16px;
+	height: 16px;
+	margin: -8px 0 0 -8px;
+	border: 2px solid rgba(255, 255, 255, 0.14);
+	border-top-color: var(--kit-accent);
+	border-radius: 50%;
+	animation: kit-spin 0.9s linear infinite; /* a transform: the compositor turns it, no repaint of the cell */
+	will-change: transform;
+	pointer-events: none;
+}
+.kit-item--dragging.kit-item--3d-wait::after { display: none; }
+.kit-item:hover, .kit-item--hover { border-color: var(--kit-c); box-shadow: inset 0 0 0 1px var(--kit-c); }
+.kit-item--selected { border-color: var(--kit-accent); box-shadow: inset 0 0 0 1px var(--kit-accent); }
+.kit-item--ghosted { opacity: 0.25; }
+.kit-item--dragging {
+	position: fixed;
+	z-index: var(--kit-z-drag);
+	cursor: grabbing;
+	border-color: var(--kit-accent);
+	pointer-events: none;
+	transition: none;
+}
+.kit-item__name, .kit-item__count, .kit-item__badge {
+	position: absolute;
+	font-size: var(--kit-fs-xs);
+	text-shadow: var(--kit-shadow-text);
+	white-space: nowrap;
+	pointer-events: none;
+}
+.kit-item__name { left: 5px; top: 2px; right: 5px; overflow: hidden; text-overflow: ellipsis; }
+.kit-item__count { right: 5px; bottom: 2px; font-variant-numeric: tabular-nums; }
+.kit-item__badge { left: 5px; bottom: 2px; color: var(--kit-accent); }
+.kit-item__cond {
+	position: absolute;
+	left: 4px;
+	bottom: 3px;
+	width: 3px;
+	height: calc(100% - 22px);
+	max-height: 40px;
+	background: var(--kit-line-soft);
+	border-radius: 2px;
+	overflow: hidden;
+}
+.kit-item__cond > i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--kit-good); }
+.kit-item__glyph {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	font-weight: 700;
+	font-size: 18px;
+	color: var(--kit-c);
+	opacity: 0.8;
+	pointer-events: none;
+}
+.kit-item__icon { position: absolute; inset: 14px 6px 6px; background: center / contain no-repeat; pointer-events: none; }
+.kit-item--3d-on .kit-item__glyph, .kit-item--3d-on .kit-item__icon { display: none; }
+.kit-item--rot .kit-item__icon { transform: rotate(90deg); }
+
+.kit-cat-weapon { --kit-c: var(--kit-cat-weapon); }
+.kit-cat-ammo { --kit-c: var(--kit-cat-ammo); }
+.kit-cat-outfit { --kit-c: var(--kit-cat-outfit); }
+.kit-cat-artefact { --kit-c: var(--kit-cat-artefact); }
+.kit-cat-consumable { --kit-c: var(--kit-cat-consumable); }
+.kit-cat-device { --kit-c: var(--kit-cat-device); }
+.kit-cat-quest { --kit-c: var(--kit-cat-quest); }
+.kit-cat-misc { --kit-c: var(--kit-cat-misc); }
+
+/* where the dragged item would land */
+.kit-grid__preview {
+	position: absolute;
+	left: 0;
+	top: 0;
+	border: 2px dashed var(--kit-good);
+	border-radius: var(--kit-radius-sm);
+	background: var(--kit-good-soft);
+	pointer-events: none;
+	z-index: 1;
+}
+.kit-grid__preview--bad { border-color: var(--kit-bad); background: var(--kit-bad-soft); }
+.kit-grid__preview--swap { border-color: var(--kit-info); }
+
+/* the keyboard / gamepad cursor of a grid */
+.kit-grid__cursor {
+	position: absolute;
+	left: 0;
+	top: 0;
+	border: 2px solid var(--kit-accent);
+	border-radius: var(--kit-radius-sm);
+	pointer-events: none;
+	z-index: 2;
+	display: none;
+}
+body.kit-kbd .kit-grid:focus .kit-grid__cursor, .kit-grid--carry .kit-grid__cursor { display: block; }
+
+/* ---------- see-through over 3D: the game draws the models UNDER the page, so nothing under a grid that can show
+   them may paint - not the grid frame, not the panel or the window that hold it (a hidden tab does not count).
+   The header and the tab bar of such a window keep a background, the side panels keep theirs. */
+.kit-grid-wrap--3d { background: transparent !important; box-shadow: none; }
+.kit-grid--slot.kit-grid-wrap--3d { background-color: transparent; }
+.kit-window:has(.kit-grid-wrap--3d:not([hidden] *)),
+.kit-panel:has(.kit-grid-wrap--3d:not([hidden] *)),
+.kit-card:has(.kit-grid-wrap--3d:not([hidden] *)) { background: transparent; box-shadow: none; }
+.kit-window:has(.kit-grid-wrap--3d:not([hidden] *)) > .kit-window__head,
+.kit-window:has(.kit-grid-wrap--3d:not([hidden] *)) .kit-tabs__bar { background: var(--kit-bg); }
+
+/* over the spot of a 3D item that just left the page while its model is still on the screen (icons3d.js veils) */
+.kit-3d-veil { position: fixed; z-index: calc(var(--kit-z-window) + 1); pointer-events: none; background: var(--kit-bg); border-radius: var(--kit-radius-sm); }

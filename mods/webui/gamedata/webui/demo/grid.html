@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>webui grid inventory</title>
+<link rel="stylesheet" href="grid.css">
+</head>
+<body>
+	<header class="top">
+		<div class="title">РЮКЗАК <span class="sub">матричный · HTML + 3D движка</span></div>
+		<label class="opt"><input id="icons3d" type="checkbox" checked> 3D</label>
+		<label class="opt"><input id="stress" type="checkbox"> Стресс ×5</label>
+		<button class="btn" id="pack">Уложить</button>
+		<div class="stat">игра <b id="gfps">--</b> fps · <b id="models">0</b> 3D · стр. <b id="fps">--</b> fps</div>
+		<button class="close" id="close" title="Esc">✕</button>
+	</header>
+
+	<main class="body">
+		<section class="stash-wrap" id="stash-wrap">
+			<div class="stash" id="stash">
+				<div class="preview" id="preview" hidden></div>
+			</div>
+		</section>
+
+		<aside class="side">
+			<div class="details" id="details"><div class="d-empty">Наведи на предмет.<br>Тащи мышью, <b>R</b> — повернуть,<br><b>ПКМ</b> — меню, двойной клик — использовать.</div></div>
+			<div class="weight">
+				<div class="w-row"><span>Вес</span><span id="wtext">0 / 0 кг</span></div>
+				<div class="wbar"><div class="wfill" id="wfill"></div></div>
+				<div class="w-row"><span>Деньги</span><span class="money" id="money">0 RU</span></div>
+				<div class="w-row"><span>Предметов</span><span id="count">0</span></div>
+			</div>
+		</aside>
+	</main>
+	<div class="tip" id="tip" hidden></div>
+	<div class="menu" id="menu" hidden></div>
+	<script src="grid.js"></script>
+</body>
+</html>

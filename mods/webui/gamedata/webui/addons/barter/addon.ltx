@@ -1,0 +1,26 @@
+; [ext:webui] barter: trading items for items with stalkers and traders - a NEW game mechanic as a webui addon, a test
+; of the JS game SDK. No Lua of its own: the mechanic is JS (barter.js, logic.js, data in barter.json), the phrase in
+; the talk is the [dialog] below (the kit makes it and opens the window with that NPC). See README.md.
+
+[addon]
+name        = Бартер (тест)
+version     = 0.2
+author      = webui
+priority    = 0
+requires    = 2
+; inventory.write: the items of the deal move (actor.transfer); spawn: the barter-only goods of the day appear in the
+; player's inventory (alife.create_in_actor); relations.write: the deal changes the NPC's goodwill
+; (game_object.change_goodwill); storage: what is left of the day's goods, the NPC's patience (in the save)
+permissions = inventory.write, spawn, relations.write, storage
+
+[windows]
+barter.main = barter.html
+
+; the phrase in the talk with any living, not hostile, not wounded stalker (traders too); the window closes by itself
+; when he goes farther than reach, dies or turns hostile
+[dialog]
+text   = Давай поменяемся? Вещь на вещь.
+answer = Можно. Показывай, что у тебя есть.
+window = barter.main
+who    = stalker
+reach  = 6

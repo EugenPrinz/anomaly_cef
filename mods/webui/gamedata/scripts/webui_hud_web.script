@@ -1,0 +1,413 @@
+-- [ext:webui] The Lua half of the addon "hud_web" (gamedata\webui\addons\hud_web\): the player's HUD as a web page.
+--
+-- The engine opens the page itself in a level (addon.ltx [hud] hud_web = hud.html). This script:
+--   * pushes the data of the HUD to it (pushes on change, never asked for): vitals, the weapon, the status icons of
+--     actor_status (so the indicators other mods add with actor_status.add_indicator show up too), the belt, the quick
+--     slots, the markers of the compass; the camera heading and the actor position every frame they change;
+--   * hides the native HUD parts it replaces while the web HUD works, and only then: the bars and ammo of
+--     CUIHudStatesWnd (maingame m_ui_hud_states), the status icons (actor_status.HUD) and the belt (item_artefact.HUD).
+--     They are hidden with Show(false) - the native code is not changed or replaced - and shown again the moment the
+--     web HUD stops: "webui_window hud native" (or "webui_mode native"), no browser, a page that failed to load or
+--     closed, a level change. Nothing is hidden until the page said it is ready.
+--   * shows the web HUD only when the game shows its HUD (main_hud_shown(): no inventory, PDA, dialog, scope...).
+--   * the layout editor: F8 (or webui_hud_web.edit()) - the page takes the mouse; Esc or "Done" gives it back.
+--
+-- For other mods (markers on the compass):
+--   webui_hud_web.set_marker(key, { id = obj_id } | { pos = vector }, { kind = "task"|"mate"|"poi"|..., label = "..." })
+--   webui_hud_web.remove_marker(key)
+--   webui_hud_web.is_active()   -> true while the web HUD replaces the native one
+--   webui_hud_web.edit()        the layout editor on / off
+
+local VIEW = "hud_web"       -- the view of the widget (addon.ltx [hud]); also the addon folder
+local WINDOW = "hud"         -- the window id of the modes: webui_window hud web|native
+local EDIT_KEY = "DIK_F8"    -- the layout editor (F7 is custom17 in Anomaly's controls)
+
+local FAST_MS = 100          -- vitals, the weapon
+local SLOW_MS = 500          -- icons, belt, quick slots
+local MARK_MS = 1000         -- the markers of the compass
+
+local ready = false          -- the page said hud_web.ready (after each load)
+local active = false         -- the native parts are hidden, the web HUD is the HUD
+local shown = nil            -- the web HUD is drawn now (webui.hud)
+local editing = false
+local hid = {}               -- what this script hid: { states = wnd, status = wnd, belt = wnd }
+local next_fast, next_slow, next_mark, next_vis, next_ping = 0, 0, 0, 0, 0
+local last_fast, last_slow, last_mark = "", "", ""
+local cam = { h = nil, x = nil, z = nil }
+local markers = {}           -- key -> { id | pos, kind, label } of other mods
+
+local function enc(t) return webui_bridge.json_encode(t) end
+local function send_raw(s) if webui.is_open(VIEW) then webui.send(VIEW, s) end end
+local function send(t) send_raw(enc(t)) end
+local function round(v, n) local m = 10 ^ (n or 2) return math.floor((tonumber(v) or 0) * m + 0.5) / m end
+
+------------------------------------------------------------------------------------------------------------------
+-- when the web HUD is the HUD
+
+local function web_wanted()
+	if not (webui and webui.available and webui.available()) then return false end
+	if not webui.is_open(VIEW) or not ready then return false end
+	if webui.window_mode(WINDOW) ~= "web" then return false end
+	return true
+end
+
+local function hud_shown()
+	if not db.actor or not db.actor:alive() then return false end
+	if editing then return true end
+	return main_hud_shown and main_hud_shown() or false
+end
+
+-- the native parts: hide them (each time: actor_status / item_artefact make their windows again on some events)
+local function hide_native()
+	local mg = ActorMenu and ActorMenu.get_maingame and ActorMenu.get_maingame()
+	local st = mg and mg.m_ui_hud_states
+	if st and st:IsShown() then st:Show(false); hid.states = st end
+	local s = actor_status and actor_status.HUD
+	if s and s:IsShown() then s:Show(false); hid.status = s end
+	local b = item_artefact and item_artefact.HUD
+	if b and b:IsShown() then b:Show(false); hid.belt = b end
+end
+
+-- give back only what this script hid, and only if it is still the same window
+local function restore_native()
+	local mg = ActorMenu and ActorMenu.get_maingame and ActorMenu.get_maingame()
+	local st = mg and mg.m_ui_hud_states
+	if hid.states and st and st:IsShown() == false then st:Show(true) end
+	if hid.status and actor_status and actor_status.HUD == hid.status then hid.status:Show(true) end
+	if hid.belt and item_artefact and item_artefact.HUD == hid.belt then hid.belt:Show(true) end
+	hid = {}
+end
+
+local function set_shown(on)
+	if shown == on then return end
+	shown = on
+	if webui.is_open(VIEW) then
+		webui.hidden(VIEW, not on)   -- no paints while not seen
+		webui.hud(VIEW, on)
+	end
+end
+
+local function set_active(on)
+	if active == on then return end
+	active = on
+	if on then
+		hide_native()
+		printf("* webui_hud_web: the web HUD is on, the native bars, ammo, icons and belt are hidden")
+	else
+		restore_native()
+		if editing then editing = false; pcall(webui.focus, VIEW, false) end
+		printf("* webui_hud_web: the web HUD is off, the native HUD is back")
+	end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the data
+
+local function ammo_list(sec)
+	local s = ini_sys:r_string_ex(sec, "ammo_class")
+	return s and str_explode(s, ",") or {}
+end
+
+
+local function weapon_state()
+	local w = db.actor:active_item()
+	if not w or not IsWeapon(w) then return nil end
+	local sec = w:section()
+	local list = ammo_list(sec)
+	if #list == 0 then return nil end -- a knife, binoculars: no ammo, no block (as the native shows nothing useful)
+	local out = { sec = sec, mag = w:get_ammo_in_magazine() }
+	local cw = w:cast_Weapon()
+	-- the fire mode as the native HUD writes it: "A" for a queue without end, else its size; none - one mode only
+	local modes = ini_sys:r_string_ex(sec, "fire_modes")
+	if cw and modes and modes:find(",") then
+		local okf, fm = pcall(function() return cw:GetFireMode() end)
+		if okf and type(fm) == "number" then out.fire = fm < 0 and "A" or tostring(fm) end
+	end
+	local t = w:get_ammo_type()
+	out.ammo = list[(t or 0) + 1]
+	out.total = w:get_ammo_total()
+	local okgl, gl = pcall(function() return w:weapon_in_grenade_mode() end)
+	if okgl and gl then out.gl = true end
+	if out.ammo then out.ammo_name = game.translate_string(ini_sys:r_string_ex(out.ammo, "inv_name_short") or out.ammo) end
+	return out
+end
+
+local function bars()
+	local a = db.actor
+	local c = a:cast_Actor():conditions()
+	local okp, psy = pcall(function() return c:GetPsyBar() end)
+	if not okp or type(psy) ~= "number" then psy = 1 - (a.psy_health or 1) end
+	local mg = ActorMenu.get_maingame and ActorMenu.get_maingame()
+	local st = mg and mg.m_ui_hud_states
+	local show = { hp = true, st = true, psy = true }
+	if st then show = { hp = st.m_ui_health_bar_show, st = st.m_ui_stamina_bar_show, psy = st.m_ui_psy_bar_show } end
+	return {
+		hp = round(a.health, 3), st = round(math.min(1, math.max(0, a.power)), 3), psy = round(math.min(1, math.max(0, psy)), 3),
+		rad = round(a.radiation, 2), bleed = round(a.bleeding, 2), show = show,
+	}
+end
+
+-- the status icons: actor_status.indicators, evaluated as UIIndicators:Update does (same order, same rules)
+local CLR = { [0] = "#ffffff", [1] = "#c8c8c8", [2] = "#ffff32", [3] = "#ff7d32", [4] = "#ff3232" }
+local function status_icons()
+	local out = {}
+	if not actor_status or not actor_status.indicators then return out end
+	local list = {}
+	for name, t in pairs(actor_status.indicators) do list[#list + 1] = { name = name, t = t } end
+	table.sort(list, function(a, b) return (a.t.index or 0) < (b.t.index or 0) end)
+	for _, e in ipairs(list) do
+		local t = e.t
+		local ok, value = pcall(function() return t.functor and execute_func(unpack(t.functor)) end)
+		value = ok and value or nil
+		local pass = false
+		if t.typ == "state" then pass = type(value) == "number" and value >= 1 and value <= 4
+		elseif t.typ == "booster" then pass = value and true or false end
+		if pass then
+			local flash = (t.typ == "booster" and t.anim_period and type(value) == "number" and value < t.anim_period)
+			out[#out + 1] = {
+				k = e.name, icon = t.icon, back = t.background,
+				color = t.typ == "state" and CLR[value] or CLR[0],
+				flash_icon = flash or t.anim_icon or false, flash_back = flash or t.anim_bk or false,
+				left = t.typ == "booster" and round(value, 0) or nil,
+			}
+		end
+	end
+	return out
+end
+
+local function belt()
+	local out = {}
+	db.actor:iterate_belt(function(_, o) out[#out + 1] = { id = o:id(), sec = o:section() } end)
+	return out
+end
+
+local function quick_slots()
+	local out, want, any = {}, {}, false
+	for i = 0, 3 do
+		local sec = get_console_cmd(0, "slot_" .. i) or ""
+		local e = { i = i + 1, bind = "kQUICK_USE_" .. (i + 1) }
+		if sec ~= "" and ini_sys:section_exist(sec) then
+			e.sec = sec
+			want[sec] = 0
+			any = true
+		end
+		out[#out + 1] = e
+	end
+	if any then -- one pass over the inventory for the four of them
+		db.actor:iterate_inventory(function(_, o)
+			local sec = o:section()
+			if want[sec] then want[sec] = want[sec] + 1 end
+		end, db.actor)
+		for _, e in ipairs(out) do if e.sec then e.n = want[e.sec] end end
+	end
+	return out
+end
+
+local function opt(path, def)
+	local ok, v = pcall(function() return ui_options.get(path) end)
+	if ok and v ~= nil then return v end
+	return def
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the compass: the heading (each frame) and the markers (1 s)
+
+local function level_id_of(gvid)
+	local ok, id = pcall(function() return game_graph():vertex(gvid):level_id() end)
+	return ok and id or nil
+end
+
+local function pos_of(id)
+	local o = level.object_by_id(id)
+	if o then return o:position() end
+	local se = alife_object and alife_object(id) or alife():object(id)
+	if se and level_id_of(se.m_game_vertex_id) == level_id_of(db.actor:game_vertex_id()) then return se.position end
+	return nil
+end
+
+local function add_mark(out, key, p, kind, label)
+	if p then out[#out + 1] = { k = key, x = round(p.x, 1), z = round(p.z, 1), kind = kind, label = label } end
+end
+
+local function compass_marks()
+	local out = {}
+	-- the tasks: the active one bright, the others with a target on this level dim
+	local tm = task_manager and task_manager.get_task_manager and task_manager.get_task_manager()
+	if tm and tm.task_info then
+		local n = 0
+		for id in pairs(tm.task_info) do
+			local t = db.actor:get_task(id, true)
+			local oid = t and t:get_map_object_id()
+			if oid and oid > 0 and oid < 65535 then
+				local act = db.actor:is_active_task(t)
+				if act or n < 6 then
+					add_mark(out, "task:" .. id, pos_of(oid), act and "task" or "task2", game.translate_string(t:get_title() or ""))
+					if not act then n = n + 1 end
+				end
+			end
+		end
+	end
+	-- the companions of the player
+	if axr_companions and axr_companions.companion_squads then
+		for sid in pairs(axr_companions.companion_squads) do
+			local sq = alife_object and alife_object(sid)
+			if sq and sq.squad_members then
+				for m in sq:squad_members() do add_mark(out, "mate:" .. m.id, pos_of(m.id), "mate", nil) end
+			end
+		end
+	end
+	-- other mods
+	for key, m in pairs(markers) do
+		add_mark(out, "x:" .. key, m.pos or (m.id and pos_of(m.id)), m.kind or "poi", m.label)
+	end
+	return out
+end
+
+local function push_cam(force)
+	local d = device().cam_dir
+	local p = device().cam_pos
+	local h = math.deg(math.atan2(d.x, d.z)) % 360
+	if not force and cam.h and math.abs(h - cam.h) < 0.05 and math.abs(p.x - cam.x) < 0.05 and math.abs(p.z - cam.z) < 0.05 then return end
+	cam.h, cam.x, cam.z = h, p.x, p.z
+	send_raw(string.format('{"type":"hud_web.cam","h":%.2f,"x":%.2f,"z":%.2f}', h, p.x, p.z))
+end
+
+local function push(force)
+	-- no actor (the level is still loading, it is being left, the page said ready too early): nothing to send; the next
+	-- push after the actor exists sends it all (the last strings are cleared with the state of the level)
+	if not db.actor then return end
+	local now = time_global()
+	if force or now >= next_fast then
+		next_fast = now + FAST_MS
+		local s = enc({ type = "hud_web.fast", bars = bars(), weapon = weapon_state() or false })
+		if force or s ~= last_fast then last_fast = s; send_raw(s) end
+	end
+	if force or now >= next_slow then
+		next_slow = now + SLOW_MS
+		local s = enc({ type = "hud_web.slow", icons = status_icons(), belt = belt(), quick = quick_slots(),
+			opts = { belt = opt("video/hud/show_slots", true) } })
+		if force or s ~= last_slow then last_slow = s; send_raw(s) end
+	end
+	if force or now >= next_mark then
+		next_mark = now + MARK_MS
+		local s = enc({ type = "hud_web.marks", marks = compass_marks() })
+		if force or s ~= last_mark then last_mark = s; send_raw(s) end
+	end
+	push_cam(force)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the editor of the layout
+
+local function set_editing(on)
+	if on == editing then return end
+	if on and not active then
+		actor_menu.set_msg(1, "Web HUD: off (webui_window hud web)", 3)
+		return
+	end
+	editing = on
+	send({ type = "hud_web.edit", on = on })
+	if on then
+		set_shown(true)
+		webui.focus(VIEW, true)
+	else
+		pcall(webui.focus, VIEW, false)
+	end
+end
+
+function edit() set_editing(not editing) end
+function is_active() return active end
+
+function set_marker(key, where, o)
+	o = o or {}
+	markers[tostring(key)] = { id = where and where.id, pos = where and where.pos, kind = o.kind, label = o.label }
+	next_mark = 0
+end
+function remove_marker(key) markers[tostring(key)] = nil; next_mark = 0 end
+
+------------------------------------------------------------------------------------------------------------------
+-- callbacks
+
+local function reset_level_state()
+	-- a new level: the views of the last one are gone (the engine closed them without Lua), the windows are new
+	ready, active, shown, editing, hid = false, false, nil, false, {}
+	last_fast, last_slow, last_mark = "", "", ""
+	cam.h = nil
+end
+
+local function on_update()
+	if not db.actor then return end
+	local now = time_global()
+	local want = web_wanted()
+	if want ~= active then set_active(want) end
+	if active then
+		if now >= next_vis then
+			next_vis = now + 100
+			hide_native()
+			set_shown(hud_shown())
+		end
+		if shown then push(false) end
+	elseif ready and shown ~= false then
+		set_shown(false) -- native mode: the page stays loaded, not drawn and not painted
+	end
+	-- the page said ready before Lua was listening (a load order of the level, a reset): ask again, once a second
+	if not ready and now >= next_ping and webui.is_open(VIEW) then
+		next_ping = now + 1000
+		send({ type = "hud_web.ping" })
+	end
+end
+
+local function on_gui(name)
+	next_vis = 0
+	next_slow = 0
+end
+
+local function on_key_press(dik)
+	if dik == DIK_keys[EDIT_KEY] and db.actor and main_hud_shown and main_hud_shown() then set_editing(true) end
+end
+
+local function on_message(m)
+	if type(m) ~= "table" or type(m.type) ~= "string" then return end
+	if webui_bridge.source and webui_bridge.source(VIEW) ~= VIEW then return end -- only the page of this addon
+	if m.type == "hud_web.ready" then
+		ready = true
+		next_vis = 0
+		-- a new page knows nothing: everything goes again (now, or with the first push once the actor exists)
+		last_fast, last_slow, last_mark = "", "", ""
+		cam.h = nil
+		push(true)
+		if editing then send({ type = "hud_web.edit", on = true }) end
+	elseif m.type == "hud_web.edit_done" then
+		set_editing(false)
+	elseif m.type == "hud_web.refresh" then
+		push(true)
+	end
+end
+
+local function on_event(kind)
+	if kind == "loaded" or kind == "reloaded" then
+		ready = false          -- the new page says when it is ready
+		shown = nil
+		last_fast, last_slow, last_mark = "", "", ""
+	elseif kind == "load_error" or kind == "closed" then
+		ready = false
+		shown = nil
+		set_active(false)
+	elseif kind == "blur" then
+		if editing then editing = false; send({ type = "hud_web.edit", on = false }); next_vis = 0 end
+	end
+end
+
+function on_game_start()
+	if not webui then return end -- an engine without webui
+	webui_bridge.on(VIEW, on_message)
+	webui_bridge.on_events(VIEW, on_event)
+	RegisterScriptCallback("actor_on_first_update", reset_level_state)
+	RegisterScriptCallback("actor_on_update", on_update)
+	RegisterScriptCallback("actor_on_net_destroy", function() if active then pcall(restore_native) end reset_level_state() end)
+	RegisterScriptCallback("GUI_on_show", on_gui)
+	RegisterScriptCallback("GUI_on_hide", on_gui)
+	RegisterScriptCallback("actor_item_to_belt", on_gui)
+	RegisterScriptCallback("actor_item_to_ruck", on_gui)
+	RegisterScriptCallback("on_key_press", on_key_press)
+end

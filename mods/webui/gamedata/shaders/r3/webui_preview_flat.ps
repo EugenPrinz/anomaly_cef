@@ -1,0 +1,11 @@
+// [ext:webui] the "studio" preview of a model with no bump: the vertex normal, a little gloss
+#include "common.h"
+#include "webui_preview.h"
+
+float4 main(v2p_webui I) : SV_Target
+{
+	float4 base = s_base.Sample(smp_base, I.tc);
+	if (webui_params.x >= 0)
+		clip(base.a - webui_params.x);
+	return float4(webui_shade(base.rgb, normalize(I.N), 0.15, I.Pe), 1.0);
+}

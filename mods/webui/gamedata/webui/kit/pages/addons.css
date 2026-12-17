@@ -1,0 +1,27 @@
+/* the manager of the webui addons (pages/addons.js) */
+.am-win { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(1180px, 92vw); height: min(900px, 90vh); }
+.am-body { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
+.am-top { display: flex; align-items: center; gap: 12px; flex: none; }
+.am-top .kit-input { width: 280px; }
+.am-note { color: var(--kit-muted); font-size: var(--kit-fs-sm); }
+.am-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.am-card { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; }
+.am-card--off .am-name, .am-card--off .am-what { opacity: 0.55; }
+.am-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.am-name { font-size: var(--kit-fs-lg); color: var(--kit-text); font-weight: 600; }
+.am-meta { color: var(--kit-dim); font-size: var(--kit-fs-sm); }
+.am-folder { font-family: var(--kit-font-mono); color: var(--kit-dim); font-size: var(--kit-fs-xs); }
+.am-desc { grid-column: 1 / -1; color: var(--kit-muted); white-space: normal; }
+.am-what { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.am-chip { padding: 2px 8px; border: 1px solid var(--kit-line); border-radius: var(--kit-radius-sm); font-size: var(--kit-fs-xs); color: var(--kit-muted); }
+.am-chip b { color: var(--kit-text); font-weight: 600; }
+.am-warn { grid-column: 1 / -1; color: var(--kit-warn); font-size: var(--kit-fs-sm); white-space: normal; }
+.am-error { grid-column: 1 / -1; color: var(--kit-bad); font-size: var(--kit-fs-sm); white-space: normal; }
+.am-perms { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--kit-line-soft); }
+.am-perm { display: grid; grid-template-columns: 180px 1fr auto; align-items: center; gap: 12px; }
+.am-perm__name { font-family: var(--kit-font-mono); font-size: var(--kit-fs-sm); }
+.am-perm__doc { color: var(--kit-muted); font-size: var(--kit-fs-sm); }
+.am-seg { display: flex; gap: 4px; }
+.am-seg .kit-btn { min-width: 86px; }
+.am-pending { color: var(--kit-accent); font-size: var(--kit-fs-sm); }
+.am-empty { color: var(--kit-muted); text-align: center; padding: 40px; }

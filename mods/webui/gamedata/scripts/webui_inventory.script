@@ -1,0 +1,327 @@
+-- [ext:webui] The inventory of the player as a web page with live 3D models in its cells: the heavy test.
+--   Insert - open / close it (it takes the mouse and the keyboard; Esc or Insert again close it)
+--
+-- The page (gamedata\webui\demo\grid.html) lays out the items on a grid and sends the rects of the cells with
+-- webui.sendFrame; webui_icons3d.script puts the world model of each item into its cell, in the same game frame as the
+-- page frame that shows the cell there. The world behind blurs (the depth of field of the zoom of a weapon; the models
+-- are near and stay sharp), each cell has a light of its own.
+--
+-- The window id is "inventory": in web mode (webui_mode web, or webui_window inventory web) Insert opens the page that
+-- is registered for it - this demo page, or the page of an addon that replaces it (a higher priority); in native mode
+-- Insert says to use the native inventory. See webui_bridge.open_window and README "Modes".
+--
+-- The page has "3D", "Stress x5" and a counter of the frames of the game to see what it costs.
+--
+-- The page is loaded hidden 4 s after the level loads (webui.hidden: no frames, no cost) and gets the inventory each
+-- time it changes, so Insert only shows it: the grid is there in the first frame, the 3D cells show a spinner until
+-- their models are loaded (webui_icons3d "i3d"). Closing hides it again; a level change closes it.
+
+local VIEW = "inv"
+local WINDOW = "inventory"
+local PAGE = "demo/grid.html" -- the grid inventory (demo/inventory.html: the list of cards)
+local DOF = { -1, 0.5, 2.5 } -- near, focus, far: the world beyond blurs, the models stay sharp
+
+local icons = nil           -- webui_icons3d object
+local icons_on = true
+local shown = false         -- on the screen (else hidden or not loaded)
+local loaded_page = nil     -- the page the view has (loaded or loading)
+local inv_dirty = false     -- the inventory changed: sent in the next update
+local dof_was = nil
+local next_engine = 0
+local frames, frames_from = 0, 0
+
+local function msg(text)
+	actor_menu.set_msg(1, text, 4)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the items
+
+local function category(obj)
+	if IsWeapon(obj) and not IsMelee(obj) then return "weapon" end
+	if IsAmmo(obj) then return "ammo" end
+	if IsGrenade(obj) then return "weapon" end
+	if IsOutfit(obj) or IsHeadgear(obj) then return "outfit" end
+	if IsArtefact(obj) then return "artefact" end
+	if IsItem("consumable", nil, obj) then return "consumable" end
+	return "misc"
+end
+
+local function item_name(sec)
+	local name = SYS_GetParam(0, sec, "inv_name_short") or SYS_GetParam(0, sec, "inv_name") or sec
+	return game.translate_string(name)
+end
+
+local function item_info(obj)
+	local sec = obj:section()
+	local t = { id = obj:id(), sec = sec, name = item_name(sec), cat = category(obj),
+		w = SYS_GetParam(2, sec, "inv_grid_width", 1) or 1, h = SYS_GetParam(2, sec, "inv_grid_height", 1) or 1 }
+	pcall(function() t.weight = math.floor(obj:weight() * 100 + 0.5) / 100 end)
+	pcall(function() t.cond = math.floor(obj:condition() * 100 + 0.5) end)
+	pcall(function() t.cost = obj:cost() end)
+	if t.cat == "ammo" then
+		pcall(function() t.count = obj:ammo_get_count() end)
+	end
+	return t
+end
+
+local function inventory()
+	local items = {}
+	db.actor:iterate_inventory(function(_, obj)
+		local ok, info = pcall(item_info, obj)
+		if ok and info then
+			items[#items + 1] = info
+		end
+	end, db.actor)
+	local max_weight = 0
+	pcall(function() max_weight = db.actor:get_actor_max_weight() end)
+	return { type = "inventory", items = items, money = db.actor:money(), max_weight = max_weight }
+end
+
+local function send_inventory()
+	if webui.is_open(VIEW) then
+		webui_bridge.send(VIEW, inventory())
+	end
+end
+
+local function own_item(id)
+	local obj = id and level.object_by_id(id)
+	local parent = obj and obj:parent()
+	if parent and parent:id() == AC_ID then
+		return obj
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the 3D models: webui_icons3d
+
+local no3d_sent = {}    -- the sections the page knows to have no model
+local no3d_new = nil    -- found in this layout
+
+local function on_missing(sec)
+	if not no3d_sent[sec] then
+		no3d_sent[sec] = true
+		no3d_new = no3d_new or {}
+		no3d_new[#no3d_new + 1] = sec
+	end
+end
+
+local function flush_no3d()
+	if no3d_new then
+		webui_bridge.send(VIEW, { type = "no3d", secs = no3d_new })
+		no3d_new = nil
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the blur
+
+local function blur_on()
+	if dof_was == nil then
+		local ok, was = pcall(function() return get_console():get_bool("r2_dof_enable") end)
+		dof_was = ok and was or false
+	end
+	get_console():execute("r2_dof_enable 1")
+	webui.set_dof(DOF[1], DOF[2], DOF[3])
+end
+
+local function blur_off()
+	webui.restore_dof()
+	if dof_was ~= nil then
+		get_console():execute("r2_dof_enable " .. (dof_was and "1" or "0"))
+		dof_was = nil
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
+-- the hands and the weapon of the player are in the same HUD pass as the models: away while the inventory is open
+local weapon_hidden = false
+
+local function hide_hands()
+	if weapon_hidden then return end
+	pcall(function() db.actor:hide_weapon() end)
+	weapon_hidden = true
+end
+
+local function restore_hands()
+	if not weapon_hidden then return end
+	pcall(function() db.actor:restore_weapon() end)
+	weapon_hidden = false
+end
+
+-- off the screen; the page stays loaded and hidden (keep = false: closed)
+local function close(keep)
+	if icons then
+		icons:destroy()
+		icons = nil
+	end
+	if shown then
+		blur_off()
+		restore_hands()
+	end
+	shown = false
+	if not webui.is_open(VIEW) then
+		loaded_page = nil
+		return
+	end
+	if keep == false or not webui.hidden then
+		loaded_page = nil
+		webui.close(VIEW)
+		return
+	end
+	if webui.is_focused(VIEW) then webui.focus(VIEW, false) end
+	webui.hud(VIEW, false)
+	webui.hidden(VIEW, true)
+	webui_bridge.send(VIEW, { type = "hidden" })
+end
+
+local function on_message(m, raw, seq)
+	if type(m) ~= "table" then return end
+	if m.type == "ready" or m.type == "refresh" then
+		send_inventory()
+	elseif m.type == "cells" then
+		if icons then
+			icons:layout(seq, icons_on and m.cells or {}, m.hover)
+			flush_no3d()
+		end
+	elseif m.type == "icons" then
+		icons_on = m.on and true or false
+		if not icons_on and icons then icons:clear() end
+	elseif m.type == "use" or m.type == "drop" then
+		-- the page of the window may be an addon's: it needs inventory.write (the player is asked once if declared)
+		local kind, id = m.type, m.id
+		webui_bridge.ask_permission(VIEW, webui_bridge.source(VIEW), "inventory.write", function(granted)
+			if not granted then
+				msg("webui: the inventory page may not change items (inventory.write)")
+				return
+			end
+			local obj = own_item(id)
+			if obj then
+				if kind == "use" then
+					db.actor:eat(obj)
+					msg(item_name(obj:section()))
+				else
+					db.actor:drop_item(obj)
+				end
+			end
+			-- the take / drop / use callbacks send the new inventory; this one if none comes (a refused drop)
+			CreateTimeEvent("webui_inventory", "refresh", 0.5, function() send_inventory() return true end)
+		end)
+	elseif m.type == "close" then
+		close()
+	end
+end
+
+-- the page loaded (hidden) if it is not, or another page now (the window was routed to another one)
+local function load_page(page, hidden)
+	if webui.is_open(VIEW) and loaded_page == page then return end
+	if webui.is_open(VIEW) then webui.close(VIEW) end
+	webui_bridge.on(VIEW, on_message)
+	webui.open(VIEW, page)
+	loaded_page = page
+	webui.hud(VIEW, not hidden)
+	if hidden and webui.hidden then webui.hidden(VIEW, true) end
+end
+
+local function open_web(page)
+	if not webui.available() then
+		error(webui.last_error())
+	end
+	load_page(page, false)
+	if webui.hidden then webui.hidden(VIEW, false) end
+	webui.hud(VIEW, true)
+	webui.focus(VIEW, true)
+	shown = true
+	icons = icons or webui_icons3d.new(VIEW, { on_missing = on_missing })
+	-- the page shows what it has at once and takes this when it comes; it sends its cells again
+	webui_bridge.send(VIEW, { type = "shown" })
+	send_inventory()
+	hide_hands()
+	blur_on()
+	frames, frames_from = 0, time_global()
+end
+
+-- 4 s after the level loads: the page loaded hidden, so the first Insert only shows it
+local function preload()
+	if shown or not webui.available() or not webui.hidden then return end
+	local page = webui_bridge.route(WINDOW)
+	if page then load_page(page, true) end
+end
+
+local function open()
+	webui_bridge.open_window(WINDOW, {
+		web = open_web,
+		native = function()
+			msg(webui.available() and "webui: the inventory is in native mode (webui_mode / webui_window inventory)"
+				or ("webui: " .. webui.last_error()))
+		end,
+	})
+end
+
+local function on_key_press(dik)
+	if dik == DIK_keys.DIK_INSERT then
+		if shown then close() else open() end
+	end
+end
+
+local function actor_on_update()
+	if not webui.is_open(VIEW) then return end
+	if inv_dirty then
+		inv_dirty = false
+		send_inventory()
+	end
+	if not shown then return end
+	if icons then icons:update() end
+	-- the frames of the game, to the page
+	local now = time_global()
+	frames = frames + 1
+	if now >= next_engine then
+		local span = math.max(1, now - frames_from)
+		local n = icons and icons:stats() or { late = 0 }
+		webui_bridge.send(VIEW, { type = "engine", fps = math.floor(frames * 1000 / span + 0.5),
+			models = icons and icons:count() or 0, late = n.late, paint = webui.paint_mode(VIEW) })
+		frames, frames_from = 0, now
+		next_engine = now + 500
+	end
+end
+
+local function on_webui_event(name, kind)
+	if name ~= VIEW then return end
+	-- Esc gave the input back: the inventory hides with it; the page closed itself: closed
+	if kind == "closed" then
+		close(false)
+	elseif kind == "blur" then
+		if shown then close() end
+	elseif (kind == "loaded" or kind == "reloaded") and icons then
+		icons:reset() -- the page counts its frames from 1 again
+	end
+end
+
+local function on_before_level_changing()
+	close(false)
+end
+
+local function on_first_update()
+	CreateTimeEvent("webui_inventory", "preload", 4, function() preload() return true end)
+end
+
+-- the inventory changed: the page (shown or hidden) gets it in the next update
+local function inventory_changed()
+	inv_dirty = true
+end
+
+function on_game_start()
+	if not webui then return end
+	-- the demo page is the page of the window "inventory" unless an addon gives another one (a higher priority wins)
+	webui.register_window(WINDOW, PAGE, -100, "webui demo")
+	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("on_key_press", on_key_press)
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("on_webui_event", on_webui_event)
+	RegisterScriptCallback("on_before_level_changing", on_before_level_changing)
+	RegisterScriptCallback("actor_on_first_update", on_first_update)
+	RegisterScriptCallback("actor_on_item_take", inventory_changed)
+	RegisterScriptCallback("actor_on_item_drop", inventory_changed)
+	RegisterScriptCallback("actor_on_item_use", inventory_changed)
+end

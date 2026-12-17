@@ -1,0 +1,21 @@
+/* webui kit theme "contrast": bigger text, solid surfaces, stronger lines (readability, big screens far away). */
+:root {
+	--kit-bg: rgba(6, 6, 6, 0.97);
+	--kit-bg-2: #1b1b1b;
+	--kit-bg-3: #333;
+	--kit-bg-overlay: #0a0a0a;
+	--kit-line: rgba(255, 210, 90, 0.65);
+	--kit-line-soft: rgba(255, 255, 255, 0.22);
+	--kit-grid-line: rgba(255, 255, 255, 0.22);
+	--kit-text: #ffffff;
+	--kit-muted: #d6d0c0;
+	--kit-dim: #a8a290;
+	--kit-accent: #ffc94a;
+	--kit-fs: 19px;
+	--kit-fs-sm: 16px;
+	--kit-fs-xs: 13px;
+	--kit-control-h: 42px;
+	--kit-row-h: 40px;
+	--kit-border: 2px;
+	--kit-focus-ring: 0 0 0 3px #ffffff;
+}

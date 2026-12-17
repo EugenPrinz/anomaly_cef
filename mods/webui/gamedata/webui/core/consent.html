@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- [ext:webui] the question of a dangerous permission of an addon (webui_bridge.ask_permission). A page of the game in a
+     view of its own ("webui-consent") that holds the mouse and the keyboard: the addon can neither draw it nor click
+     it. It takes nothing from its address; it answers only the question Lua sent it. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="webui-themes" content="off">
+<title>webui consent</title>
+<link rel="stylesheet" href="consent.css">
+</head>
+<body>
+<div id="shade" hidden>
+	<div id="box" role="dialog" aria-modal="true" aria-labelledby="title">
+		<div id="title">Разрешение для аддона</div>
+		<div id="who"></div>
+		<div id="what"></div>
+		<div id="perm"></div>
+		<div id="buttons">
+			<button id="always" disabled>Разрешить всегда</button>
+			<button id="once" disabled>Только сейчас</button>
+			<button id="deny" disabled>Запретить</button>
+		</div>
+		<div id="hint">Esc или 60 секунд без ответа — запрет. Изменить потом: консоль <code>webui_permission</code>.</div>
+	</div>
+</div>
+<script src="consent.js"></script>
+</body>
+</html>

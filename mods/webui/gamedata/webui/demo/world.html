@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>webui terminal</title>
+<style>
+	* { box-sizing: border-box; }
+	html, body { margin: 0; width: 1024px; height: 640px; overflow: hidden; background: #031a0c; color: #7dff9e;
+		font: 26px/1.35 Consolas, "Courier New", monospace; }
+	body::before { /* scan lines */
+		content: ""; position: absolute; inset: 0; pointer-events: none;
+		background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 2px, transparent 2px 4px);
+	}
+	body::after { /* the glow sweeping down */
+		content: ""; position: absolute; left: 0; right: 0; height: 120px; top: -120px; pointer-events: none;
+		background: linear-gradient(transparent, rgba(125, 255, 158, 0.12), transparent);
+		animation: sweep 3.2s linear infinite;
+	}
+	.wrap { position: absolute; inset: 36px 44px; display: flex; flex-direction: column; gap: 18px; }
+	h1 { margin: 0; font-size: 40px; letter-spacing: 4px; text-shadow: 0 0 12px rgba(125, 255, 158, 0.7); }
+	.row { display: flex; justify-content: space-between; border-bottom: 1px dashed rgba(125, 255, 158, 0.35); padding-bottom: 6px; }
+	.label { opacity: 0.7; }
+	.radar { position: absolute; right: 60px; bottom: 50px; width: 200px; height: 200px; border-radius: 50%;
+		border: 2px solid rgba(125, 255, 158, 0.6); overflow: hidden;
+		background: radial-gradient(circle, transparent 30%, rgba(125, 255, 158, 0.08) 31%, transparent 32%, transparent 64%, rgba(125, 255, 158, 0.08) 65%, transparent 66%); }
+	.radar::before { content: ""; position: absolute; inset: 0;
+		background: conic-gradient(rgba(125, 255, 158, 0.55), transparent 25%); animation: spin 2.4s linear infinite; }
+	.cursor::after { content: "█"; animation: blink 1s steps(1) infinite; }
+	@keyframes sweep { to { top: 640px; } }
+	@keyframes spin { to { transform: rotate(360deg); } }
+	@keyframes blink { 50% { opacity: 0; } }
+</style>
+</head>
+<body>
+	<div class="wrap">
+		<h1>ТЕРМИНАЛ ЗОНЫ</h1>
+		<div class="row"><span class="label">объект</span><span id="obj">—</span></div>
+		<div class="row"><span class="label">время</span><span id="time">--:--</span></div>
+		<div class="row"><span class="label">локация</span><span id="level">—</span></div>
+		<div class="row"><span class="label">здоровье</span><span id="hp">--</span></div>
+		<div class="row"><span class="label">кадр страницы</span><span id="frame">0</span></div>
+		<div class="cursor">&gt; webui: страница на поверхности модели </div>
+	</div>
+	<div class="radar"></div>
+<script src="world.js"></script>
+</body>
+</html>

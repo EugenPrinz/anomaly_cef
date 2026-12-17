@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>webui json bench</title>
+<style>
+	html, body { margin: 0; height: 100%; background: rgba(12, 14, 12, 0.92); color: #d8dcd4; font: 13px system-ui, sans-serif; }
+	header { padding: 10px 16px; font-weight: 600; border-bottom: 1px solid #333; }
+	#list { position: absolute; top: 42px; bottom: 0; left: 0; right: 0; overflow: auto; padding: 8px 16px;
+		display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; align-content: start; }
+	.it { border: 1px solid #3a3f38; border-radius: 4px; padding: 4px 8px; }
+	.it b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.it span { color: #9aa294; margin-right: 8px; }
+</style>
+</head>
+<body>
+	<header>webui_bench_json: <span id="stat">ждём данные</span></header>
+	<div id="list"></div>
+	<script src="bench_json.js"></script>
+</body>
+</html>

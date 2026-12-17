@@ -1,0 +1,101 @@
+/* The game draws the 3D models UNDER this page: over the stash everything is transparent (cell lines, frames and
+   text only), the world behind is blurred by the game (depth of field). */
+:root {
+	--cell: 72px;
+	--bg: rgba(12, 14, 12, 0.92);
+	--line: rgba(214, 170, 76, 0.22);
+	--grid: rgba(255, 255, 255, 0.10);
+	--text: #e8e2d0;
+	--muted: #9d978a;
+	--accent: #d6aa4c;
+	--good: #6fbf5a;
+	--bad: #d0583f;
+	--weapon: #d0583f; --ammo: #c9a227; --outfit: #5a8fbf; --artefact: #9b6bd6; --consumable: #6fbf5a; --misc: #8a8a80;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--text);
+	font: 15px/1.35 "Segoe UI", Roboto, Arial, sans-serif; user-select: none; }
+
+.top { position: absolute; left: 80px; right: 80px; top: 40px; height: 56px; display: flex; align-items: center; gap: 16px;
+	padding: 0 18px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.title { font-weight: 700; letter-spacing: 3px; color: var(--accent); white-space: nowrap; }
+.sub { font-weight: 400; letter-spacing: 0; color: var(--muted); font-size: 13px; margin-left: 6px; }
+.opt { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.opt input { accent-color: var(--accent); }
+.btn { font: inherit; color: var(--text); background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+.btn:hover { background: rgba(214,170,76,0.15); }
+.stat { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stat b { color: var(--text); font-weight: 600; }
+.close { font: inherit; font-size: 20px; color: var(--text); background: none; border: 0; border-radius: 8px; padding: 2px 10px; cursor: pointer; }
+.close:hover { background: rgba(214,170,76,0.15); }
+
+.body { position: absolute; left: 80px; right: 80px; top: 112px; bottom: 40px; display: flex; gap: 20px; }
+
+.stash-wrap { overflow-y: auto; overflow-x: hidden; padding: 2px; border: 1px solid var(--line); border-radius: 12px; }
+.stash-wrap::-webkit-scrollbar { width: 10px; }
+.stash-wrap::-webkit-scrollbar-thumb { background: rgba(214,170,76,0.3); border-radius: 5px; }
+.stash {
+	position: relative;
+	background-image:
+		linear-gradient(to right, var(--grid) 1px, transparent 1px),
+		linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+	background-size: var(--cell) var(--cell);
+}
+
+.item { --c: var(--misc); position: absolute; border: 1px solid rgba(255,255,255,0.16); border-radius: 4px;
+	transition: border-color 0.12s, box-shadow 0.12s; cursor: grab; }
+.item:hover { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+.item .name { position: absolute; left: 5px; top: 3px; right: 5px; font-size: 12px; white-space: nowrap; overflow: hidden;
+	text-overflow: ellipsis; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.item .count { position: absolute; right: 5px; bottom: 3px; font-size: 12px; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.item .glyph { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-weight: 700; font-size: 18px;
+	color: var(--c); opacity: 0.8; }
+.item.has3d .glyph { display: none; }
+/* a 3D cell before its model is there: an opaque item with a spinner; then it fades into the hole of the model */
+.item.has3d { transition: border-color 0.12s, box-shadow 0.12s, background-color 0.16s; }
+.item.has3d:not(.ready3d) { background-color: rgba(26, 30, 25, 0.85); }
+.item.has3d:not(.ready3d)::after { content: ''; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px;
+	margin: -8px 0 0 -8px; border: 2px solid rgba(255, 255, 255, 0.18); border-top-color: var(--c); border-radius: 50%;
+	animation: spin3d 0.8s linear infinite; }
+@keyframes spin3d { to { transform: rotate(360deg); } }
+.item.dragging { position: fixed; z-index: 10; cursor: grabbing; border-color: var(--accent); pointer-events: none; }
+.no3d .item { background: rgba(26, 30, 25, 0.85); }
+.c-weapon { --c: var(--weapon); } .c-ammo { --c: var(--ammo); } .c-outfit { --c: var(--outfit); }
+.c-artefact { --c: var(--artefact); } .c-consumable { --c: var(--consumable); } .c-misc { --c: var(--misc); }
+
+.preview { position: absolute; border: 2px dashed var(--good); border-radius: 4px; pointer-events: none; }
+.preview.bad { border-color: var(--bad); }
+
+/* the tooltip and the context menu: opaque, they cover the models under them */
+.tip, .menu { position: fixed; z-index: 20; background: rgba(16, 18, 15, 0.97); border: 1px solid var(--line);
+	border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); pointer-events: none; }
+.tip { min-width: 220px; max-width: 320px; padding: 10px 12px; animation: tip-in 0.12s ease-out both; }
+.tip .t-name { font-weight: 600; font-size: 15px; }
+.tip .t-cat { font-size: 12px; color: var(--c, var(--muted)); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+.tip .t-rows { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tip .t-rows span:nth-child(odd) { color: var(--muted); }
+.tip .t-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.1); margin-top: 8px; overflow: hidden; }
+.tip .t-bar > div { height: 100%; background: linear-gradient(90deg, var(--bad), var(--good)); }
+.menu { min-width: 190px; padding: 5px; pointer-events: auto; animation: tip-in 0.1s ease-out both; }
+.menu .m-title { padding: 6px 10px 6px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu button { display: flex; width: 100%; align-items: center; gap: 10px; font: inherit; color: var(--text); background: none;
+	border: 0; border-radius: 6px; padding: 7px 10px; text-align: left; cursor: pointer; }
+.menu button:hover:not(:disabled) { background: rgba(214,170,76,0.16); color: var(--accent); }
+.menu button:disabled { opacity: 0.35; cursor: default; }
+.menu button.danger:hover:not(:disabled) { background: rgba(208,88,63,0.18); color: var(--bad); }
+.menu kbd { margin-left: auto; font: 11px Consolas, monospace; color: var(--muted); }
+@keyframes tip-in { from { opacity: 0; transform: translateY(4px); } }
+
+.side { flex: 1; min-width: 300px; display: flex; flex-direction: column; gap: 16px; }
+.details, .weight { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.details { flex: 1; }
+.d-empty { color: var(--muted); line-height: 1.8; }
+.d-name { font-size: 20px; font-weight: 600; }
+.d-sec { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; word-break: break-all; margin-bottom: 12px; }
+.d-rows { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-variant-numeric: tabular-nums; }
+.d-rows span:nth-child(odd) { color: var(--muted); }
+.w-row { display: flex; justify-content: space-between; margin: 6px 0; }
+.wbar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.wfill { height: 100%; width: 0; background: var(--accent); transition: width 0.3s ease; }
+.money { color: var(--accent); font-weight: 600; }

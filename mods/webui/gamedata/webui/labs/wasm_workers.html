@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="webui-themes" content="off">
+<title>labs: wasm + workers</title>
+<style>
+	body { margin: 0; font: 15px/1.45 Consolas, monospace; color: #e8e8e8; }
+	#box { position: absolute; left: 40px; top: 40px; width: 760px; padding: 16px 20px; background: rgba(10, 12, 14, 0.88);
+		border: 1px solid #556; }
+	h1 { font-size: 18px; margin: 0 0 10px; }
+	.ok { color: #7ddc7d; } .bad { color: #ff7a6e; } .info { color: #9cc4ff; }
+	#fps { position: absolute; right: 20px; top: 16px; color: #ffd36e; }
+</style>
+</head>
+<body>
+<div id="box"><h1>WASM + Web Workers in the game (CEF, no_sandbox)</h1><div id="fps"></div><div id="out"></div></div>
+<script src="wasm_workers.js"></script>
+</body>
+</html>

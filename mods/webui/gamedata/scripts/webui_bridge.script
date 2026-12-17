@@ -1,0 +1,599 @@
+-- [ext:webui] The Lua end of the web views (xrGame\ext\webui). The engine calls on_message / on_event here.
+--
+-- For mods:
+--   webui_bridge.on(name, fn(msg, raw, seq))     the messages of the page <name> (webui.send / webui.sendFrame there):
+--                                                msg - the JSON decoded (a table, a string...), nil if not JSON; raw - the
+--                                                string; seq - the frame tag of sendFrame (0 for send)
+--   webui_bridge.on_events(name, fn(kind, data)) "loaded" (data - HTTP status), "load_error", "blur" (the page gave the
+--                                                input back), "closed" (the page closed itself), "reloaded" (webui_reload)
+--   webui_bridge.on_frame(name, fn(seq), key)    the frame with the tag seq of the page is on the screen in this game
+--                                                frame (called early in the frame, before the level updates); several
+--                                                listeners per view, key names one (to remove it: on_frame(name, nil, key))
+--   webui_bridge.on_preview(name, fn(key, ok), id) the models of the studio preview of the view loaded in the background
+--                                                (webui.preview_set gave 0): fn(key, true/false) for each, then fn(nil)
+--                                                once for the frame; to remove it: on_preview(name, nil, id)
+--   webui_bridge.send(name, value)               a Lua value to the page as JSON (webui.on(fn) there)
+--   webui_bridge.json_encode(v), webui_bridge.json_decode(s)
+-- or, for everyone: RegisterScriptCallback("on_webui_message", fn(name, msg, raw, seq)) and
+--                   RegisterScriptCallback("on_webui_event", fn(name, kind, data)).
+--
+-- The two modes of the UI (the native windows stay; see README "Modes"):
+--   webui_bridge.open_window(id, { web = fn(page), native = fn() })
+--                                                the web page registered for the window id when the web mode is on for
+--                                                it (webui_mode / webui_window) and the browser works: web(page);
+--                                                else native(). Returns "web" or "native"
+--   webui_bridge.route(id)                       the page, or nil for the native window
+-- The addons (docs\webui\addon_api.md): webui_bridge.addons(), webui_bridge.windows(), webui_bridge.conflicts() - the
+-- registry of the engine as Lua tables.
+--
+-- The engine side is the module "webui" (webui.open, webui.hud, webui.focus, webui.texture, ...), see
+-- xrGame\ext\webui\README.md. Strings cross in the code page of the game (1251): the engine converts to and from
+-- UTF-8 for the pages.
+
+local handlers = {}
+local event_handlers = {}
+local frame_handlers = {}   -- name -> { key -> fn }
+local callbacks_added = false
+local CONSENT_VIEW = "webui-consent"            -- the view of the questions of the permissions (below)
+local on_consent_message, on_consent_event
+
+function on(name, fn)
+	handlers[name] = fn
+end
+
+function on_events(name, fn)
+	event_handlers[name] = fn
+end
+
+-- on_frame(name, fn, key): register (fn nil - remove); on_frame(name, seq): the engine says a frame is shown
+function on_frame(name, fn, key)
+	if type(fn) == "number" then
+		local list = frame_handlers[name]
+		if not list then return end
+		for k, f in pairs(list) do
+			local ok, err = pcall(f, fn)
+			if not ok then printf("! webui_bridge [%s] frame [%s]: %s", name, k, err) end
+		end
+		return
+	end
+	key = key or "default"
+	frame_handlers[name] = frame_handlers[name] or {}
+	frame_handlers[name][key] = fn
+end
+
+local preview_handlers = {}
+
+function on_preview(name, fn, id)
+	id = id or "default"
+	preview_handlers[name] = preview_handlers[name] or {}
+	preview_handlers[name][id] = fn
+end
+
+local function call_preview(name, key, ok)
+	local list = preview_handlers[name]
+	if not list then return end
+	for id, f in pairs(list) do
+		local good, err = pcall(f, key, ok)
+		if not good then printf("! webui_bridge [%s] preview [%s]: %s", name, id, err) end
+	end
+end
+
+-- the engine: a queued model of the view is loaded (ok) or is not there
+function preview_loaded(name, key, ok)
+	call_preview(name, key, ok)
+end
+
+-- the engine: the models of the view loaded in this frame are all told
+function preview_done(name)
+	call_preview(name, nil)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- JSON
+
+local function encode_string(s)
+	s = s:gsub('[%c"\\]', function(c)
+		if c == '"' then return '\\"' end
+		if c == '\\' then return '\\\\' end
+		if c == '\n' then return '\\n' end
+		if c == '\r' then return '\\r' end
+		if c == '\t' then return '\\t' end
+		return string.format('\\u%04x', c:byte())
+	end)
+	return '"' .. s .. '"'
+end
+
+local function is_array(t)
+	local n = 0
+	for k in pairs(t) do
+		if type(k) ~= "number" or k < 1 or math.floor(k) ~= k then
+			return false
+		end
+		n = n + 1
+	end
+	for i = 1, n do
+		if t[i] == nil then
+			return false
+		end
+	end
+	return true, n
+end
+
+local encode
+
+local function encode_table(t, depth)
+	if depth > 32 then
+		return "null"
+	end
+	local arr, n = is_array(t)
+	local out = {}
+	if arr and n > 0 then
+		for i = 1, n do
+			out[i] = encode(t[i], depth + 1)
+		end
+		return "[" .. table.concat(out, ",") .. "]"
+	end
+	for k, v in pairs(t) do
+		local tv = type(v)
+		if tv ~= "function" and tv ~= "userdata" and tv ~= "thread" then
+			out[#out + 1] = encode_string(tostring(k)) .. ":" .. encode(v, depth + 1)
+		end
+	end
+	return "{" .. table.concat(out, ",") .. "}"
+end
+
+encode = function(v, depth)
+	local t = type(v)
+	if t == "nil" then return "null" end
+	if t == "boolean" then return v and "true" or "false" end
+	if t == "number" then
+		if v ~= v or v == math.huge or v == -math.huge then return "null" end
+		-- %d of this Lua is 32-bit: a bigger whole number (an epoch ms, money, an id) as %.0f (exact below 2^53)
+		if math.floor(v) == v and math.abs(v) < 2147483648 then return string.format("%d", v) end
+		if math.floor(v) == v and math.abs(v) < 9007199254740992 then return string.format("%.0f", v) end
+		return string.format("%.17g", v) -- a double exactly
+	end
+	if t == "string" then return encode_string(v) end
+	if t == "table" then return encode_table(v, depth or 0) end
+	return "null"
+end
+
+function json_encode(v)
+	return encode(v, 0)
+end
+
+local decode_value
+
+local function skip(s, i)
+	local _, e = s:find("^[ \t\r\n]*", i)
+	return e + 1
+end
+
+local escapes = { ['"'] = '"', ['\\'] = '\\', ['/'] = '/', b = '\b', f = '\f', n = '\n', r = '\r', t = '\t' }
+
+local function decode_string(s, i)
+	local out = {}
+	local j = i + 1
+	while true do
+		local c = s:sub(j, j)
+		if c == "" then error("webui json: unfinished string") end
+		if c == '"' then return table.concat(out), j + 1 end
+		if c == "\\" then
+			local e = s:sub(j + 1, j + 1)
+			if e == "u" then
+				local code = tonumber(s:sub(j + 2, j + 5), 16) or 63
+				out[#out + 1] = code < 128 and string.char(code) or "?" -- the game strings are 1251: no more here
+				j = j + 6
+			else
+				out[#out + 1] = escapes[e] or e
+				j = j + 2
+			end
+		else
+			local k = s:find('["\\]', j)
+			if not k then error("webui json: unfinished string") end
+			out[#out + 1] = s:sub(j, k - 1)
+			j = k
+		end
+	end
+end
+
+decode_value = function(s, i)
+	i = skip(s, i)
+	local c = s:sub(i, i)
+	if c == "{" then
+		local t = {}
+		i = skip(s, i + 1)
+		if s:sub(i, i) == "}" then return t, i + 1 end
+		while true do
+			local k
+			k, i = decode_string(s, skip(s, i))
+			i = skip(s, i)
+			if s:sub(i, i) ~= ":" then error("webui json: ':' expected at " .. i) end
+			t[k], i = decode_value(s, i + 1)
+			i = skip(s, i)
+			local d = s:sub(i, i)
+			if d == "}" then return t, i + 1 end
+			if d ~= "," then error("webui json: ',' expected at " .. i) end
+			i = i + 1
+		end
+	elseif c == "[" then
+		local t, n = {}, 0
+		i = skip(s, i + 1)
+		if s:sub(i, i) == "]" then return t, i + 1 end
+		while true do
+			n = n + 1
+			t[n], i = decode_value(s, i)
+			i = skip(s, i)
+			local d = s:sub(i, i)
+			if d == "]" then return t, i + 1 end
+			if d ~= "," then error("webui json: ',' expected at " .. i) end
+			i = i + 1
+		end
+	elseif c == '"' then
+		return decode_string(s, i)
+	elseif s:sub(i, i + 3) == "true" then
+		return true, i + 4
+	elseif s:sub(i, i + 4) == "false" then
+		return false, i + 5
+	elseif s:sub(i, i + 3) == "null" then
+		return nil, i + 4
+	else
+		local num = s:match("^-?%d+%.?%d*[eE]?[-+]?%d*", i)
+		if not num or num == "" then error("webui json: a value expected at " .. i) end
+		return tonumber(num), i + #num
+	end
+end
+
+-- nil, error when s is not JSON
+function json_decode(s)
+	if type(s) ~= "string" then return nil, "not a string" end
+	local ok, v = pcall(decode_value, s, 1)
+	if ok then return v end
+	return nil, v
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
+function send(name, value)
+	webui.send(name, json_encode(value))
+end
+
+-- the engine: a page said webui.send(...) / webui.sendFrame(...) (seq - its frame tag, 0 for send; source - the addon of
+-- the page that sent it: the folder under gamedata\webui\addons\, "core" for a page of the game; only pages of
+-- https://webui.local/ reach Lua at all, the engine drops the rest)
+local sources = {}   -- view -> the source of its last message
+
+function on_message(name, raw, seq, source)
+	local msg = json_decode(raw)
+	seq = seq or 0
+	sources[name] = source or "" -- no source: no rights
+	if name == CONSENT_VIEW then
+		if sources[name] == "core" then on_consent_message(msg) end
+		return
+	end
+	local fn = handlers[name]
+	if fn then
+		local ok, err = pcall(fn, msg, raw, seq)
+		if not ok then printf("! webui_bridge [%s]: %s", name, err) end
+	end
+	if callbacks_added then
+		-- another mod's error must not go up into the engine
+		local ok, err = pcall(SendScriptCallback, "on_webui_message", name, msg, raw, seq)
+		if not ok then printf("! webui_bridge on_webui_message [%s]: %s", name, tostring(err)) end
+	end
+end
+
+
+-- the engine: loaded / load_error / blur / closed
+function on_event(name, kind, data)
+	if name == CONSENT_VIEW then
+		on_consent_event(kind)
+		return
+	end
+	local fn = event_handlers[name]
+	if fn then
+		local ok, err = pcall(fn, kind, data)
+		if not ok then printf("! webui_bridge [%s]: %s", name, err) end
+	end
+	if callbacks_added then
+		local ok, err = pcall(SendScriptCallback, "on_webui_event", name, kind, data)
+		if not ok then printf("! webui_bridge on_webui_event [%s]: %s", name, tostring(err)) end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the modes: the web page of a window or the native one
+
+function route(id)
+	local page = webui.route(id)
+	if page and page ~= "" then return page end
+	return nil
+end
+
+-- opts: { web = fn(page), native = fn() }
+function open_window(id, opts)
+	local page = route(id)
+	if page and opts.web then
+		local ok, err = pcall(opts.web, page)
+		if ok then return "web" end
+		printf("! webui_bridge.open_window [%s]: the web page failed (%s), the native window", id, err)
+	end
+	if opts.native then opts.native() end
+	return "native"
+end
+
+-- the registry of the addons as tables
+function addons() return json_decode(webui.addons()) or {} end
+function windows() return json_decode(webui.windows()) or {} end
+function conflicts() return json_decode(webui.conflicts()) or {} end
+
+-- the JS modules of the addons (addon.ltx: module, pages, css) for a page id of the kit, in the load order:
+-- { { id, module, css = {...}, pages = {...} }, ... } - what kit/js/addons.js loadAddons() takes. The themes are not
+-- here: the engine puts them into every page itself (__themes.css)
+function addons_for_page(page)
+	local out = {}
+	for _, a in ipairs(addons()) do
+		if (a.error or "") == "" and a.enabled ~= false and (a.module or "") ~= "" then
+			local pages = a.pages or {}
+			local fits = #pages == 0
+			for _, p in ipairs(pages) do
+				if p == "*" or p == page then fits = true end
+			end
+			if fits then
+				local css = {}
+				for i, c in ipairs(a.css or {}) do css[i] = "/" .. c end
+				out[#out + 1] = { id = a.folder, module = a.module, css = css, pages = #pages > 0 and pages or nil }
+			end
+		end
+	end
+	return out
+end
+
+-- the kit (webui_kit.script) asks rawget(_G, "webui_addons").page_list(page) for the addons of a page
+if rawget(_G, "webui_addons") == nil then
+	_G.webui_addons = { page_list = function(page) return addons_for_page(page) end }
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the JS game SDK: who calls (the whitelist and its dispatcher are webui_kit_api.script; this is what only the engine
+-- knows). See docs\webui\addon_api.md "JS SDK" and "Security".
+
+local api = nil      -- { catalog = <catalog_data()>, call = fn(view, fn, args) }
+
+-- the dispatcher of the whitelist registers here (the generator of game.d.ts and the docs reads api_catalog())
+function register_api(catalog, call)
+	api = { catalog = catalog, call = call }
+end
+
+function api_catalog()
+	return api and api.catalog or nil
+end
+
+-- the addon of the page that sent the message being handled now in a view ("core" - a page of the game)
+function source(view)
+	return sources[view] or ""
+end
+
+-- what a call from a view may do: { view, addon, url, ns, debug, perms = { [permission] = true } }. The pages of the
+-- game ("core") have every permission; an addon has the reads, plus what its addon.ltx declares and the player did not
+-- switch off (webui_permission). The dispatcher asks this for every call and refuses the rest (E_PERMISSION)
+function context(view)
+	local addon = source(view)
+	local perms = setmetatable({}, { __index = function(t, p)
+		local ok = webui.permission(addon, p)
+		rawset(t, p, ok)
+		return ok
+	end })
+	return { view = view, addon = addon, url = webui.page_url(view), ns = addon, debug = webui.debug(), perms = perms }
+end
+
+function permitted(view, perm)
+	return webui.permission(source(view), perm)
+end
+
+-- with -dbg every SDK call goes to the log: the view, the addon, the function, the result
+function audit(view, fn, ok, detail)
+	if not webui.debug() then return end
+	printf("~ webui api [%s/%s] %s -> %s%s", tostring(view), source(view), tostring(fn), ok and "ok" or "error",
+		detail and (" " .. tostring(detail)) or "")
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the questions of the dangerous permissions (inventory.write, money.write, actor.write, spawn, world.write): an addon
+-- that declared one has it in the state "ask" until the player answers. The question is a page of the game
+-- (core/consent.html) in a view of its own that takes the mouse and the keyboard: the addon can not draw it, click it
+-- or navigate to it as itself. "Allow always" switches the permission on (webui_permission, saved), "Allow once"
+-- lets this call (and the calls waiting with it) through, "Deny" refuses it and every ask of it till the game restarts.
+-- No answer in 60 s, Esc, a closed question - deny.
+--
+--   webui_bridge.ask_permission(view, addon, perm, fn(granted))   fn at once when the state is on/off/undeclared
+--
+-- The dispatcher of the SDK calls it when webui.permission_state(addon, perm) is "ask" and answers the page later.
+
+local CONSENT_PAGE = "core/consent.html"
+local CONSENT_TICKS = 240      -- of on_tick (250 ms): 60 s
+
+local asks = {}                -- waiting questions: { id, view, addon, perm, cbs }
+local asking = nil             -- the one on the screen
+local ask_id = 0
+local consent_ready = false
+local consent_prev_focus = ""
+local session_denied = {}      -- "addon|perm" -> true
+
+local function call_all(q, granted)
+	for _, cb in ipairs(q.cbs) do
+		local ok, err = pcall(cb, granted)
+		if not ok then printf("! webui_bridge.ask_permission callback: %s", tostring(err)) end
+	end
+end
+
+local function addon_name(folder)
+	for _, a in ipairs(addons()) do
+		if a.folder == folder then return a.name or folder end
+	end
+	return folder
+end
+
+local show_next
+
+local function send_question()
+	if not asking or not consent_ready then return end
+	send(CONSENT_VIEW, { type = "consent.ask", id = asking.id, addon = addon_name(asking.addon), folder = asking.addon,
+		perm = asking.perm })
+end
+
+local function finish(answer)
+	local q = asking
+	if not q then return end
+	asking = nil
+	if answer == "always" then
+		webui.set_permission(q.addon, q.perm, "on")
+	elseif answer ~= "once" then
+		session_denied[q.addon .. "|" .. q.perm] = true
+	end
+	audit(q.view, "permission " .. q.perm, answer == "always" or answer == "once", answer)
+	if webui.is_open(CONSENT_VIEW) then
+		webui.focus(CONSENT_VIEW, false)
+		webui.hud(CONSENT_VIEW, false)
+		webui.menu(CONSENT_VIEW, false)
+		send(CONSENT_VIEW, { type = "consent.hide" })
+	end
+	if consent_prev_focus ~= "" and consent_prev_focus ~= CONSENT_VIEW and webui.is_open(consent_prev_focus) then
+		webui.focus(consent_prev_focus, true)
+	end
+	call_all(q, answer == "always" or answer == "once")
+	show_next()
+end
+
+show_next = function()
+	if asking or #asks == 0 then return end
+	asking = table.remove(asks, 1)
+	asking.ticks = CONSENT_TICKS
+	if not webui.available() then return finish("deny") end
+	local f = webui.focused()
+	consent_prev_focus = (f ~= CONSENT_VIEW) and f or consent_prev_focus
+	if not webui.is_open(CONSENT_VIEW) then
+		consent_ready = false
+		webui.open(CONSENT_VIEW, CONSENT_PAGE)
+	end
+	webui.hud(CONSENT_VIEW, true)
+	webui.menu(CONSENT_VIEW, true)
+	webui.focus(CONSENT_VIEW, true)
+	send_question()
+end
+
+function ask_permission(view, addon, perm, cb)
+	local state = webui.permission_state(addon or "", perm or "")
+	if state ~= "ask" then return cb(state == "on") end
+	local key = addon .. "|" .. perm
+	if session_denied[key] then return cb(false) end
+	-- one question per addon and permission: the calls wait for the same answer
+	if asking and asking.addon == addon and asking.perm == perm then
+		asking.cbs[#asking.cbs + 1] = cb
+		return
+	end
+	for _, q in ipairs(asks) do
+		if q.addon == addon and q.perm == perm then
+			q.cbs[#q.cbs + 1] = cb
+			return
+		end
+	end
+	ask_id = ask_id + 1
+	asks[#asks + 1] = { id = ask_id, view = view, addon = addon, perm = perm, cbs = { cb } }
+	show_next()
+end
+
+-- the page of the question speaks only from its own view and only as a page of the game
+on_consent_message = function(msg)
+	if type(msg) ~= "table" then return end
+	if msg.type == "consent.ready" then
+		consent_ready = true
+		send_question()
+	elseif msg.type == "consent.answer" and asking and msg.id == asking.id then
+		local a = msg.answer
+		finish((a == "always" or a == "once") and a or "deny")
+	end
+end
+
+-- Esc gave the input back, or the view closed: no answer is a deny
+on_consent_event = function(kind)
+	if kind == "closed" then consent_ready = false end -- (the page itself says consent.ready when it loaded)
+	if (kind == "blur" or kind == "closed") and asking then finish("deny") end
+end
+
+-- the engine, 4 times a second (also in the main menu): the timeout of the question
+function on_tick()
+	if asking and asking.ticks then
+		asking.ticks = asking.ticks - 1
+		if asking.ticks <= 0 then finish("deny") end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the state of the game as CSS variables of every view: --health, --radiation, --psy, --bleeding, --stamina (0..1),
+-- --emission (0/1). Sent on change (not each frame), and whole to a page that loaded; the shim of the engine sets them
+-- on <html> (a page styles reactions in pure CSS: opacity: calc(1 - var(--health)))
+
+local vars_last = {}       -- view -> { name -> value sent }
+local vars_next = 0
+
+local function round2(v) return math.floor((tonumber(v) or 0) * 100 + 0.5) / 100 end
+
+local function game_vars()
+	local a = db.actor
+	if not a then return nil end
+	local v = {}
+	pcall(function()
+		v["--health"] = round2(a.health)
+		v["--radiation"] = round2(a.radiation)
+		v["--psy"] = round2(1 - (a.psy_health or 1))
+		v["--bleeding"] = round2(math.min(1, a.bleeding or 0))
+		v["--stamina"] = round2(a.power)
+	end)
+	local surge = false
+	pcall(function() surge = surge_manager and surge_manager.is_started and surge_manager.is_started() or false end)
+	v["--emission"] = surge and 1 or 0
+	return v
+end
+
+local function push_vars(force_view)
+	local now = time_global()
+	if not force_view and now < vars_next then return end
+	vars_next = now + 250
+	local v = game_vars()
+	if not v then return end
+	for _, view in ipairs(json_decode(webui.views()) or {}) do
+		local last = vars_last[view] or {}
+		local diff, any = {}, false
+		for k, val in pairs(v) do
+			if view == force_view or last[k] ~= val then diff[k] = val; last[k] = val; any = true end
+		end
+		vars_last[view] = last
+		if any then send(view, { type = "webui.vars", vars = diff }) end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
+-- the callbacks on_webui_message / on_webui_event exist (call it before RegisterScriptCallback of them: the order of
+-- on_game_start of the scripts is not known)
+function ensure_callbacks()
+	if callbacks_added then return end
+	AddScriptCallback("on_webui_message")
+	AddScriptCallback("on_webui_event")
+	callbacks_added = true
+end
+
+function on_game_start()
+	ensure_callbacks()
+	RegisterScriptCallback("actor_on_update", function() push_vars() end)
+	RegisterScriptCallback("on_webui_event", function(name, kind)
+		if kind == "loaded" or kind == "reloaded" then
+			vars_last[name] = nil
+			push_vars(name)
+		elseif kind == "closed" then
+			vars_last[name] = nil
+			sources[name] = nil
+		end
+	end)
+end

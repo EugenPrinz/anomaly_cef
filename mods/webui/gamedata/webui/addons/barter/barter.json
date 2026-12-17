@@ -1,0 +1,103 @@
+{
+	"$comment": "Barter (webui addon): the data of the mechanic. Edit freely, webui_reload applies it. See README.md, 'The config'.",
+	"version": 1,
+
+	"tuning": {
+		"cond_power": 1.4,
+		"cond_min": 0.1,
+		"markup": { "trader": 1.15, "stalker": 1.3 },
+		"goodwill_per_1000": 0.08,
+		"goodwill_bonus_max": 0.15,
+		"accept_ratio": 1.0,
+		"counter_ratio": 0.8,
+		"generous_ratio": 1.4,
+		"lowball_limit": 3,
+		"max_items_side": 16,
+		"goodwill": { "fair": 2, "per_value": 4000, "max": 8, "generous": 4, "lowball": -6 }
+	},
+
+	"groups": {
+		"meds":      { "name": "лекарства",        "sections": ["^medkit", "^bandage", "^antirad", "^drug_", "^stimpack", "^glucose", "^akvatab"] },
+		"food":      { "name": "еда",              "sections": ["^conserva", "^kolbasa", "^bread", "^tushonka", "^mutant_part_flesh_meat", "^flask", "^mineral_water", "^energy_drink"] },
+		"booze":     { "name": "выпивка и курево", "sections": ["^vodka", "^beer", "^cigar", "^cigarettes", "^tobacco", "^joint", "^marijuana"] },
+		"ammo":      { "name": "патроны",          "cats": ["ammo"] },
+		"weapons":   { "name": "оружие",           "cats": ["weapon"] },
+		"armor":     { "name": "броня",            "cats": ["outfit"] },
+		"artefacts": { "name": "артефакты",        "cats": ["artefact"] },
+		"mutant":    { "name": "части мутантов",   "sections": ["^mutant_part_"] },
+		"tools":     { "name": "инструменты",      "sections": ["^toolkit", "^itm_repairkit", "^cleaning_kit", "^sewing_kit", "^glue_", "^duct_tape", "^sharpening", "^swiss_knife", "^prt_"] },
+		"devices":   { "name": "приборы",          "cats": ["device"] },
+		"freedom_gear":  { "name": "снаряжение «Свободы»", "sections": ["^svoboda_", "^freedom_", "^military_freedom", "^isg_svoboda"] },
+		"duty_gear":     { "name": "снаряжение «Долга»",   "sections": ["^dolg_"] },
+		"monolith_gear": { "name": "снаряжение «Монолита»", "sections": ["^monolith_", "^military_monolit"] },
+		"bandit_gear":   { "name": "бандитские шмотки",    "sections": ["^bandit_", "^banditmerc_", "^military_bandit"] },
+		"army_gear":     { "name": "армейское снаряжение", "sections": ["^army_", "^military_outfit", "^military_exo", "^military_proto"] }
+	},
+
+	"roles": [
+		{ "id": "medic",    "name": "медик",    "match": ["medic"],                  "wants": { "meds": 1.6, "mutant": 1.2, "food": 1.1 }, "stock": "medic" },
+		{ "id": "mechanic", "name": "механик",  "match": ["mechanic", "_tech"],      "wants": { "tools": 1.6, "weapons": 1.2, "devices": 1.2 }, "stock": "mechanic" },
+		{ "id": "barman",   "name": "бармен",   "match": ["barman"],                 "wants": { "food": 1.4, "booze": 1.5, "mutant": 1.1 }, "stock": "barman" },
+		{ "id": "trader",   "name": "торговец", "match": ["trader", "baraholka"], "trader": true, "wants": { "artefacts": 1.25, "devices": 1.1 }, "stock": "trader" },
+		{ "id": "stalker",  "name": "сталкер",  "match": [],                         "wants": { "ammo": 1.3, "meds": 1.2, "food": 1.1, "weapons": 0.8, "armor": 0.8 }, "stock": "stalker" }
+	],
+
+	"factions": {
+		"dolg":     { "wants": { "mutant": 1.25 },               "refuses": ["freedom_gear", "monolith_gear"], "says": "Шмотки анархистов и сектантов? Унеси с глаз." },
+		"freedom":  { "wants": { "booze": 1.4 },                 "refuses": ["duty_gear", "monolith_gear"],    "says": "Долговское барахло не возьму, даже даром." },
+		"army":     { "wants": { "ammo": 1.2 },                  "refuses": ["bandit_gear", "monolith_gear"],  "says": "Бандитское тряпьё мне ни к чему." },
+		"ecolog":   { "wants": { "artefacts": 1.5, "mutant": 1.4, "weapons": 0.7 }, "refuses": [] },
+		"bandit":   { "wants": { "booze": 1.4, "weapons": 1.1 }, "refuses": ["army_gear"],                     "says": "Армейское? Чтоб меня потом с этим взяли? Нет." },
+		"csky":     { "wants": { "meds": 1.1 },                  "refuses": ["monolith_gear"] },
+		"killer":   { "wants": { "ammo": 1.2, "weapons": 1.1 },  "refuses": [] },
+		"monolith": { "wants": { "artefacts": 1.3 },             "refuses": ["freedom_gear", "duty_gear"],     "says": "Это не для детей Монолита." },
+		"stalker":  { "wants": {},                               "refuses": ["monolith_gear"],                 "says": "Сектантское не возьму — примета плохая." }
+	},
+
+	"stock": {
+		"$comment": "the barter-only goods of a day: `slots` lines are picked by weight (the same for the whole game day), each line `count` pieces; `value` multiplies the section's cost",
+		"medic":    { "slots": 3, "items": [
+			{ "sec": "medkit_scientic",    "weight": 3, "count": [1, 2] },
+			{ "sec": "stimpack_army",      "weight": 2, "count": [1, 1] },
+			{ "sec": "drug_psy_blockade",  "weight": 2, "count": [1, 3] },
+			{ "sec": "drug_radioprotector","weight": 2, "count": [1, 2] },
+			{ "sec": "glucose",            "weight": 1, "count": [2, 4] } ] },
+		"mechanic": { "slots": 3, "items": [
+			{ "sec": "itm_repairkit_tier_1", "weight": 2, "count": [1, 1], "value": 1.2 },
+			{ "sec": "toolkit_s",          "weight": 1, "count": [1, 1], "value": 1.3 },
+			{ "sec": "sharpening_stones",  "weight": 2, "count": [1, 2] },
+			{ "sec": "swiss_knife",        "weight": 2, "count": [1, 1] },
+			{ "sec": "duct_tape",          "weight": 3, "count": [1, 3] } ] },
+		"barman":   { "slots": 3, "items": [
+			{ "sec": "cigar",              "weight": 2, "count": [1, 2] },
+			{ "sec": "beer",               "weight": 3, "count": [2, 4] },
+			{ "sec": "harmonica_a",        "weight": 1, "count": [1, 1], "value": 1.5 },
+			{ "sec": "guitar_a",           "weight": 1, "count": [1, 1], "value": 1.5 },
+			{ "sec": "tushonka",           "weight": 3, "count": [1, 3] } ] },
+		"trader":   { "slots": 3, "items": [
+			{ "sec": "af_medusa",          "weight": 2, "count": [1, 1] },
+			{ "sec": "af_vyvert",          "weight": 1, "count": [1, 1] },
+			{ "sec": "detector_advanced",  "weight": 1, "count": [1, 1] },
+			{ "sec": "itm_sleepbag",       "weight": 2, "count": [1, 1] },
+			{ "sec": "itm_backpack",       "weight": 1, "count": [1, 1] } ] },
+		"stalker":  { "slots": 2, "items": [
+			{ "sec": "cigarettes",         "weight": 3, "count": [1, 3] },
+			{ "sec": "vodka",              "weight": 3, "count": [1, 2] },
+			{ "sec": "kolbasa",            "weight": 2, "count": [1, 2] },
+			{ "sec": "mutant_part_dog_tail","weight": 1, "count": [1, 2] },
+			{ "sec": "harmonica_a",        "weight": 1, "count": [1, 1] } ] }
+	},
+
+	"lines": {
+		"$comment": "what the NPC says; one is picked at random",
+		"hello":    ["Ну, показывай, что у тебя.", "Меняться? Можно. Выкладывай.", "Деньги — бумага. Вещь — вещь. Давай."],
+		"empty":    ["А взамен что?", "Ты мне ничего не положил.", "За красивые глаза не отдаю."],
+		"nothing":  ["Так что тебе нужно? Выбери что-нибудь.", "Ну и что ты хочешь за это?"],
+		"accept":   ["По рукам.", "Годится. Забирай.", "Идёт. Приятно иметь дело."],
+		"generous": ["Щедро! Запомню.", "Эх, ну ты даёшь. Спасибо, брат.", "С тобой бы всегда так."],
+		"counter":  ["Почти. Добавь ещё немного — и по рукам.", "Не хватает самой малости.", "Давай так: вот моё слово."],
+		"refuse":   ["Не, так не пойдёт.", "Смеёшься? Это и половины не стоит.", "Ищи дурака в другом месте."],
+		"fed_up":   ["Всё, хватит на сегодня. Приходи завтра.", "Надоел ты мне со своими копейками. Завтра."],
+		"refused_item": ["Это я не возьму."]
+	}
+}

@@ -1,0 +1,15 @@
+; An example addon of the JS game SDK: a lock picking minigame that pays money. No Lua: a manifest, a page, JS.
+; Install: copy this folder to gamedata\webui\addons\lockpick\ (the engine reads addons only there), then webui_reload.
+; Open: the showcase of the kit (Scroll Lock) -> "Темы и аддоны" -> the windows of the addons, or from Lua
+; webui_kit_api.open_window("lockpick.main"). In a browser: /kit/examples/lockpick/lockpick.html
+[addon]
+name        = Взлом замка (пример JS SDK)
+version     = 1.0
+author      = webui kit
+priority    = 0
+requires    = 2
+; only what it needs: pay the reward, say it in the PDA, remember the best results
+permissions = money.write, ui.notify, storage
+
+[windows]
+lockpick.main = lockpick.html

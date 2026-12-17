@@ -1,0 +1,47 @@
+; grid_inventory: the sizes of the containers. The page reads this file itself (https://webui.local/addons/grid_inventory/
+; containers.ltx) every time it loads; after an edit: console webui_reload (or a new game load).
+;
+; A grid is <columns>x<rows>. A container of several grids (the pouches of a vest): grids separated by commas.
+; Vanilla Anomaly has no such data: the inventory of the game stays one "ruck" - these grids only order it. Weight is still
+; what limits the player; an item that fits nowhere waits in "Без места" (nothing is ever lost or dropped by the addon).
+
+[actor]                  ; the player's own, always there
+pockets = 1x1, 1x1, 1x1, 1x1
+lining  = 2x2            ; a sewn-in lining pocket: only for order (Anomaly keeps nothing on death)
+
+[backpack]               ; backpack sections -> grid. Any other backpack: [backpack_by_weight]
+itm_backpack            = 5x4
+equ_small_pack          = 6x4
+equ_small_military_pack = 6x5
+equ_military_pack       = 7x5
+equ_tourist_pack        = 7x6
+kit_hunt                = 6x4
+
+[backpack_by_weight]     ; additional_inventory_weight up to <key> -> grid (the first key not below the weight)
+15  = 4x4
+25  = 5x4
+32  = 6x4
+38  = 6x5
+44  = 7x5
+999 = 7x6
+
+[rig]                    ; outfit sections -> the pouches of its vest ("none": no pouches). Others: [rig_by_weight]
+without_outfit = none
+
+[rig_by_weight]          ; outfits: additional_inventory_weight up to <key> -> pouches
+2   = 1x2
+5   = 1x2, 1x2
+12  = 1x2, 1x2, 2x2
+20  = 1x2, 1x2, 1x2, 2x2
+30  = 1x2, 1x2, 1x2, 1x2, 2x2
+999 = 1x2, 1x2, 1x2, 1x2, 2x2, 2x2
+
+[stack]                  ; identical items of these categories may lie as one stack (every item stays its own object)
+max        = 5
+categories = consumable, misc
+never      =             ; sections that never stack, comma-separated
+
+[autoplace]              ; where a new item goes: the first of these with room (else "Без места")
+ammo       = rig, pockets, backpack
+consumable = rig, pockets, backpack
+default    = backpack, rig, pockets

@@ -1,0 +1,15 @@
+// [ext:webui] the "studio" preview: base + bump (normal and gloss, as sload.h reads them), the light rig, alpha test
+#include "common.h"
+#include "webui_preview.h"
+
+float4 main(v2p_webui I) : SV_Target
+{
+	float4 base = s_base.Sample(smp_base, I.tc);
+	if (webui_params.x >= 0)
+		clip(base.a - webui_params.x);
+	float4 Nu = s_bump.Sample(smp_base, I.tc);		// normal.gloss
+	float4 NuE = s_bumpX.Sample(smp_base, I.tc);	// normal error.height
+	float3 nt = Nu.wzy + (NuE.xyz - 1.0);
+	float3 n = normalize(normalize(I.T) * nt.x + normalize(I.B) * nt.y + normalize(I.N) * nt.z);
+	return float4(webui_shade(base.rgb, n, Nu.x * Nu.x, I.Pe), 1.0);
+}

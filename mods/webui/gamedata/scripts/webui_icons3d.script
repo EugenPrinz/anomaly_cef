@@ -1,0 +1,599 @@
+-- [ext:webui] webui_icons3d: live 3D models of items in the cells of a web page.
+--
+-- The page sends the rects of its cells; here each cell gets a camera-attached script_attachment with the world model
+-- of its item, drawn in the HUD pass, before the UI: the page lies over the models, a transparent hole in the page
+-- shows the model, the rest of the page (a header, a tooltip, the part scrolled out) hides it.
+--
+--   local icons = webui_icons3d.new("inv")                         -- the view of the page, options below
+--   -- the page: webui.sendFrame({ type: 'cells', cells: [...], hover: key })
+--   webui_bridge.on("inv", function(m, raw, seq) if m.type == "cells" then icons:layout(seq, m.cells, m.hover) end end)
+--   icons:update()        -- each frame (actor_on_update): the lights follow the camera
+--   icons:clear()         -- no models (the page hides its 3D); icons:reset() - also forget the queued layouts
+--   icons:destroy()       -- the models, the lights and the frame listener go
+--   icons:count(), icons:stats()
+--
+-- A cell: { k = key, sec = section (its "visual") or visual = "path\to\model", x, y, w, h = fractions of the screen }.
+--
+-- Exact sync: a layout sent with webui.sendFrame carries the tag of the page frame that shows it; the engine says when
+-- that frame reaches the screen (webui_bridge.on_frame) and the models move in that same game frame. A layout sent
+-- with webui.send (seq 0) applies at once.
+--
+-- Turning: the model's box axes sorted by size - the longest lies along the long side of the cell, the thinnest looks
+-- at the camera (the biggest face to the player), then a small tilt (opts.pitch, opts.yaw). Fitting: the 8 corners of
+-- the turned box projected with the HUD projection; the scale and the place are corrected until the projected box fills
+-- opts.fill of the cell, centered. Nothing spins.
+--
+-- Light: "cell" - a key light per cell (upper left, in front of the model, short range: the neighbours get almost
+-- nothing; the hovered one brighter) and one dim fill for all; "shared" - one light for all; "none".
+
+local TAN_HALF_FOV = math.tan(math.rad(83) / 2) -- the projection of the camera-attached models (r__dsgraph_render.cpp)
+local DEG = 180 / math.pi
+
+local defaults = {
+	prefix = nil,           -- names of the attachments: prefix .. key (default "webui_i3d_<view>_")
+	depth = 1.0,            -- meters in front of the camera
+	fill = 0.86,            -- of the cell the projected model fills
+	pitch = -10,            -- degrees: the top of the model a little toward the camera
+	yaw = 0,                -- degrees: a quarter view
+	lights = "cell",        -- "cell", "shared", "none"
+	max_lights = 48,        -- key lights at most (the rest get the fill only)
+	key_color = { 1.0, 0.95, 0.86 },
+	key_power = 1.0,
+	hover_power = 1.5,
+	fill_color = { 0.30, 0.32, 0.36 },
+	on_missing = nil,       -- fn(sec): the section has no model that can be shown
+}
+
+local function vec(x, y, z) return { x = x, y = y, z = z } end
+
+local MAX_CELLS = 256
+
+-- a page names it: a short path of letters, digits, _ - . and the separators, no way up
+local function safe_path(v)
+	return type(v) == "string" and #v > 0 and #v <= 128 and not v:find("..", 1, true) and v:find("^[%w_\\/%-%.]+$") ~= nil
+end
+
+local function safe_section(v)
+	return type(v) == "string" and #v > 0 and #v <= 128 and v:find("^[%w_%-%.]+$") ~= nil
+end
+
+-- the model of a cell; probe = false: not loaded here to see it is there (the engine loads it in the background and
+-- says if it is not - the studio preview of a newer engine); else the first look at a model loads it in this frame
+local function visual_of(cell, probe)
+	local v = cell.visual
+	if v ~= nil then
+		if not safe_path(v) then return nil end
+	elseif safe_section(cell.sec) and ini_sys:section_exist(cell.sec) then
+		v = SYS_GetParam(0, cell.sec, "visual")
+	end
+	if safe_path(v) and (probe == false or webui.model_radius(v) > 0) then
+		return v
+	end
+end
+
+-- a fraction of the screen from the page, or nil
+local function frac(v)
+	v = tonumber(v)
+	if not v or v ~= v or v < -1 or v > 2 then return nil end
+	return v
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the turn
+
+-- camera space: x right, y up, z forward. rows: the images of the model's X, Y, Z axes
+local CAM = { vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1) }
+
+local function det(r)
+	local a, b, c = r[1], r[2], r[3]
+	return a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) + a.z * (b.x * c.y - b.y * c.x)
+end
+
+local function rot_x(v, a)
+	local c, s = math.cos(a), math.sin(a)
+	return vec(v.x, v.y * c - v.z * s, v.y * s + v.z * c)
+end
+
+local function rot_y(v, a)
+	local c, s = math.cos(a), math.sin(a)
+	return vec(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
+end
+
+-- the rows for a model of size s in a cell that is tall or not
+local function orientation(s, tall, pitch, yaw)
+	local sizes = { s.x, s.y, s.z }
+	local order = { 1, 2, 3 }
+	table.sort(order, function(a, b)
+		if sizes[a] ~= sizes[b] then return sizes[a] > sizes[b] end
+		return a < b
+	end)
+	local long, mid, thin = order[1], order[2], order[3]
+	-- an upright model stays upright: the vertical axis of the model up the cell when it is the long one in a tall cell
+	-- or the middle one in a wide cell
+	local along = tall and 2 or 1          -- the camera axis of the long side of the cell
+	local across = tall and 1 or 2
+	local rows = {}
+	local sign_long = 1
+	if long == 3 and not tall then sign_long = -1 end -- the muzzle of a weapon to the left (as the old icons)
+	rows[long] = { axis = along, sign = sign_long }
+	rows[mid] = { axis = across, sign = 1 }
+	rows[thin] = { axis = 3, sign = 1 }
+	local r = {}
+	for i = 1, 3 do
+		local c = CAM[rows[i].axis]
+		r[i] = vec(c.x * rows[i].sign, c.y * rows[i].sign, c.z * rows[i].sign)
+	end
+	if det(r) < 0 then -- a mirror: the thin axis the other way
+		r[thin] = vec(-r[thin].x, -r[thin].y, -r[thin].z)
+	end
+	local p, y = math.rad(pitch or 0), math.rad(yaw or 0)
+	for i = 1, 3 do
+		r[i] = rot_y(rot_x(r[i], p), y)
+	end
+	return r
+end
+
+-- the rows -> heading, pitch, bank in degrees for script_attachment:set_rotation (Fmatrix::setHPB)
+local function hpb(r)
+	local i, j, k = r[1], r[2], r[3]
+	local sp = math.max(-1, math.min(1, k.y))
+	local p = math.asin(sp)
+	local cp = math.cos(p)
+	local h, b
+	if cp > 1e-4 then
+		h = math.atan2(-k.x, k.z)
+		b = math.atan2(-i.y, j.y)
+	else
+		b = 0
+		h = math.atan2(i.z, i.x)
+	end
+	return h * DEG, p * DEG, b * DEG
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the fit
+
+local function aspect()
+	local d = device()
+	return d.height / d.width -- as Device.fASPECT
+end
+
+-- camera space -> fractions of the screen
+local function project(p, asp)
+	local nx = p.x * asp / (p.z * TAN_HALF_FOV)
+	local ny = p.y / (p.z * TAN_HALF_FOV)
+	return (nx + 1) / 2, (1 - ny) / 2
+end
+
+-- the place (camera space) and the scale that put the model (size s, rows r) into the rect (fractions), fill of it
+local function fit(rect, s, r, depth, fill)
+	local asp = aspect()
+	local cx, cy = rect.x + rect.w / 2, rect.y + rect.h / 2
+	local tw, th = math.max(rect.w * fill, 1e-4), math.max(rect.h * fill, 1e-4)
+	local px = (cx * 2 - 1) * depth * TAN_HALF_FOV / asp
+	local py = (1 - cy * 2) * depth * TAN_HALF_FOV
+	local hx, hy, hz = s.x / 2, s.y / 2, s.z / 2
+	-- a first guess: the turned box, flat
+	local ex = math.abs(r[1].x) * hx + math.abs(r[2].x) * hy + math.abs(r[3].x) * hz
+	local ey = math.abs(r[1].y) * hx + math.abs(r[2].y) * hy + math.abs(r[3].y) * hz
+	local cell_w = tw * 2 * depth * TAN_HALF_FOV / asp
+	local cell_h = th * 2 * depth * TAN_HALF_FOV
+	local scale = math.min(cell_w / math.max(2 * ex, 1e-4), cell_h / math.max(2 * ey, 1e-4))
+	for _ = 1, 4 do
+		local x0, x1, y0, y1 = 2, -1, 2, -1
+		for a = -1, 1, 2 do
+			for b = -1, 1, 2 do
+				for c = -1, 1, 2 do
+					local lx, ly, lz = a * hx * scale, b * hy * scale, c * hz * scale
+					local p = vec(px + r[1].x * lx + r[2].x * ly + r[3].x * lz,
+						py + r[1].y * lx + r[2].y * ly + r[3].y * lz,
+						depth + r[1].z * lx + r[2].z * ly + r[3].z * lz)
+					local fx, fy = project(p, asp)
+					x0, x1 = math.min(x0, fx), math.max(x1, fx)
+					y0, y1 = math.min(y0, fy), math.max(y1, fy)
+				end
+			end
+		end
+		local w, h = math.max(x1 - x0, 1e-6), math.max(y1 - y0, 1e-6)
+		-- centered: move by the offset of the projected box (at the depth of the model)
+		px = px + (cx - (x0 + x1) / 2) * 2 * depth * TAN_HALF_FOV / asp
+		py = py - (cy - (y0 + y1) / 2) * 2 * depth * TAN_HALF_FOV
+		scale = scale * math.min(tw / w, th / h)
+	end
+	return vec(px, py, depth), scale
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the lights
+
+local function new_light()
+	local ok, l = pcall(script_light)
+	if not ok or not l then return nil end
+	l.hud_mode = true
+	l.type = 1 -- point
+	l.shadow = false
+	l.enabled = false
+	return l
+end
+
+-- camera space -> the world, as the camera is now
+local function to_world(p)
+	local d = device()
+	local w = vector():set(d.cam_pos)
+	w:mad(d.cam_right, p.x)
+	w:mad(d.cam_top, p.y)
+	w:mad(d.cam_dir, p.z)
+	return w
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the object
+
+local Icons = {}
+Icons.__index = Icons
+
+function new(view, opts)
+	local o = setmetatable({}, Icons)
+	o.view = view
+	o.opts = {}
+	for k, v in pairs(defaults) do o.opts[k] = v end
+	for k, v in pairs(opts or {}) do o.opts[k] = v end
+	o.opts.prefix = o.opts.prefix or ("webui_i3d_" .. view .. "_")
+	o.icons = {}        -- key -> { att, visual, rect, size, place, scale, light }
+	o.queue = {}        -- { seq, cells, hover } in the order they came
+	o.shown = 0         -- the tag on the screen
+	o.hover = nil
+	o.free_lights = {}
+	o.fill = nil
+	o.n = { layouts = 0, applied = 0, late = 0 }
+	o.listener = "icons3d:" .. o.opts.prefix
+	-- the "studio" preview of the engine (DX11): the models drawn under the page in their cells with a light rig of
+	-- their own, no weather and no night; else camera-attached models in the HUD pass (opts.studio = false forces that)
+	o.studio = o.opts.studio ~= false and webui.preview_available ~= nil and webui.preview_available()
+	local status = webui.preview_status and webui.preview_status() or "off: the engine is older"
+	if o.opts.studio == false then status = "off: opts.studio = false" end
+	-- the models load in the background, a few ms a frame (a newer engine): a cell is in "i3d" once its model is there
+	o.async = o.studio and webui.preview_auto ~= nil and webui_bridge.on_preview ~= nil
+	printf("* webui_icons3d [%s]: studio preview %s%s", view, o.studio and "on" or status, o.async and ", background loads" or "")
+	webui_bridge.on_frame(view, function(seq) o:on_frame(seq) end, o.listener)
+	if o.async then
+		webui_bridge.on_preview(view, function(key, ok) o:on_preview(key, ok) end, o.listener)
+	end
+	return o
+end
+
+function Icons:att_name(key)
+	return self.opts.prefix .. key
+end
+
+function Icons:take_light()
+	local l = table.remove(self.free_lights)
+	return l or new_light()
+end
+
+function Icons:give_light(l)
+	if not l then return end
+	l.enabled = false
+	l:update()
+	self.free_lights[#self.free_lights + 1] = l
+end
+
+function Icons:remove(key)
+	local icon = self.icons[key]
+	if not icon then return end
+	if self.studio then
+		webui.preview_remove(self.view, key)
+		self.icons[key] = nil
+		return
+	end
+	pcall(function() db.actor:remove_attachment(self:att_name(key)) end)
+	self:give_light(icon.light)
+	self.icons[key] = nil
+end
+
+function Icons:clear()
+	for key in pairs(self.icons) do
+		self:remove(key)
+	end
+	self.hover = nil
+	if self.fill then
+		self:give_light(self.fill)
+		self.fill = nil
+	end
+end
+
+function Icons:reset()
+	self:clear()
+	self.queue = {}
+	self.shown = 0
+end
+
+function Icons:destroy()
+	self:reset()
+	if webui.frame_sync and webui.is_open(self.view) then webui.frame_sync(self.view, false) end
+	if self.studio then webui.preview_clear(self.view) end
+	if self.async then webui_bridge.on_preview(self.view, nil, self.listener) end
+	for _, l in ipairs(self.free_lights) do
+		l.enabled = false
+		l:update()
+	end
+	self.free_lights = {}
+	webui_bridge.on_frame(self.view, nil, self.listener)
+end
+
+function Icons:count()
+	local n = 0
+	for _ in pairs(self.icons) do n = n + 1 end
+	return n
+end
+
+-- the layouts queued / applied, and those whose frame was on the screen before them (should stay 0)
+function Icons:stats()
+	return self.n
+end
+
+function Icons:place(icon)
+	local r = icon.rect
+	if self.async then
+		-- the engine turns it by its box when it is loaded (preview_auto in add) and frames it in the cell
+		webui.preview_place(self.view, icon.key, r.x, r.y, r.w, r.h)
+		return
+	end
+	local asp = aspect()
+	local tall = r.h * TAN_HALF_FOV > r.w * TAN_HALF_FOV / asp * 1.15 -- in meters, not in fractions
+	local rows = orientation(icon.size, tall, self.opts.pitch, self.opts.yaw)
+	local h, p, b = hpb(rows)
+	if self.studio then
+		-- the engine frames it: its own camera for the cell, the rotated box filling the cell
+		webui.preview_rotate(self.view, icon.key, h, p, b)
+		webui.preview_place(self.view, icon.key, r.x, r.y, r.w, r.h)
+		return
+	end
+	local pos, scale = fit(r, icon.size, rows, self.opts.depth, self.opts.fill)
+	icon.pos, icon.scale = pos, scale
+	local att = icon.att
+	att:set_rotation(h, p, b)
+	att:set_scale(scale)
+	att:set_position(pos.x, pos.y, pos.z)
+end
+
+function Icons:add(key, cell, rect, visual)
+	visual = visual or visual_of(cell, not self.async)
+	if not visual then
+		if self.opts.on_missing and cell.sec then self.opts.on_missing(cell.sec) end
+		return
+	end
+	if self.async then
+		-- 1: shown from now (the model was loaded before), 0: it loads in a later frame, -1: refused
+		local r = webui.preview_set(self.view, key, visual)
+		if r ~= 0 and r ~= 1 then
+			if self.opts.on_missing and cell.sec then self.opts.on_missing(cell.sec) end
+			return
+		end
+		local icon = { key = key, visual = visual, rect = rect, sec = cell.sec, ready = r == 1 }
+		self.icons[key] = icon
+		webui.preview_auto(self.view, key, self.opts.pitch, self.opts.yaw)
+		self:place(icon)
+		return
+	end
+	if self.studio then
+		if not webui.preview_set(self.view, key, visual) then
+			if self.opts.on_missing and cell.sec then self.opts.on_missing(cell.sec) end
+			return
+		end
+		local s = webui.model_size(visual)
+		local icon = { key = key, visual = visual, rect = rect, size = vec(s.x, s.y, s.z) }
+		self.icons[key] = icon
+		self:place(icon)
+		return
+	end
+	local ok, att = pcall(function() return db.actor:add_attachment(self:att_name(key), visual) end)
+	if not ok or not att then return end
+	att:set_type(script_attachment_type.CamAttached)
+	local c = webui.model_center(visual)
+	att:set_origin(c.x, c.y, c.z)
+	local s = webui.model_size(visual)
+	local icon = { att = att, visual = visual, rect = rect, size = vec(s.x, s.y, s.z) }
+	self.icons[key] = icon
+	self:place(icon)
+end
+
+local function same_rect(a, b)
+	return a and b and a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h
+end
+
+-- the models for cells; hover - the key of the hovered one
+function Icons:apply(cells, hover)
+	if not db.actor then return end
+	self.n.applied = self.n.applied + 1
+	local seen = {}
+	if type(cells) == "table" then
+		for i, c in ipairs(cells) do
+			if i > MAX_CELLS then break end
+			local rect = type(c) == "table" and { x = frac(c.x), y = frac(c.y), w = frac(c.w), h = frac(c.h) }
+			if rect and rect.x and rect.y and rect.w and rect.h and rect.w > 0 and rect.h > 0 and rect.w <= 1 and
+				rect.h <= 1 and (type(c.k) == "string" or type(c.k) == "number") and #tostring(c.k) <= 64 and
+				(c.sec or c.visual) then
+				local key = tostring(c.k)
+				seen[key] = true
+				local icon = self.icons[key]
+				local visual = visual_of(c, not self.async)
+				if icon and icon.visual ~= visual then
+					self:remove(key)
+					icon = nil
+				end
+				if icon then
+					if not same_rect(icon.rect, rect) then
+						icon.rect = rect
+						self:place(icon)
+					end
+				else
+					self:add(key, c, rect, visual)
+				end
+			end
+		end
+	end
+	for key in pairs(self.icons) do
+		if not seen[key] then
+			self:remove(key)
+		end
+	end
+	self.hover = hover and tostring(hover) or nil
+	self:assign_lights()
+	self:send_i3d()
+end
+
+-- the page learns which cells have a model on the screen now (the rest it draws itself: a spinner, a 2D icon)
+function Icons:send_i3d()
+	self.i3d_dirty = false
+	local keys = {}
+	for key, icon in pairs(self.icons) do
+		if icon.ready ~= false then keys[#keys + 1] = key end
+	end
+	webui_bridge.send(self.view, { type = "i3d", keys = keys })
+end
+
+-- the engine: the model of a cell loaded in the background (ok) or not there; key nil - all of this frame are told
+function Icons:on_preview(key, ok)
+	if key == nil then
+		if self.i3d_dirty then self:send_i3d() end
+		return
+	end
+	local icon = self.icons[key]
+	if not icon or icon.ready then return end
+	if ok then
+		icon.ready = true
+	else
+		self.icons[key] = nil
+		if self.opts.on_missing and icon.sec then self.opts.on_missing(icon.sec) end
+	end
+	self.i3d_dirty = true
+end
+
+-- the key lights to the cells (the first max_lights), the fill
+function Icons:assign_lights()
+	if self.studio then
+		-- the light rig is the engine's: only the hovered cell gets a brighter key
+		for key in pairs(self.icons) do
+			webui.preview_light(self.view, key, (self.hover == key) and self.opts.hover_power or self.opts.key_power)
+		end
+		return
+	end
+	local mode = self.opts.lights
+	local n = 0
+	for key, icon in pairs(self.icons) do
+		if mode == "cell" and n < self.opts.max_lights then
+			icon.light = icon.light or self:take_light()
+			if icon.light then n = n + 1 end
+		elseif icon.light then
+			self:give_light(icon.light)
+			icon.light = nil
+		end
+	end
+	if mode ~= "none" and next(self.icons) then
+		self.fill = self.fill or self:take_light()
+	elseif self.fill then
+		self:give_light(self.fill)
+		self.fill = nil
+	end
+end
+
+-- a layout of the page; seq - its frame tag (0: no tag, at once)
+function Icons:layout(seq, cells, hover)
+	self.n.layouts = self.n.layouts + 1
+	seq = seq or 0
+	-- this view's frames may wait (at most 2 game frames) for their layout: only views with 3D cells ever wait
+	if seq > 0 and webui.frame_sync then webui.frame_sync(self.view, true) end
+	if seq == 0 then
+		-- an untagged layout (new cells: shown at once, no frame waits for them). Messages come in the order they were
+		-- sent, so every tagged layout still queued is older: dropped, or on_frame would bring an old cell set back
+		self.queue = {}
+		self:apply(cells, hover)
+		return
+	end
+	if seq < self.shown then
+		-- the page counts from 1 again (it loaded again) or the frame came first: either way, now
+		if self.shown - seq > 1000 then self.shown = 0 else self.n.late = self.n.late + 1 end
+		self:apply(cells, hover)
+		return
+	end
+	self.queue[#self.queue + 1] = { seq = seq, cells = cells, hover = hover }
+	if #self.queue > 120 then table.remove(self.queue, 1) end -- the page sends, no frame comes: keep it short
+end
+
+-- the engine: the page frame with the tag seq is on the screen in this game frame
+function Icons:on_frame(seq)
+	if seq < self.shown and self.shown - seq > 1000 then
+		self.queue = {} -- a new page
+	end
+	self.shown = seq
+	local due = nil
+	while #self.queue > 0 and self.queue[1].seq <= seq do
+		due = table.remove(self.queue, 1)
+	end
+	if due then
+		self:apply(due.cells, due.hover)
+	end
+end
+
+-- each frame: the lights where the models are in the world now
+function Icons:update()
+	if self.studio then return end -- no lights in the world to move
+	local d = device()
+	local opts = self.opts
+	if self.fill then
+		local p = vector():set(d.cam_pos)
+		p:mad(d.cam_dir, 0.25)
+		p:mad(d.cam_top, 0.35)
+		self.fill:set_position(p)
+		self.fill.range = opts.depth * 3
+		self.fill.color = fcolor():set(opts.fill_color[1], opts.fill_color[2], opts.fill_color[3], 1)
+		self.fill.enabled = true
+		self.fill:update()
+	end
+	for key, icon in pairs(self.icons) do
+		local l = icon.light
+		if l and icon.pos then
+			-- the cell in meters at the depth of the model
+			local r = icon.rect
+			local m = math.max(r.w * 2 * opts.depth * TAN_HALF_FOV / aspect(), r.h * 2 * opts.depth * TAN_HALF_FOV)
+			local lp = vec(icon.pos.x - 0.30 * m, icon.pos.y + 0.35 * m, icon.pos.z - 0.55 * m)
+			l:set_position(to_world(lp))
+			l.range = 1.05 * m
+			local k = (self.hover == key) and opts.hover_power or opts.key_power
+			l.color = fcolor():set(opts.key_color[1] * k, opts.key_color[2] * k, opts.key_color[3] * k, 1)
+			l.enabled = true
+			l:update()
+		end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the models of the player's things loaded ahead in the background (a newer engine): the first open of the inventory
+-- shows them at once. After the level loads and for each thing taken
+
+local function prewarm(sec)
+	if not safe_section(sec) or not ini_sys:section_exist(sec) then return end
+	local v = SYS_GetParam(0, sec, "visual")
+	if safe_path(v) then webui.preview_prewarm(v) end
+end
+
+local function can_prewarm()
+	return webui and webui.preview_prewarm ~= nil and webui.preview_available and webui.preview_available()
+end
+
+local function on_first_update()
+	if not can_prewarm() or not db.actor then return end
+	db.actor:iterate_inventory(function(_, item)
+		if item then prewarm(item:section()) end
+	end, db.actor)
+end
+
+local function on_item_take(item)
+	if item and can_prewarm() then prewarm(item:section()) end
+end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_first_update", on_first_update)
+	RegisterScriptCallback("actor_on_item_take", on_item_take)
+end

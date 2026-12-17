@@ -1,0 +1,17 @@
+/* [ext:webui] the question of a permission: a dark shade over everything, a plain box in the middle */
+html, body { margin: 0; height: 100%; background: transparent; font: 16px/1.4 "Segoe UI", sans-serif; color: #eee; }
+#shade { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72); display: flex; align-items: center; justify-content: center; }
+#shade[hidden] { display: none; }
+#box { width: 560px; padding: 24px 28px; background: #16181a; border: 2px solid #c8a24a; border-radius: 6px;
+	box-shadow: 0 12px 60px rgba(0, 0, 0, 0.8); }
+#title { font-size: 20px; font-weight: 600; color: #f0d48a; margin-bottom: 12px; }
+#who { font-size: 17px; margin-bottom: 6px; }
+#who b { color: #fff; }
+#what { margin-bottom: 4px; }
+#perm { font: 13px monospace; opacity: 0.6; margin-bottom: 18px; }
+#buttons { display: flex; gap: 10px; }
+button { font: inherit; padding: 8px 16px; border-radius: 4px; border: 1px solid #555; background: #24272a; color: #eee; cursor: pointer; }
+button:disabled { opacity: 0.45; cursor: default; }
+#always { border-color: #c8a24a; }
+#deny { margin-left: auto; border-color: #a04040; }
+#hint { margin-top: 14px; font-size: 12px; opacity: 0.6; }

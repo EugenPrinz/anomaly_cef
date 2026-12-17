@@ -1,0 +1,182 @@
+-- [ext:webui] The demo of the web views.
+--   Home - the demo page over the whole screen: a HUD widget (clock, health, money) and, with the mouse and the
+--          keyboard taken, a panel with tabs, a text field and a list; Esc or its Close button give the input back,
+--          Home again hides it all
+--   End  - the object under the crosshair wears a web page (a terminal) on all its surfaces; End again takes it off
+-- The DevTools button of the panel opens DevTools of the demo page (a window of its own: alt-tab to it).
+
+local DEMO = "demo"
+local WORLD = "world"
+
+local demo_shown = false
+local worn = nil -- { id = <object id>, surfaces = { [surface id] = shader } }
+local next_stats = 0
+
+local function msg(text)
+	actor_menu.set_msg(1, text, 4)
+end
+
+local function stats()
+	local actor = db.actor
+	if not actor then return nil end
+	return {
+		type = "stats",
+		health = math.floor(actor.health * 100 + 0.5),
+		money = actor:money(),
+		hours = level.get_time_hours(),
+		minutes = level.get_time_minutes(),
+		level = game.translate_string(level.name()),
+		name = actor:character_name(),
+	}
+end
+
+local function ensure_available()
+	if webui.available() then
+		return true
+	end
+	msg("webui: " .. webui.last_error())
+	return false
+end
+
+-- the page asks
+local function on_demo_message(m)
+	if type(m) ~= "table" then return end
+	if m.type == "ready" then
+		webui_bridge.send(DEMO, stats())
+	elseif m.type == "say" and type(m.text) == "string" and m.text ~= "" then
+		msg(m.text)
+	elseif m.type == "devtools" then
+		webui.devtools(DEMO)
+	elseif m.type == "world" then
+		webui.focus(DEMO, false)
+		msg("Look at an object and press End")
+	end
+end
+
+-- the page loads hidden: the browser and the page are ready before the first Home
+local function open_demo()
+	-- the handler first: the view may be open already (webui_open demo ... from the console, the main menu)
+	webui_bridge.on(DEMO, on_demo_message)
+	if webui.is_open(DEMO) then return end
+	webui.open(DEMO, "demo/index.html")
+end
+
+local function show_demo()
+	if not ensure_available() then return end
+	open_demo()
+	webui.hud(DEMO, true)
+	webui.focus(DEMO, true)
+	webui_bridge.send(DEMO, { type = "focus", on = true })
+	demo_shown = true
+end
+
+-- hidden, not closed: the next Home shows it at once
+local function hide_demo()
+	webui.focus(DEMO, false)
+	webui.hud(DEMO, false)
+	demo_shown = false
+end
+
+local function actor_on_first_update()
+	if webui.available() then
+		open_demo()
+	end
+end
+
+local function toggle_demo()
+	if not demo_shown then
+		show_demo()
+	elseif not webui.is_focused(DEMO) then
+		-- shown without the input: take it again
+		webui.focus(DEMO, true)
+		webui_bridge.send(DEMO, { type = "focus", on = true })
+	else
+		hide_demo()
+	end
+end
+
+local function take_off()
+	local obj = worn and level.object_by_id(worn.id)
+	if obj then
+		for id in pairs(worn.surfaces) do
+			obj:reset_shader(id, false)
+		end
+	end
+	worn = nil
+	webui.close(WORLD)
+end
+
+local function wear()
+	local obj = level.get_target_obj()
+	if not obj then
+		msg("webui: no object under the crosshair")
+		return
+	end
+	if not ensure_available() then return end
+	if not webui.is_open(WORLD) then
+		webui.open(WORLD, "demo/world.html", 1024, 640)
+	end
+	local shaders = obj:get_shaders(false)
+	if not shaders or shaders.error then
+		msg("webui: this object has no surfaces to wear a page")
+		return
+	end
+	worn = { id = obj:id(), surfaces = {} }
+	local tex = webui.texture(WORLD)
+	for id, s in pairs(shaders) do
+		if type(s) == "table" and s.shader then
+			obj:set_shader(id, s.shader, tex, false)
+			worn.surfaces[id] = s.shader
+		end
+	end
+	webui_bridge.send(WORLD, { type = "object", name = obj:name(), section = obj:section() })
+end
+
+local function on_key_press(dik)
+	if dik == DIK_keys.DIK_HOME then
+		toggle_demo()
+	elseif dik == DIK_keys.DIK_END then
+		if worn then take_off() else wear() end
+	end
+end
+
+local function actor_on_update()
+	local now = time_global()
+	if now < next_stats then return end
+	next_stats = now + 500
+	local s
+	if webui.is_open(DEMO) then
+		s = s or stats()
+		webui_bridge.send(DEMO, s)
+	end
+	if webui.is_open(WORLD) then
+		s = s or stats()
+		webui_bridge.send(WORLD, s)
+	end
+end
+
+local function on_webui_event(name, kind, data)
+	if name == DEMO and kind == "blur" then
+		webui_bridge.send(DEMO, { type = "focus", on = false })
+	elseif name == DEMO and kind == "closed" then
+		demo_shown = false
+	end
+end
+
+local function on_before_level_changing()
+	if worn then take_off() end
+end
+
+function devtools()
+	if webui.is_open(DEMO) then webui.devtools(DEMO) end
+end
+
+function on_game_start()
+	if not webui then return end -- an exe without webui
+	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("on_key_press", on_key_press)
+	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("on_webui_event", on_webui_event)
+	RegisterScriptCallback("on_before_level_changing", on_before_level_changing)
+end

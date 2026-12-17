@@ -1,0 +1,909 @@
+-- [ext:webui] webui kit: the game data for the pages built with the kit (gamedata\webui\kit\), one protocol for all
+-- of them. The page side is kit/js/bridge.js and kit/js/game.js; the protocol is in kit/README.md.
+--
+--   page -> Lua  { type = "kit.req", rid, op, args }     Lua -> page  { type = "kit.res", rid, ok, data | error }
+--        ops: "actor" | "inv" {id} | "item" {id} | "act" {act, id, to, slot} | "addons" {page}
+--             "strings" {ids} -> { id = text } | "keys" {binds} -> { kUSE = "F" } | "windows" -> addon windows
+--   page -> Lua  { type = "kit.sub", topic = "actor" | "inv", id, every }      { type = "kit.unsub", topic, id }
+--   Lua -> page  { type = "kit.actor", v, data = {changed keys} }
+--                { type = "kit.inv", id, v, full = true, items, owner, money, weight, max_weight }  then
+--                { type = "kit.inv", id, v, set = {items new or changed}, del = {ids gone}, money, weight, max_weight }
+--   Pushes, not polling: a change goes out in the NEXT game frame after a callback of the game (take, drop, use, slot,
+--   box ...) or an action of a page; a slow check (INV_EVERY) catches what has no callback (wear, ammo). v counts the
+--   messages of a subscription (+1 each, a full one too): a page that sees a gap asks kit.sub again (a full snapshot).
+--   ts: every page message may carry its send time (epoch ms); the answer it caused echoes it as cts - a STRING (a
+--   whole epoch number would pass the JSON encoder's %d, which wraps above 2^31 in the game's Lua).
+--   Lua -> page  { type = "kit.lat", on } (with -dbg: the page reports { type = "webui.lat", ops } every 5 s)
+--   Lua -> page  { type = "kit.theme", name, vars }  (webui_kit.set_theme)   { type = "kit.pad", button } (gamepad)
+--
+-- For mods (Lua):
+--   webui_kit.actor()                    the actor as a table (the same the pages get)
+--   webui_kit.item(obj, opts)            an item ({ upgrades = true, desc = true } for the full one)
+--   webui_kit.inventory(owner, opts)     the inventory of the actor, an NPC, a trader, a box
+--   webui_kit.act(view, args)            an action as a page would ask it: { act = "use"|"drop"|"move"|"equip"|
+--                                        "unequip"|"unload", id, to, slot } -> ok, error
+--   webui_kit.allow(view, id[, alias])   the pages of <view> may read and change the inventory <id> (the actor is
+--                                        always allowed); alias - a name the page uses for it ("box", "trader")
+--   webui_kit.forbid(view[, id])         take it back (all, without id)
+--   webui_kit.may(view, id), webui_kit.resolve(view, name)   the checks (webui_kit_api uses them)
+--   webui_kit.set_theme(name, vars, view)  the theme of every open page of the kit (or of one view)
+--   webui_kit.addons_provider = fn(page) -> { { id, module, css, theme }, ... }   who lists the addons of a page
+--                                        (by default the registry of stage 1a, webui_addons, when it is there)
+--   webui_kit.open_showcase()            the showcase page of the kit (also Scroll Lock)
+--   webui_kit.icons(view, opts)          3D models in the item cells of a kit page in <view> (ui.itemGrid): one line
+--                                        does it all - the cells messages, the per-frame update, no3d, the cleanup
+--                                        when the view closes. opts as for webui_icons3d.new. -> the icons object
+
+local VIEW_SHOWCASE = "kit"
+local ACTOR_EVERY = 250      -- ms between actor checks (only changes are sent; at once after an action)
+local INV_EVERY = 2000       -- ms between inventory checks without a callback (conditions wear, ammo changes)
+
+local subs = {}             -- view -> { actor = sub, inv = { [key] = sub } }
+local allowed = {}          -- view -> { [id] = true }
+local aliases = {}          -- view -> { [alias] = id }
+local next_tick = 0
+local showcase_update        -- the showcase (below)
+local showcase_preload
+local showcase_shown = false
+local icons_tick             -- webui_kit.icons (below)
+
+addons_provider = nil
+
+---------------------------------------------------------------------------------------------------------------------
+-- small things
+
+local function send(view, t)
+	if webui.is_open(view) then
+		webui_bridge.send(view, t)
+	end
+end
+
+local function round(x, n)
+	if type(x) ~= "number" then return x end
+	local m = 10 ^ (n or 2)
+	return math.floor(x * m + 0.5) / m
+end
+
+local function tr(s)
+	if not s or s == "" then return s end
+	return game.translate_string(s)
+end
+
+local function safe(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if ok then return v end
+end
+
+local function obj_by_id(id)
+	id = tonumber(id)
+	if not id then return nil end
+	if id == 0 or id == AC_ID then return db.actor end
+	return level.object_by_id(id)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the actor
+
+local function time_str()
+	local h = safe(level.get_time_hours) or 0
+	local m = safe(level.get_time_minutes) or 0
+	return string.format("%02d:%02d", h, m)
+end
+
+local function weights()
+	local over, tot, max = false, 0, 0
+	local ok, a, b, c = pcall(actor_status.get_overweight, false)
+	if ok then over, tot, max = a, b, c
+	else
+		tot = safe(function() return db.actor:get_total_weight() end) or 0
+		max = safe(function() return db.actor:get_actor_max_walk_weight() end) or 0
+	end
+	return round(tot, 2), round(max, 1), over
+end
+
+function actor()
+	local a = db.actor
+	if not a then return {} end
+	local comm = safe(function() return a:character_community() end) or "stalker"
+	local w, mw, over = weights()
+	local t = {
+		id = a:id(),
+		name = safe(function() return a:character_name() end),
+		community = comm,
+		community_name = tr(comm),
+		rank = safe(function() return tr("st_rank_" .. ranks.get_obj_rank_name(a)) end),
+		reputation = safe(function() return a:character_reputation() end),
+		hp = round(a.health, 3),
+		stamina = round(a.power, 3),
+		radiation = round(a.radiation, 3),
+		bleeding = round(a.bleeding, 3),
+		psy = round(a.psy_health, 3),
+		satiety = round(safe(function() return a:cast_Actor():conditions():GetSatiety() end), 3),
+		thirst = round(safe(actor_status_thirst.get_water_deprivation, false), 3),
+		sleep = round(safe(actor_status_sleep.get_sleep_deprivation, false), 3),
+		money = a:money(),
+		weight = w,
+		max_weight = mw,
+		overweight = over and true or false,
+		level = tr(level.name()),
+		level_id = level.name(),
+		time = time_str(),
+		alive = a:alive(),
+	}
+	return t
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- items
+
+local function item_name(sec)
+	return tr(SYS_GetParam(0, sec, "inv_name") or sec)
+end
+
+local function item_short(sec)
+	local s = SYS_GetParam(0, sec, "inv_name_short")
+	return s and s ~= "" and tr(s) or nil
+end
+
+function category(obj, sec)
+	sec = sec or obj:section()
+	if IsAmmo(obj) then return "ammo" end
+	if IsWeapon(obj) or IsGrenade(obj) then return "weapon" end
+	if IsOutfit(obj) or IsHeadgear(obj) or IsItem("backpack", sec) then return "outfit" end
+	if IsArtefact(obj) then return "artefact" end
+	if IsItem("device", sec) then return "device" end
+	if IsItem("consumable", sec) or IsItem("eatable", sec) then return "consumable" end
+	if IsItem("quest", sec) then return "quest" end
+	return "misc"
+end
+
+local function upgrades_of(obj, names)
+	local t = {}
+	pcall(function()
+		obj:iterate_installed_upgrades(function(u)
+			if names then
+				t[#t + 1] = { sec = u, name = tr(SYS_GetParam(0, u, "name") or u) }
+			else
+				t[#t + 1] = u
+			end
+		end)
+	end)
+	return t
+end
+
+-- obj -> a table for the pages. opts: { upgrades = true (the list), desc = true (the description) };
+-- equipped: { [id] = slot } of the owner (inventory() passes it)
+function item(obj, opts, equipped)
+	opts = opts or {}
+	local sec = obj:section()
+	local cat = category(obj, sec)
+	local t = {
+		id = obj:id(),
+		sec = sec,
+		name = item_name(sec),
+		short = item_short(sec),
+		cat = cat,
+		w = SYS_GetParam(2, sec, "inv_grid_width", 1) or 1,
+		h = SYS_GetParam(2, sec, "inv_grid_height", 1) or 1,
+		ico = { x = SYS_GetParam(2, sec, "inv_grid_x", 0) or 0, y = SYS_GetParam(2, sec, "inv_grid_y", 0) or 0 },
+	}
+	t.weight = round(safe(function() return obj:weight() end), 3)
+	t.cost = safe(function() return obj:cost() end)
+	if cat == "ammo" then
+		t.count = safe(function() return obj:ammo_get_count() end)
+	elseif cat ~= "quest" then
+		t.cond = round(safe(function() return obj:condition() end), 3)
+	end
+	local max_uses = IsItem("multiuse", sec)
+	if max_uses then
+		t.uses = safe(function() return obj:get_remaining_uses() end)
+		t.max_uses = type(max_uses) == "number" and max_uses or nil
+	end
+	if cat == "weapon" and not IsGrenade(obj) and not IsMelee(obj) then
+		local n = safe(function() return obj:get_ammo_in_magazine() end)
+		local max = SYS_GetParam(2, sec, "ammo_mag_size", 0) or 0
+		if n and max > 0 then t.mag = { n = n, max = max } end
+	end
+	if cat == "weapon" or cat == "outfit" then
+		local u = upgrades_of(obj, opts.upgrades)
+		if opts.upgrades then t.upgrades = u elseif #u > 0 then t.upg = #u end
+	end
+	if equipped and equipped[t.id] then t.slot = equipped[t.id] end
+	if equipped and equipped.active == t.id then t.active = true end
+	if equipped and equipped.actor and db.actor and safe(function() return db.actor:is_on_belt(obj) end) then t.belt = true end
+	if opts.desc then t.desc = tr(SYS_GetParam(0, sec, "description")) end
+	if SYS_GetParam(1, sec, "quest_item") then t.quest = true end
+	return t
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- inventories
+
+local function kind_of(owner)
+	if owner:id() == AC_ID then return "actor" end
+	if IsInvbox(owner) then return "box" end
+	if IsTrader and safe(IsTrader, owner) then return "trader" end
+	if IsStalker(owner) then return "npc" end
+	return "object"
+end
+
+local function owner_info(owner)
+	local kind = kind_of(owner)
+	local name
+	if kind == "box" then
+		name = tr(SYS_GetParam(0, owner:section(), "inv_name") or "st_stash")
+	else
+		name = safe(function() return owner:character_name() end) or owner:name()
+	end
+	return { id = owner:id(), name = name, kind = kind }
+end
+
+-- owner: a game object or an id (0 - the actor). opts as for item(). -> { owner, items, money, weight, max_weight }
+function inventory(owner, opts)
+	if type(owner) ~= "userdata" then owner = obj_by_id(owner) end
+	if not owner then return nil end
+	-- what the actor or a stalker wears: { [id] = slot, active = id of the item in hands } -> item.slot, item.active
+	-- (a page hides an NPC's worn outfit / weapon in hand from a trade, shows the actor's slots)
+	local equipped
+	local person = owner:id() == AC_ID or IsStalker(owner)
+	if person then
+		equipped = { actor = owner:id() == AC_ID }
+		for i = 1, 13 do
+			local o = safe(function() return owner:item_in_slot(i) end)
+			if o then equipped[o:id()] = i end
+		end
+		local a = safe(function() return owner:active_item() end)
+		if a then equipped.active = a:id() end
+	end
+	local items = {}
+	local function add(_, obj)
+		if not obj then return end
+		local ok, t = pcall(item, obj, opts, equipped)
+		if ok and t then items[#items + 1] = t end
+	end
+	if IsInvbox(owner) then
+		owner:iterate_inventory_box(add, owner)
+	else
+		owner:iterate_inventory(add, owner)
+	end
+	local t = { owner = owner_info(owner), items = items }
+	if owner:id() == AC_ID then
+		t.money = db.actor:money()
+		t.weight, t.max_weight = weights()
+	else
+		t.money = safe(function() return owner:money() end) or 0
+		local w = 0
+		for _, it in ipairs(items) do w = w + (it.weight or 0) end
+		t.weight = round(w, 2)
+		t.max_weight = 0
+	end
+	return t
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- permissions: a page reads and changes the actor, and the inventories Lua allowed for its view
+
+function allow(view, id, alias)
+	if not id then return end
+	if type(id) == "userdata" then id = id:id() end
+	allowed[view] = allowed[view] or {}
+	allowed[view][id] = true
+	if alias then
+		aliases[view] = aliases[view] or {}
+		aliases[view][alias] = id
+	end
+end
+
+function forbid(view, id)
+	if not id then
+		allowed[view], aliases[view] = nil, nil
+		return
+	end
+	if type(id) == "userdata" then id = id:id() end
+	if allowed[view] then allowed[view][id] = nil end
+end
+
+-- the page's name of an inventory -> the id ("actor" and 0 are the actor; an alias; a number)
+function resolve(view, key)
+	if key == nil or key == "actor" or key == 0 or key == "0" then return AC_ID end
+	local a = aliases[view] and aliases[view][key]
+	if a then return a end
+	return tonumber(key)
+end
+
+function may(view, id)
+	return id == AC_ID or (allowed[view] and allowed[view][id]) and true or false
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- actions
+
+local SLOT_MAX = 13
+
+-- may this view change inventories: the permission inventory.write of webui_kit_api (a page of the game: yes; an addon:
+-- if it declared it and the player allows it - no question from this old path: use game.call('actor.transfer', ...) and
+-- the SDK asks); without the SDK: only Lua's webui_kit.allow decides (the pages of the build)
+local function may_write(view)
+	if webui_kit_api and webui_kit_api.permitted then return webui_kit_api.permitted(view, "inventory.write") end
+	return true
+end
+
+-- { act, id, to, slot } -> ok, error. trusted: the caller checked the permission itself (webui_kit_api: its dispatcher
+-- also honours a player's "allow once", which the stored state does not show)
+function act(view, a, trusted)
+	if type(a) ~= "table" then return false, "no action" end
+	if not trusted and not may_write(view) then return false, "needs the permission inventory.write" end
+	local obj = obj_by_id(a.id)
+	if not obj then return false, "no such item" end
+	local parent = obj:parent()
+	if not parent then return false, "the item has no owner" end
+	if not may(view, parent:id()) then return false, "not allowed" end
+	local what = a.act
+	if what == "use" then
+		if parent:id() ~= AC_ID then return false, "not the actor's" end
+		db.actor:eat(obj)
+	elseif what == "drop" then
+		if parent:id() ~= AC_ID then return false, "not the actor's" end
+		db.actor:drop_item(obj)
+	elseif what == "move" then
+		local to_id = resolve(view, a.to)
+		if not to_id or not may(view, to_id) then return false, "target not allowed" end
+		if to_id == parent:id() then return true end
+		local to = obj_by_id(to_id)
+		if not to then return false, "no such target" end
+		parent:transfer_item(obj, to)
+	elseif what == "equip" then
+		if parent:id() ~= AC_ID then return false, "not the actor's" end
+		if IsArtefact(obj) then
+			db.actor:move_to_belt(obj)
+		else
+			local slot = a.slot ~= nil and tonumber(a.slot) or ((SYS_GetParam(2, obj:section(), "slot", -1) or -1) + 1)
+			-- the slots of the actor are 1..SLOT_MAX: the engine indexes its array with it
+			if not slot or slot ~= math.floor(slot) or slot < 1 or slot > SLOT_MAX then return false, "no slot" end
+			local old = db.actor:item_in_slot(slot)
+			if old and old:id() ~= obj:id() then db.actor:move_to_ruck(old) end
+			db.actor:move_to_slot(obj, slot)
+		end
+	elseif what == "unequip" then
+		if parent:id() ~= AC_ID then return false, "not the actor's" end
+		db.actor:move_to_ruck(obj)
+	elseif what == "unload" then
+		if not IsWeapon(obj) then return false, "not a weapon" end
+		obj:force_unload_magazine(true)
+	else
+		return false, "unknown action " .. tostring(what)
+	end
+	return true
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- subscriptions: what changed goes to the pages
+
+local SUB_MAX = 8 -- inventories one view may follow
+
+local function sub_of(view)
+	subs[view] = subs[view] or { inv = {} }
+	return subs[view]
+end
+
+local function push_actor(view, s, force)
+	local data = actor()
+	s.v = s.v or 0
+	local changed, any = {}, false
+	s.last = s.last or {}
+	for k, v in pairs(data) do
+		local j = webui_bridge.json_encode(v)
+		if force or s.last[k] ~= j then
+			s.last[k] = j
+			changed[k] = v
+			any = true
+		end
+	end
+	if any then
+		s.v = s.v + 1
+		send(view, { type = "kit.actor", v = s.v, data = changed, cts = s.ts })
+		s.ts = nil
+	end
+end
+
+local function push_inv(view, key, s, force)
+	local id = resolve(view, key)
+	if not id or not may(view, id) then
+		send(view, { type = "kit.inv", id = key, full = true, items = {}, error = "not allowed" })
+		return
+	end
+	local inv = inventory(id)
+	if not inv then
+		send(view, { type = "kit.inv", id = key, full = true, items = {}, error = "no such inventory" })
+		return
+	end
+	local now = {}
+	local set, del = {}, {}
+	for _, it in ipairs(inv.items) do
+		local j = webui_bridge.json_encode(it)
+		now[it.id] = j
+		if force or not s.items or s.items[it.id] ~= j then set[#set + 1] = it end
+	end
+	if not force and s.items then
+		for iid in pairs(s.items) do
+			if not now[iid] then del[#del + 1] = iid end
+		end
+	end
+	local head = webui_bridge.json_encode({ inv.money, inv.weight, inv.max_weight })
+	local first = force or not s.items
+	s.items = now
+	if not first and #set == 0 and #del == 0 and head == s.head then return end
+	s.head = head
+	s.v = (s.v or 0) + 1
+	local m = { type = "kit.inv", id = key, v = s.v, money = inv.money, weight = inv.weight, max_weight = inv.max_weight, cts = s.ts }
+	s.ts = nil
+	if first then
+		m.full, m.items, m.owner = true, inv.items, inv.owner
+	else
+		m.set, m.del = set, del
+	end
+	send(view, m)
+end
+
+-- the inventories (and the actor: money, weight) changed: pushed in the NEXT game frame (the engine finishes moving an
+-- item after the callback / the action returns). ts: the send time of the page message that caused it (echoed)
+local frame = 0
+local function inv_dirty(view, ts)
+	for v, s in pairs(subs) do
+		local cause = (v == view) and ts or nil
+		for _, is in pairs(s.inv) do is.due = frame + 1 is.ts = is.ts or cause end
+		if s.actor then s.actor.due = frame + 1 s.actor.ts = s.actor.ts or cause end
+	end
+end
+-- for webui_kit_api (an SDK write: money, items) and other Lua: push what changed next frame
+function changed(view, ts) inv_dirty(view, ts) end
+-- the callbacks of the game pass their own arguments: every view
+local function inv_changed() inv_dirty() end
+
+local function tick()
+	showcase_update()
+	icons_tick()
+	showcase_preload()
+	frame = frame + 1
+	local now = time_global()
+	for view, s in pairs(subs) do
+		if not webui.is_open(view) then
+			subs[view] = nil
+		else
+			local a = s.actor
+			if a and ((a.due and frame >= a.due) or now >= a.next) then
+				a.next, a.due = now + a.every, nil
+				local ok, err = pcall(push_actor, view, a)
+				if not ok then printf("! webui_kit actor: %s", err) end
+			end
+			for _, is in pairs(s.inv) do
+				if (is.due and frame >= is.due) or now >= is.next then
+					is.next, is.due = now + is.every, nil
+					local ok, err = pcall(push_inv, view, is.key, is)
+					if not ok then printf("! webui_kit inv %s: %s", tostring(is.key), err) end
+				end
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the messages of the pages
+
+local function list_addons(page)
+	if addons_provider then return addons_provider(page) or {} end
+	local reg = rawget(_G, "webui_addons")
+	if reg then
+		for _, fn in ipairs({ "page_list", "list_for_page", "list" }) do
+			if type(reg[fn]) == "function" then
+				local ok, l = pcall(reg[fn], page)
+				if ok and type(l) == "table" then return l end
+			end
+		end
+	end
+	return {}
+end
+
+local ops = {}
+local cur_ts = nil -- the send time of the page message being handled (echoed by what it causes)
+
+function ops.actor(view)
+	return actor()
+end
+
+function ops.inv(view, a)
+	local id = resolve(view, a.id)
+	if not id or not may(view, id) then return nil, "not allowed" end
+	local inv = inventory(id)
+	if not inv then return nil, "no such inventory" end
+	inv.id = a.id
+	return inv
+end
+
+function ops.item(view, a)
+	local obj = obj_by_id(a.id)
+	if not obj then return nil, "no such item" end
+	local parent = obj:parent()
+	if parent and not may(view, parent:id()) then return nil, "not allowed" end
+	return item(obj, { upgrades = true, desc = true })
+end
+
+function ops.act(view, a)
+	local ok, err = act(view, a)
+	if ok then inv_dirty(view, cur_ts) end
+	return { ok = ok and true or false, error = err }, nil
+end
+
+function ops.addons(view, a)
+	return list_addons(a.page)
+end
+
+-- the web windows of the addons (the registry of the engine): { { id, page, addon }, ... }
+function ops.windows(view)
+	local out = {}
+	local ok, w = pcall(webui_bridge.windows)
+	if ok and type(w) == "table" then
+		for id, info in pairs(w) do
+			if type(info) == "table" and type(info.page) == "string" and info.page:find("^addons/") then
+				out[#out + 1] = { id = id, page = info.page, addon = info.addon }
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return out
+end
+
+-- { ids = { "st_a", ... } } -> { st_a = "text", ... } (the strings of the game, translated)
+function ops.strings(view, a)
+	local out = {}
+	for _, id in ipairs(type(a.ids) == "table" and a.ids or {}) do
+		if type(id) == "string" then out[id] = tr(id) end
+	end
+	return out
+end
+
+-- { binds = { "kUSE", ... } } -> { kUSE = "F", ... } (the key bound to an action, its localized name)
+function ops.keys(view, a)
+	local out = {}
+	for _, b in ipairs(type(a.binds) == "table" and a.binds or {}) do
+		local code = key_bindings and key_bindings[b]
+		local dik = code and safe(bind_to_dik, code)
+		if dik and dik > 0 then
+			out[b] = dik_to_keyname and safe(dik_to_keyname, dik, true) or tostring(dik)
+		else
+			out[b] = ""
+		end
+	end
+	return out
+end
+
+local function on_message(view, m)
+	if type(m) ~= "table" or type(m.type) ~= "string" or m.type:sub(1, 4) ~= "kit." then return end
+	local t = m.type
+	if t == "kit.req" then
+		local fn = ops[m.op]
+		if not fn then
+			send(view, { type = "kit.res", rid = m.rid, ok = false, error = "unknown op " .. tostring(m.op) })
+			return
+		end
+		cur_ts = m.ts and tostring(m.ts)
+		local ok, data, err = pcall(fn, view, type(m.args) == "table" and m.args or {})
+		cur_ts = nil
+		if not ok then
+			printf("! webui_kit %s: %s", tostring(m.op), data)
+			send(view, { type = "kit.res", rid = m.rid, ok = false, error = tostring(data), cts = m.ts and tostring(m.ts) })
+		elseif err then
+			send(view, { type = "kit.res", rid = m.rid, ok = false, error = err, cts = m.ts and tostring(m.ts) })
+		else
+			send(view, { type = "kit.res", rid = m.rid, ok = true, data = data, cts = m.ts and tostring(m.ts) })
+		end
+	elseif t == "kit.sub" then
+		local s = sub_of(view)
+		local every = tonumber(m.every)
+		if m.topic == "actor" then
+			s.actor = { every = math.max(100, every or ACTOR_EVERY), next = 0, ts = m.ts and tostring(m.ts) }
+			pcall(push_actor, view, s.actor, true)
+		elseif m.topic == "inv" and m.id ~= nil then
+			-- one subscription per inventory (the resolved id: "0", "00", "0.0" are all the actor), at most SUB_MAX a view
+			local key = m.id
+			if not ((type(key) == "string" and #key <= 32) or (type(key) == "number" and key == math.floor(key))) then return end
+			local id = resolve(view, key)
+			if not id or not may(view, id) then
+				send(view, { type = "kit.inv", id = key, full = true, items = {}, error = "not allowed" })
+				return
+			end
+			if not s.inv[id] then
+				local n = 0
+				for _ in pairs(s.inv) do n = n + 1 end
+				if n >= SUB_MAX then
+					send(view, { type = "kit.inv", id = key, full = true, items = {}, error = "too many subscriptions" })
+					return
+				end
+			end
+			s.inv[id] = { key = key, every = math.max(200, every or INV_EVERY), next = time_global() + (every or INV_EVERY), ts = m.ts and tostring(m.ts) }
+			local ok, err = pcall(push_inv, view, key, s.inv[id], true)
+			if not ok then printf("! webui_kit inv %s: %s", tostring(key), err) end
+		end
+	elseif t == "kit.ready" then
+		if view == VIEW_SHOWCASE and not showcase_shown then send(view, { type = "kit.visible", on = false }) end
+		-- with -dbg the page reports its latencies (send -> answer -> first paint) every 5 s
+		if webui.debug and webui.debug() then send(view, { type = "kit.lat", on = true }) end
+	elseif t == "kit.lat" then
+		local parts = {}
+		for name, o in pairs(type(m.ops) == "table" and m.ops or {}) do
+			if type(o) == "table" then
+				parts[#parts + 1] = string.format("%s n=%s rtt %s/%s paint %s/%s", tostring(name), tostring(o.n), tostring(o.p50),
+					tostring(o.p95), tostring(o.paint50), tostring(o.paint95))
+			end
+		end
+		table.sort(parts)
+		if #parts > 0 then printf("~ webui lat [%s] %s", view, table.concat(parts, "; ")) end
+	elseif t == "kit.unsub" then
+		local s = subs[view]
+		if not s then return end
+		if m.topic == "actor" then s.actor = nil
+		elseif m.topic == "inv" and m.id ~= nil then
+			local id = resolve(view, m.id)
+			if id then s.inv[id] = nil end
+		end
+	end
+end
+
+-- the hands while a window shows 3D models: only the fallback path draws the models as HUD attachments, with the
+-- hands (they would overlap); the studio preview draws them apart, and the weapon stays in the hands. One count for
+-- all the windows: the weapon comes back when the last one closes.
+local weapon_holders = {}
+function hide_weapon_for(view)
+	if webui and webui.preview_available and webui.preview_available() then return end
+	if next(weapon_holders) == nil then pcall(function() db.actor:hide_weapon() end) end
+	weapon_holders[view] = true
+end
+function restore_weapon_for(view)
+	if not weapon_holders[view] then return end
+	weapon_holders[view] = nil
+	if next(weapon_holders) == nil then pcall(function() db.actor:restore_weapon() end) end
+end
+
+-- 3D in the cells of any kit page (the showcase keeps its own below): webui_kit.icons(view)
+local view_icons = {}   -- view -> { icons, no3d = {secs} }
+function icons(view, opts)
+	if not webui_icons3d or type(view) ~= "string" then return nil end
+	local vi = view_icons[view]
+	if vi then return vi.icons end
+	vi = { no3d = nil }
+	local o = {}
+	for k, v in pairs(opts or {}) do o[k] = v end
+	local user_missing = o.on_missing
+	o.on_missing = function(sec)
+		vi.no3d = vi.no3d or {}
+		vi.no3d[#vi.no3d + 1] = sec
+		if user_missing then pcall(user_missing, sec) end
+	end
+	vi.icons = webui_icons3d.new(view, o)
+	view_icons[view] = vi
+	return vi.icons
+end
+function icons_off(view)
+	local vi = view_icons[view]
+	if not vi then return end
+	view_icons[view] = nil
+	pcall(function() vi.icons:destroy() end)
+	restore_weapon_for(view)
+end
+icons_tick = function()
+	for view, vi in pairs(view_icons) do
+		if not webui.is_open(view) then
+			icons_off(view)
+		else
+			pcall(function() vi.icons:update() end)
+			if vi.no3d then send(view, { type = "no3d", secs = vi.no3d }) vi.no3d = nil end
+		end
+	end
+end
+
+local function on_webui_message(view, m, raw, seq)
+	on_message(view, m)
+	local vi = view_icons[view]
+	if vi and type(m) == "table" then
+		-- (a hidden page sends empty cells itself: the models go with them)
+		if m.type == "cells" then
+			local cells = type(m.cells) == "table" and m.cells or {}
+			if #cells > 0 then hide_weapon_for(view) end -- (a window with no 3D cells keeps the weapon)
+			vi.icons:layout(seq or 0, cells, m.hover)
+		end
+	end
+end
+
+local function on_webui_event(view, kind)
+	if kind == "closed" or kind == "load_error" then
+		subs[view] = nil
+		icons_off(view)
+	elseif kind == "loaded" then
+		subs[view] = nil -- a new page: it subscribes again
+		if view_icons[view] then pcall(function() view_icons[view].icons:reset() end) end
+	end
+end
+
+function set_theme(name, vars, view)
+	local m = { type = "kit.theme", name = name, vars = vars }
+	if view then send(view, m) return end
+	for v in pairs(subs) do send(v, m) end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the showcase
+
+local showcase_icons = nil   -- webui_icons3d of the showcase (the 3D models in the cells of its grids)
+local no3d_queue = nil
+local drawn_sent = nil       -- the keys with a model last sent to the page (send_drawn)
+
+-- the inventories a view follows, again: an alias ("box") may name another object now; a changed one gets a full push
+local function resubscribe(view)
+	local s = subs[view]
+	if not s then return end
+	for id, is in pairs(s.inv) do
+		local nid = resolve(view, is.key)
+		if nid ~= id then
+			s.inv[id] = nil
+			if nid and may(view, nid) then s.inv[nid] = is end
+		end
+		is.items, is.head, is.next = nil, nil, 0
+		if not nid or not may(view, nid) then
+			send(view, { type = "kit.inv", id = is.key, full = true, items = {}, error = "not allowed" })
+		end
+	end
+end
+
+local function models_off()
+	if showcase_icons then showcase_icons:destroy() showcase_icons = nil end
+	drawn_sent = nil
+	restore_weapon_for(VIEW_SHOWCASE)
+end
+
+-- the showcase goes away but its page stays loaded (hidden, no input): the next opening only shows it - no load, no
+-- boot, the data is there (webui_kit keeps pushing what changes)
+local function hide_showcase()
+	models_off()
+	showcase_shown = false
+	if webui.is_open(VIEW_SHOWCASE) then
+		webui.focus(VIEW_SHOWCASE, false)
+		webui.hud(VIEW_SHOWCASE, false)
+		send(VIEW_SHOWCASE, { type = "kit.visible", on = false })
+		-- no frames, no rAF, throttled timers while hidden (the page keeps its state); an older engine: it just stays
+		if webui.hidden then webui.hidden(VIEW_SHOWCASE, true) end
+	end
+end
+
+-- the first opening is a show too: the page is loaded hidden a few seconds after the level (no frames, no input), so
+-- Scroll Lock only shows it, with its data there already. webui_kit.preload_showcase = false: load it on first use
+preload_showcase = true
+preload_at = nil
+local PRELOAD_DELAY = 4000
+showcase_preload = function()
+	if not preload_showcase or showcase_shown then return end
+	local t = time_global()
+	if not preload_at then preload_at = t + PRELOAD_DELAY return end
+	if preload_at == false or t < preload_at then return end
+	preload_at = false
+	if not webui or not webui.available() or webui.is_open(VIEW_SHOWCASE) then return end
+	webui.open(VIEW_SHOWCASE, "kit/showcase.html")
+	webui.hud(VIEW_SHOWCASE, false)
+	webui.focus(VIEW_SHOWCASE, false)
+	if webui.hidden then webui.hidden(VIEW_SHOWCASE, true) end
+end
+
+-- really closed (the view is gone, a level change)
+local function close_showcase()
+	models_off()
+	showcase_shown = false
+	if webui.is_open(VIEW_SHOWCASE) then webui.close(VIEW_SHOWCASE) end
+	forbid(VIEW_SHOWCASE)
+	subs[VIEW_SHOWCASE] = nil
+end
+
+function open_showcase()
+	if not webui or not webui.available() then
+		actor_menu.set_msg(1, "webui: " .. (webui and webui.last_error() or "no module"), 4)
+		return
+	end
+	-- the box (or the body) under the crosshair is "box" for the page
+	forbid(VIEW_SHOWCASE)
+	local target = safe(level.get_target_obj)
+	if target and (IsInvbox(target) or (IsStalker(target) and not target:alive())) then
+		allow(VIEW_SHOWCASE, target:id(), "box")
+	end
+	-- the models of the items are drawn in the HUD pass, with the hands: the hands go away while it is open
+	if webui_icons3d and not showcase_icons then
+		showcase_icons = webui_icons3d.new(VIEW_SHOWCASE, { on_missing = function(sec)
+			no3d_queue = no3d_queue or {}
+			no3d_queue[#no3d_queue + 1] = sec
+		end })
+		hide_weapon_for(VIEW_SHOWCASE)
+	end
+	showcase_shown = true
+	if webui.is_open(VIEW_SHOWCASE) then
+		-- the page is loaded (hidden): show it, its data again (the box may be another one), its models
+		if webui.hidden then webui.hidden(VIEW_SHOWCASE, false) end
+		resubscribe(VIEW_SHOWCASE)
+		send(VIEW_SHOWCASE, { type = "kit.visible", on = true })
+	else
+		webui.open(VIEW_SHOWCASE, "kit/showcase.html")
+	end
+	webui.hud(VIEW_SHOWCASE, true)
+	webui.focus(VIEW_SHOWCASE, true)
+end
+
+local function on_showcase_message(m, raw, seq)
+	if type(m) ~= "table" then return end
+	if m.type == "close" then
+		hide_showcase()
+	elseif m.type == "open_window" and type(m.id) == "string" and webui_kit_api then
+		-- the launcher of the showcase: one view has the input at a time, the showcase goes first
+		hide_showcase()
+		webui_kit_api.open_window(m.id)
+	elseif m.type == "open_addons" and webui_kit_addons then
+		-- the manager of the addons: one view has the input at a time, the showcase goes first
+		hide_showcase()
+		webui_kit_addons.open()
+	elseif m.type == "cells" and showcase_icons then
+		showcase_icons:layout(seq or 0, type(m.cells) == "table" and m.cells or {}, m.hover)
+	end
+end
+
+-- the keys whose model is on the screen -> the page ({ type = "i3d", keys }): until a key is there its cell keeps the
+-- native 2D icon (kit/js/icons3d.js), so a model that never shows leaves the icon, not an empty cell
+function send_drawn(view, icons, last)
+	local keys = {}
+	for k in pairs(type(icons) == "table" and type(icons.icons) == "table" and icons.icons or {}) do keys[#keys + 1] = tostring(k) end
+	table.sort(keys)
+	local sig = table.concat(keys, "|")
+	if sig ~= last then send(view, { type = "i3d", keys = keys }) end
+	return sig
+end
+
+showcase_update = function()
+	if not showcase_icons then return end
+	showcase_icons:update()
+	if no3d_queue then
+		send(VIEW_SHOWCASE, { type = "no3d", secs = no3d_queue })
+		no3d_queue = nil
+	end
+	-- the i3d acks come from webui_icons3d itself (Icons:apply: only the models really on the screen, not the ones still
+	-- loading in the background); send_drawn stays for a Lua user of icons3d that wants them sent by hand
+end
+
+local function on_showcase_event(kind)
+	if kind == "closed" then close_showcase()
+	elseif kind == "blur" and showcase_shown then hide_showcase() end
+end
+
+local function on_key_press(dik)
+	if dik == DIK_keys.DIK_SCROLL then
+		if showcase_shown then hide_showcase() else open_showcase() end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
+local function on_before_level_changing()
+	close_showcase()
+	preload_at = nil
+	subs, allowed, aliases = {}, {}, {}
+end
+
+function on_game_start()
+	if not webui then return end
+	webui_bridge.ensure_callbacks()
+	webui_bridge.on(VIEW_SHOWCASE, on_showcase_message)
+	webui_bridge.on_events(VIEW_SHOWCASE, on_showcase_event)
+	RegisterScriptCallback("on_webui_message", on_webui_message)
+	RegisterScriptCallback("on_webui_event", on_webui_event)
+	RegisterScriptCallback("actor_on_update", tick)
+	RegisterScriptCallback("on_key_press", on_key_press)
+	RegisterScriptCallback("on_before_level_changing", on_before_level_changing)
+	for _, cb in ipairs({ "actor_on_item_take", "actor_on_item_drop", "actor_on_item_use", "actor_item_to_ruck",
+		"actor_item_to_slot", "actor_item_to_belt", "actor_on_item_take_from_box", "actor_on_item_put_in_box",
+		"npc_on_item_take", "npc_on_item_drop" }) do
+		RegisterScriptCallback(cb, inv_changed)
+	end
+end

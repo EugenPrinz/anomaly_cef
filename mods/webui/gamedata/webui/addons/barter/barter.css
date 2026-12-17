@@ -1,0 +1,69 @@
+/* Barter: the kit's window with three columns. Cells as in the game's inventory (50 px), everything else is kit tokens,
+   so a theme of the kit (or an addon's theme) recolours it. Only small things animate (the marker of the scale). */
+.bt-win { --kit-cell: 50px; width: 1420px; height: 940px; }
+.bt-win .kit-window__body { display: flex; min-height: 0; }
+.bt-body { display: grid; grid-template-columns: 440px 1fr 440px; gap: var(--kit-gap); flex: 1; min-height: 0; }
+.bt-col { display: flex; flex-direction: column; gap: var(--kit-gap-sm); min-height: 0; min-width: 0; }
+.bt-side > .kit-panel, .bt-side > .kit-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bt-inv { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--kit-gap-sm); }
+.bt-note { padding: 2px 2px 4px; }
+
+/* the NPC */
+.bt-npc { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--kit-gap); align-items: center; padding: 6px 8px;
+	border: 1px solid var(--kit-line); border-radius: var(--kit-radius); background: var(--kit-bg-2); contain: layout paint; }
+.bt-npc__face { width: 82px; height: 54px; object-fit: contain; grid-row: span 1; image-rendering: auto; }
+.bt-npc__name { font-size: var(--kit-fs-lg); color: var(--kit-accent); }
+.bt-npc__info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bt-say { grid-column: 1 / -1; font-style: italic; min-height: 1.4em; color: var(--kit-text, #e8e2cf); }
+.bt-say--bad { color: var(--kit-bad); }
+.bt-att--good { color: var(--kit-good); }
+.bt-att--warn { color: var(--kit-warn); }
+
+/* the tables */
+.bt-table { display: flex; flex-direction: column; gap: 4px; }
+.bt-table .kit-grid-wrap { max-height: calc(var(--kit-cell) * 4 + 8px); }
+.bt-sum { display: flex; justify-content: flex-end; gap: 6px; font-size: var(--kit-fs-sm); }
+
+/* the scale of the deal: zones by the config (counter, accept, generous), a marker moved by transform */
+.bt-balance { display: flex; flex-direction: column; gap: 4px; padding: 2px 0; }
+.bt-scale { position: relative; height: 14px; border-radius: 7px; overflow: hidden; container-type: inline-size; contain: layout paint;
+	background: var(--kit-line-soft, rgba(255,255,255,.06)); }
+.bt-scale__zone { position: absolute; top: 0; bottom: 0; opacity: .55; }
+.bt-scale__zone--bad { left: 0; width: var(--counter, 40%); background: var(--kit-bad); }
+.bt-scale__zone--warn { left: var(--counter, 40%); width: calc(var(--accept, 50%) - var(--counter, 40%)); background: var(--kit-warn); }
+.bt-scale__zone--good { left: var(--accept, 50%); width: calc(var(--generous, 70%) - var(--accept, 50%)); background: var(--kit-good); }
+.bt-scale__zone--gold { left: var(--generous, 70%); right: 0; background: var(--kit-accent); }
+.bt-scale__marker { position: absolute; top: -1px; bottom: -1px; left: -2px; width: 4px; background: #fff; box-shadow: 0 0 3px #000;
+	transition: transform var(--kit-anim, .12s) var(--kit-ease, ease-out); will-change: transform; }
+.bt-verdict { text-align: center; font-size: var(--kit-fs-sm); color: var(--kit-muted); }
+.bt-verdict--good { color: var(--kit-good); }
+.bt-verdict--warn { color: var(--kit-warn); }
+.bt-verdict--bad { color: var(--kit-bad); }
+.bt-verdict--gold { color: var(--kit-accent); }
+
+/* the counter-offer */
+.bt-counter { display: flex; align-items: center; gap: var(--kit-gap-sm); padding: 6px 8px; border: 1px solid var(--kit-warn);
+	border-radius: var(--kit-radius); background: var(--kit-bg-2); }
+.bt-counter[hidden] { display: none; }
+.bt-counter__text { flex: 1; font-size: var(--kit-fs-sm); }
+.bt-buttons { margin-top: auto; }
+
+/* the marks on the items */
+.bt-mark { position: absolute; right: 2px; top: 1px; font-size: var(--kit-fs-xs); line-height: 1; padding: 1px 3px; border-radius: 3px;
+	background: rgba(0, 0, 0, .55); pointer-events: none; }
+.bt-mark--up { color: var(--kit-good); }
+.bt-mark--down { color: var(--kit-muted); }
+.bt-mark--bad { color: var(--kit-bad); font-weight: bold; }
+.bt-mark--stock { left: 2px; right: auto; color: var(--kit-accent); }
+.bt-tip { margin-top: 6px; }
+.bt-tip--bad { color: var(--kit-bad); }
+.bt-up { color: var(--kit-good); }
+.bt-down { color: var(--kit-muted); }
+
+/* the footer: what he values */
+.bt-foot { display: flex; align-items: center; gap: var(--kit-gap); width: 100%; }
+.bt-wants { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: var(--kit-fs-sm); }
+.bt-chip { padding: 1px 7px; border-radius: 10px; border: 1px solid var(--kit-line); }
+.bt-chip--up { color: var(--kit-good); border-color: var(--kit-good); }
+.bt-chip--down { color: var(--kit-muted); }
+.bt-chip--bad { color: var(--kit-bad); border-color: var(--kit-bad); }

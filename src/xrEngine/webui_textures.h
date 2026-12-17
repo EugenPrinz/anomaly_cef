@@ -1,0 +1,81 @@
+#pragma once
+
+#include <vector>
+
+// [ext:webui] the pixels of the web views (xrGame\ext\webui) for the renderer.
+//
+// A texture named "$webui$<view>" shows the view <view>: the UI of the HUD draws it, and any model can wear it
+// (game_object:set_shader(id, shader, "$webui$<view>") from Lua). Each time such a texture binds, the renderer asks
+// the source for the frame of the view and takes it when its version changed (CTexture::apply_webui, DX10/DX11 only;
+// DX9 leaves the texture empty).
+//
+// The frame of a view is fixed for a whole game frame (xrGame latches it at the start of the frame), so the page and
+// what Lua did for that page frame (the 3D models of webui_icons3d.script) reach the screen together.
+//
+// Everything here is called on the main thread of the game.
+
+// the frame of a view for this game frame; the source keeps it as it is until the next game frame
+struct WebUIFrame
+{
+	unsigned	w = 0, h = 0;
+	unsigned	version = 0;	// changes with each new frame, never 0
+	// on the CPU: BGRA with straight alpha, rows of w*4 bytes; dirty_* - the rect changed since the renderer took a
+	// frame (taken()): uploading only that keeps a texture that has the frames up to then up to date
+	const void*	bits = nullptr;
+	unsigned	dirty_x = 0, dirty_y = 0, dirty_w = 0, dirty_h = 0;
+	// or on the GPU (DX11): the legacy shared handle of a D3D11 texture (BGRA, straight alpha) with a keyed mutex,
+	// key 0 to acquire and to release; the renderer copies the whole of it
+	void*		shared = nullptr;
+};
+
+class IWebUITextureSource
+{
+public:
+	// false - no such view or no frame yet
+	virtual bool frame(const char* view, WebUIFrame& f) = 0;
+	// the texture has the frame of this version now; us - the time the main thread spent on it (microseconds)
+	virtual void taken(const char* view, unsigned version, unsigned us) = 0;
+};
+
+// set by xrGame while the web views work; null - no webui in this build or it is off
+inline IWebUITextureSource* g_webui_textures = nullptr;
+
+// set by the DX11 renderer (dx10SH_Texture.cpp): the LUID of the adapter of the device of the game, so the browser
+// makes its own D3D11 device on the same adapter and shares the textures of the frames. Null - not DX11: the frames
+// come on the CPU
+inline bool (*g_webui_adapter_luid)(unsigned& low, long& high) = nullptr;
+
+// set by the DX10/DX11 renderer: the texture "$webui$<view>" (if it exists) takes the frame of the view for this game
+// frame now. xrGame calls it right after a view latched a new frame: the renderer binds a texture again only when
+// another one was bound in between, so the binds alone miss frames of a page that is the only thing drawn
+inline void (*g_webui_update_texture)(const char* view) = nullptr;
+
+// set by the DX11 renderer: a texture file of the game (the bytes of a .dds) decoded to RGBA8 rows of w*4 bytes; false -
+// not a texture. Main thread only (it uses the device and its context). The pages get the textures of the game as PNG
+inline bool (*g_webui_decode_texture)(const void* data, unsigned size, std::vector<unsigned char>& rgba, unsigned& w,
+									  unsigned& h) = nullptr;
+
+// the "studio" preview of the 3D icons (DX11, Layers\xrRenderDX10\webui_preview.cpp): models drawn by the renderer
+// into a target of their own, each in its cell with a camera of its own and a fixed light rig, no environment
+struct WebUIPreviewItem
+{
+	void*		visual = nullptr;	// IRenderVisual* (::Render->model_Create), its bones calculated
+	float		xform[16] = {};		// Fmatrix: the model -> the camera of its cell (x right, y up, z away)
+	int			x = 0, y = 0, w = 0, h = 0;	// the cell on the screen, pixels: viewport and scissor
+	float		tan_half_fov = 0.18f;	// vertical, of the camera of the cell
+	float		znear = 0.05f, zfar = 50.f;
+	float		key = 1.f, fill = 0.45f, rim = 0.5f, ambient = 0.32f;	// the light rig
+};
+
+// set by the DX11 renderer: draws the items into its preview target (cleared transparent) and gives the texture name
+// of that target ("" - nothing drawn). The main thread, in the UI pass; the state of the UI pass is kept
+inline const char* (*g_webui_preview_draw)(const WebUIPreviewItem* items, unsigned count) = nullptr;
+// the target and the shaders of the preview go (the game quits)
+inline void (*g_webui_preview_reset)() = nullptr;
+// the shaders of the preview for a model made ready (compiled, its textures loaded) when it is loaded, so its first
+// draw does no compile: visual - IRenderVisual*. The main thread
+inline void (*g_webui_preview_prepare)(void* visual) = nullptr;
+
+// the prefix of the names of these textures
+#define WEBUI_TEXTURE_PREFIX		"$webui$"
+#define WEBUI_TEXTURE_PREFIX_LEN	7

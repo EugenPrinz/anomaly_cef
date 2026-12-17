@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>webui demo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<!-- always on screen: the HUD widget -->
+	<aside class="hud" id="hud">
+		<div class="hud-time" id="time">--:--</div>
+		<div class="hud-level" id="level">—</div>
+		<div class="hud-row">
+			<span class="hud-label">HP</span>
+			<div class="bar"><div class="bar-fill" id="hp-fill"></div></div>
+			<span class="hud-value" id="hp">--</span>
+		</div>
+		<div class="hud-row">
+			<span class="hud-label">RU</span>
+			<span class="hud-value hud-money" id="money">--</span>
+		</div>
+	</aside>
+
+	<!-- with the input taken: the panel -->
+	<main class="panel" id="panel">
+		<header class="panel-head">
+			<div class="panel-title">
+				<span class="dot"></span>
+				<span>WEBUI · HTML/CSS/JS в X-Ray</span>
+			</div>
+			<nav class="tabs" id="tabs">
+				<button class="tab active" data-tab="stalker">Сталкер</button>
+				<button class="tab" data-tab="note">Сообщение</button>
+				<button class="tab" data-tab="widgets">Виджеты</button>
+				<button class="tab" data-tab="about">Как это работает</button>
+			</nav>
+			<button class="close" id="close" title="Esc">✕</button>
+		</header>
+
+		<section class="page active" data-page="stalker">
+			<div class="cards">
+				<div class="card">
+					<div class="card-label">Имя</div>
+					<div class="card-value" id="name">—</div>
+				</div>
+				<div class="card">
+					<div class="card-label">Локация</div>
+					<div class="card-value" id="level2">—</div>
+				</div>
+				<div class="card">
+					<div class="card-label">Здоровье</div>
+					<div class="card-value"><span id="hp2">--</span>%</div>
+				</div>
+				<div class="card">
+					<div class="card-label">Деньги</div>
+					<div class="card-value"><span id="money2">--</span> RU</div>
+				</div>
+			</div>
+			<p class="hint">Данные приходят из Lua (<code>webui_bridge.send</code>) два раза в секунду.</p>
+		</section>
+
+		<section class="page" data-page="note">
+			<label class="field">
+				<span>Текст уходит в Lua и показывается игрой (<code>actor_menu.set_msg</code>)</span>
+				<textarea id="text" rows="4" placeholder="Напиши что-нибудь… Кириллица, emoji 🙂 — всё работает"></textarea>
+			</label>
+			<div class="actions">
+				<button class="btn primary" id="say">Отправить в игру</button>
+				<span class="counter" id="chars">0 символов</span>
+			</div>
+		</section>
+
+		<section class="page" data-page="widgets">
+			<div class="grid">
+				<label class="field">
+					<span>Выпадающий список</span>
+					<select id="select">
+						<option>Свобода</option>
+						<option>Долг</option>
+						<option>Монолит</option>
+						<option>Чистое Небо</option>
+						<option>Учёные</option>
+					</select>
+				</label>
+				<label class="field">
+					<span>Ползунок: <b id="range-value">50</b></span>
+					<input type="range" id="range" min="0" max="100" value="50">
+				</label>
+				<label class="check"><input type="checkbox" id="check" checked> Флажок</label>
+				<div class="field">
+					<span>Анимации CSS</span>
+					<div class="spinners"><i></i><i></i><i></i></div>
+				</div>
+			</div>
+			<div class="actions">
+				<button class="btn" id="world">Показать страницу на объекте в мире</button>
+				<button class="btn" id="devtools">DevTools</button>
+			</div>
+		</section>
+
+		<section class="page" data-page="about">
+			<div class="about">
+				<p>Эта страница — обычный HTML/CSS/JS из <code>gamedata\webui\demo\</code>. Её рисует Chromium (CEF) без окна, в текстуру
+				<code>$webui$demo</code>, а движок выводит текстуру на экран. Та же текстура может лежать на любой модели в мире.</p>
+				<p>Мышь и клавиатуру страница получает, пока держит фокус. <b>Esc</b> или ✕ возвращают их игре.</p>
+				<p>Lua → страница: <code>webui_bridge.send(name, table)</code> · страница → Lua: <code>webui.send(obj)</code>.</p>
+			</div>
+		</section>
+	</main>
+
+	<script src="app.js"></script>
+</body>
+</html>

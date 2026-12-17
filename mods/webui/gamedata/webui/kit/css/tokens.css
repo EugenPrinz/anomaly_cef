@@ -1,0 +1,91 @@
+/* webui kit: the design tokens. Every color, size and font of the kit is a variable here; a theme file
+   (kit/themes/*.css) or an addon redefines them on :root (or on any element: they cascade). */
+:root {
+	/* surfaces */
+	--kit-bg: rgba(14, 16, 14, 0.92);          /* windows, panels */
+	--kit-bg-2: rgba(30, 34, 28, 0.92);        /* cards, inputs, raised parts */
+	--kit-bg-3: rgba(46, 50, 40, 0.95);        /* hover of raised parts, the list selection */
+	--kit-bg-overlay: rgba(16, 18, 15, 0.97);  /* tooltips, menus, dialogs: opaque, they cover 3D models */
+	--kit-scrim: rgba(0, 0, 0, 0.5);           /* behind a modal dialog */
+	--kit-line: rgba(214, 170, 76, 0.28);      /* borders */
+	--kit-line-soft: rgba(255, 255, 255, 0.08);/* separators, tracks */
+	--kit-grid-line: rgba(255, 255, 255, 0.10);/* the lines of the item grid */
+
+	/* text */
+	--kit-text: #e8e2d0;
+	--kit-muted: #a59f8c;
+	--kit-dim: #6f6a5c;
+	--kit-shadow-text: 0 1px 2px #000, 0 0 4px #000; /* text over 3D models and the world */
+
+	/* accents and states */
+	--kit-accent: #d6aa4c;
+	--kit-accent-text: #1a1710;                /* text on the accent */
+	--kit-accent-soft: rgba(214, 170, 76, 0.14);
+	--kit-accent-hover: rgba(214, 170, 76, 0.22);
+	--kit-good: #8fbf5a;
+	--kit-warn: #e0a030;
+	--kit-bad: #d0583f;
+	--kit-info: #5a8fbf;
+	--kit-good-soft: rgba(143, 191, 90, 0.16);
+	--kit-bad-soft: rgba(208, 88, 63, 0.18);
+
+	/* item categories (grid frames, tooltips) */
+	--kit-cat-weapon: #d0583f;
+	--kit-cat-ammo: #c9a227;
+	--kit-cat-outfit: #5a8fbf;
+	--kit-cat-artefact: #9b6bd6;
+	--kit-cat-consumable: #6fbf5a;
+	--kit-cat-device: #4fb3b0;
+	--kit-cat-quest: #e0c060;
+	--kit-cat-misc: #8a8a80;
+
+	/* fonts */
+	--kit-font: "Segoe UI", Roboto, Arial, sans-serif;
+	--kit-font-head: var(--kit-font);
+	--kit-font-mono: Consolas, "Courier New", monospace;
+	--kit-fs: 16px;
+	--kit-fs-xs: 11px;
+	--kit-fs-sm: 13px;
+	--kit-fs-lg: 20px;
+	--kit-fs-xl: 28px;
+	--kit-lh: 1.4;
+	--kit-weight-head: 600;
+	--kit-head-spacing: 2px;                   /* letter-spacing of window titles */
+	--kit-head-transform: uppercase;
+
+	/* sizes */
+	--kit-gap: 12px;
+	--kit-gap-sm: 6px;
+	--kit-pad: 16px;
+	--kit-pad-sm: 8px;
+	--kit-radius: 8px;
+	--kit-radius-sm: 4px;
+	--kit-radius-lg: 12px;
+	--kit-border: 1px;
+	--kit-control-h: 36px;                     /* buttons, inputs, selects */
+	--kit-control-h-sm: 28px;
+	--kit-header-h: 52px;                      /* window headers */
+	--kit-row-h: 34px;                         /* virtual list rows (the default) */
+	--kit-cell: 64px;                          /* the item grid cell */
+	--kit-scroll-w: 10px;
+	--kit-check: 18px;                         /* checkbox box */
+	--kit-track-h: 6px;                        /* sliders, progress bars */
+	--kit-thumb: 16px;
+
+	/* effects */
+	--kit-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+	--kit-shadow-lg: 0 20px 60px rgba(0, 0, 0, 0.6);
+	--kit-focus-ring: 0 0 0 2px var(--kit-accent);
+	/* motion: keep short; set --kit-anim: 0s for a page that must not animate (every animated frame repaints) */
+	--kit-anim: 140ms;
+	--kit-anim-slow: 240ms;
+	--kit-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+	/* layers */
+	--kit-z-window: 10;
+	--kit-z-drag: 50;
+	--kit-z-modal: 100;
+	--kit-z-menu: 200;
+	--kit-z-tip: 300;
+	--kit-z-toast: 400;
+}

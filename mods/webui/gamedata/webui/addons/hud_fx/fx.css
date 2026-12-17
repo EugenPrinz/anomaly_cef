@@ -1,0 +1,24 @@
+/* hud_fx: the canvas over the whole view, taking nothing (the HUD widget gets no input anyway); the settings panel */
+#fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; display: block; }
+#meter {
+	position: fixed; left: 12px; top: 8px; pointer-events: none;
+	font: 12px/1.3 var(--kit-font-mono, monospace); color: #cfe8c0; text-shadow: 0 1px 2px #000;
+}
+#panel { position: fixed; inset: 0; display: grid; place-items: center; }
+#panel[hidden] { display: none; }
+.fx-panel { width: 640px; max-height: 92vh; overflow: auto; display: grid; gap: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.6); }
+.fx-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 1.15em; }
+.fx-dim { opacity: 0.6; font-size: 0.85em; }
+.fx-list { display: grid; gap: 2px; }
+.fx-row { display: grid; grid-template-columns: 220px 1fr auto; align-items: center; gap: 12px; }
+.fx-row.is-off .fx-k { opacity: 0.4; }
+.fx-sep { height: 1px; background: var(--kit-line); opacity: 0.6; }
+.fx-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fx-seg { display: flex; gap: 4px; }
+.fx-perf { font: 12px/1.35 var(--kit-font-mono, monospace); }
+.fx-perf--dim { opacity: 0.6; }
+.fx-foot { display: flex; justify-content: flex-end; gap: 8px; }
+/* a plain browser: something behind the transparent page */
+html.fx-preview body {
+	background: linear-gradient(#6b7a86 0%, #a7a89a 45%, #4f5a3e 46%, #2e3527 100%) fixed;
+}

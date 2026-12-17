@@ -1,0 +1,17 @@
+-- [ext:webui] the dialogs of the webui addons ([dialog] in their addon.ltx, see webui_kit_dialog.script): put into
+-- gameplay\dialogs.xml and into the list of every character through DXML - the files of the game stay as they are.
+-- The name must start with modxml_: dxml_core.script loads such files early, before the characters are read.
+
+function on_xml_read()
+	RegisterScriptCallback("on_xml_read", function(xml_file_name, xml_obj)
+		if xml_file_name ~= [[gameplay\dialogs.xml]] then return end
+		local ok, text = pcall(webui_kit_dialog.xml)
+		if not ok then printf("! webui_kit_dialog: %s", tostring(text)) return end
+		if text ~= "" then xml_obj:insertFromXMLString(text) end
+	end)
+	RegisterScriptCallback("on_specific_character_dialog_list", function(character_id, dialogs)
+		local ok, list = pcall(webui_kit_dialog.list)
+		if not ok then return end
+		for _, e in ipairs(list) do dialogs:add(e.id) end
+	end)
+end

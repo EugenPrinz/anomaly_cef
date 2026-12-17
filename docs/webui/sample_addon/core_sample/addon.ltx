@@ -1,0 +1,24 @@
+; [ext:webui] a sample addon of the webui core v2: copy this folder to <game>\gamedata\webui\addons\core_sample\ and
+; run webui_reload in the console (or start the game). Remove the folder (and webui_reload) to take it away.
+; It shows every part of the registry: a theme for all pages, a HUD widget, an extension of the page of the window
+; "inventory", a window of its own; webui_list prints all of it.
+
+[addon]
+name     = Core v2 sample
+version  = 1.0
+author   = webui
+priority = 0
+requires = 2
+theme    = theme.css
+
+[windows]
+core_sample.hello = hello.html
+; uncomment: Insert opens this page instead of the demo inventory (priority 0 wins over the demo's -100; webui_list
+; and the log show the conflict)
+; inventory = hello.html
+
+[hud]
+core_sample_clock = clock.html
+
+[extend]
+inventory = inv_badge.js

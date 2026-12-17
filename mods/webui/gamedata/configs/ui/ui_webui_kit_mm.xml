@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- [ext:webui] the button of the webui addons manager in the main menu (webui_kit_addons.script adds it through the
+     callback main_menu_on_init; the menu itself is not changed). 1024x768 like ui_mm_main_16.xml -->
+<w>
+	<btn_webui_addons x="883" y="732" width="127" height="28" check_mode="0">
+		<window_name>btn_webui_addons</window_name>
+		<text font="letterica18" r="220" g="220" b="220">ui_st_webui_addons</text>
+		<texture>ui_button_ordinary</texture>
+	</btn_webui_addons>
+</w>

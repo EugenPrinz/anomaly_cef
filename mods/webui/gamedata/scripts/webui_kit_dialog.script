@@ -1,0 +1,184 @@
+-- [ext:webui] webui_kit_dialog: a phrase in the talk with NPCs that opens a web window of an addon - declared in the
+-- addon's addon.ltx, no Lua in the addon:
+--
+--   [dialog]                    ; more: [dialog:<name>]
+--   text   = Давай поменяемся?  ; the player's phrase (a literal or an st_ string id)
+--   answer = Показывай.         ; optional: the NPC's reply (the window opens after it)
+--   window = barter.main        ; a window of this addon ([windows])
+--   who    = stalker            ; stalker (any living stalker, traders too) | trader (traders only)
+--   reach  = 6                  ; meters: the window closes when the NPC goes farther (or dies, turns hostile)
+--
+-- The kit makes the dialog (modxml_webui_kit_dialogs.script, DXML: the files of the game stay as they are), its
+-- precondition (the addon on, its window in web mode, the browser up, the NPC alive, not hostile, not wounded, the
+-- right kind) and its action: the talk closes, the window opens "with" that NPC - webui_kit_api.open_window(window,
+-- { npc = id, reach }): the page sees the NPC's inventory as 'npc' (game.inventory('npc'), actor.transfer(item,
+-- 'npc')) and kit.page.params.npc; the window closes by itself when the NPC is gone (the page gets npc_gone first).
+--
+-- The entries come from webui.addons() (dialogs = {...}, when the engine reads them) or, until then, from the
+-- manifest itself (the [dialog*] sections only; UTF-8 -> cp1251 for the texts).
+
+local PREFIX = "webui_kit_dlg_"
+
+local entries = nil   -- { { id, folder, name, text, answer, window, who, reach } }
+local by_id = {}      -- dialog id -> entry
+
+local function safe(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if ok then return v end
+end
+
+-- UTF-8 -> cp1251 (Cyrillic, Ё/ё, ASCII; anything else becomes ?)
+local function utf8_to_1251(s)
+	return (s:gsub("[\192-\255][\128-\191]*", function(c)
+		local b1, b2 = c:byte(1, 2)
+		if #c == 2 then
+			local cp = (b1 - 192) * 64 + (b2 - 128)
+			if cp >= 0x410 and cp <= 0x44F then return string.char(cp - 0x410 + 0xC0) end
+			if cp == 0x401 then return "\168" end
+			if cp == 0x451 then return "\184" end
+			if cp == 0xAB then return "\171" end
+			if cp == 0xBB then return "\187" end
+		elseif #c == 3 and b1 == 0xE2 and b2 == 0x80 then
+			local b3 = c:byte(3)
+			if b3 == 0x94 or b3 == 0x93 then return "\151" end -- dashes
+			if b3 == 0xA6 then return "..." end
+		end
+		return "?"
+	end))
+end
+
+local function clean(v) return (v or ""):gsub("^%s+", ""):gsub("%s+$", "") end
+
+-- the [dialog*] sections of a manifest (until the engine lists them)
+local function from_manifest(folder)
+	local path = safe(function() return getFS():update_path("$game_data$", "webui\\addons\\" .. folder .. "\\addon.ltx") end)
+	local f = path and io and io.open(path, "r")
+	if not f then return {} end
+	local out, cur = {}, nil
+	for line in f:lines() do
+		line = line:gsub("^\239\187\191", ""):gsub("%s*;.*$", "")
+		local sec = line:match("^%s*%[([^%]]+)%]")
+		if sec then
+			sec = clean(sec):lower()
+			local name = sec == "dialog" and "main" or sec:match("^dialog:([%w_%-]+)$")
+			cur = name and { name = name } or nil
+			if cur then out[#out + 1] = cur end
+		elseif cur then
+			local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+			if k then cur[k:lower()] = utf8_to_1251(v) end
+		end
+	end
+	f:close()
+	return out
+end
+
+local function xml_escape(s)
+	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+-- all the dialog entries of all addons (also the disabled ones: their phrase hides itself)
+function list()
+	if entries then return entries end
+	entries, by_id = {}, {}
+	if not webui or not webui.addons then return entries end
+	local ok, addons = pcall(function() return webui_bridge.addons() end)
+	if not ok or type(addons) ~= "table" then return entries end
+	for _, a in ipairs(addons) do
+		local folder = type(a) == "table" and a.folder
+		if type(folder) == "string" and folder:find("^[%w_%.%-]+$") and (a.error or "") == "" then
+			local ds = type(a.dialogs) == "table" and a.dialogs or from_manifest(folder)
+			for _, d in ipairs(ds) do
+				local window = clean(d.window)
+				local text = clean(d.text)
+				-- the window must be one of this addon (windows = { ids } in the registry, or named "<folder>.")
+				local own = false
+				for _, w in ipairs(type(a.windows) == "table" and a.windows or {}) do if w == window then own = true end end
+				if not own and window:sub(1, #folder + 1) == folder .. "." then own = true end
+				if text ~= "" and window ~= "" and own then
+					local e = { folder = folder, name = d.name or "main", text = text, answer = clean(d.answer), window = window,
+						who = (clean(d.who) ~= "" and clean(d.who) or "stalker"):lower(), reach = tonumber(d.reach) or 6 }
+					e.id = PREFIX .. (#entries + 1)
+					entries[#entries + 1] = e
+					by_id[e.id] = e
+				else
+					printf("! webui_kit_dialog: addon %s, dialog %s: needs text and a window of the addon (window = %s)", folder,
+						tostring(d.name), window)
+				end
+			end
+		end
+	end
+	return entries
+end
+
+-- the XML of the dialogs (modxml_webui_kit_dialogs puts it into gameplay\dialogs.xml)
+function xml()
+	local parts = {}
+	for _, e in ipairs(list()) do
+		local p0 = string.format('<phrase id="0"><text>%s</text>%s</phrase>', xml_escape(e.text),
+			e.answer ~= "" and "<next>1</next>" or "<action>webui_kit_dialog.open</action>")
+		local p1 = e.answer ~= "" and string.format('<phrase id="1"><text>%s</text><action>webui_kit_dialog.open</action></phrase>',
+			xml_escape(e.answer)) or ""
+		parts[#parts + 1] = string.format('<dialog id="%s"><precondition>webui_kit_dialog.can</precondition><phrase_list>%s%s</phrase_list></dialog>',
+			e.id, p0, p1)
+	end
+	return table.concat(parts, "\n")
+end
+
+local function npc_of(a, b)
+	if a and db.actor and a:id() == db.actor:id() then return b end
+	return a
+end
+
+local function fits(e, npc)
+	if not npc or not IsStalker(npc) then return false end
+	if not safe(function() return npc:alive() end) then return false end
+	if safe(function() return npc:relation(db.actor) == game_object.enemy end) then return false end
+	if IsWounded and safe(IsWounded, npc) then return false end
+	if e.who == "trader" and not (IsTrader and safe(IsTrader, npc)) then return false end
+	return true
+end
+
+local function web_ready(e)
+	if not webui or not webui.available or not webui.available() then return false end
+	if webui.addon_enabled and not webui.addon_enabled(e.folder) then return false end
+	local page = webui_bridge and webui_bridge.route(e.window)
+	return type(page) == "string" and page:sub(1, #e.folder + 8) == "addons/" .. e.folder .. "/"
+end
+
+-- the precondition of the dialogs: (first speaker, second speaker, dialog id, ...)
+function can(a, b, dialog_id)
+	list()
+	local e = by_id[dialog_id]
+	return e ~= nil and web_ready(e) and fits(e, npc_of(a, b)) or false
+end
+
+-- the action: the talk ends, the window opens with the NPC
+function open(a, b, dialog_id)
+	list()
+	local e = by_id[dialog_id]
+	local npc = npc_of(a, b)
+	if not e or not npc then return end
+	local id = npc:id()
+	CreateTimeEvent("webui_kit_dialog", e.id, 0, function()
+		if db.actor and db.actor:is_talking() then db.actor:stop_talk() end
+		local n = level.object_by_id(id)
+		if fits(e, n) and web_ready(e) and webui_kit_api then
+			webui_kit_api.open_window(e.window, { npc = id, reach = e.reach })
+		end
+		return true
+	end)
+end
+
+-- the registry changed (an addon on/off, webui_reload): read the entries again. The dialogs already in the game's XML
+-- stay (they are read once a game); a new [dialog] shows after the next game load
+function on_game_start()
+	RegisterScriptCallback("on_webui_event", function(view, kind)
+		if kind == "addons" or kind == "reloaded" then
+			local old = by_id
+			entries = nil
+			list()
+			-- keep the ids the game already has, so their phrases still resolve
+			for id, e in pairs(old) do if not by_id[id] then by_id[id] = e end end
+		end
+	end)
+end

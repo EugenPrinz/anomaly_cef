@@ -1,0 +1,184 @@
+-- [ext:webui] What JSON costs on big data, hop by hop: the console command webui_bench_json [rounds] (a game loaded).
+--
+-- For 50, 300 and 1000 items: the inventory table built in Lua (the actor's things repeated to the size, each through
+-- webui_kit.item - what kit.inv sends; made-up items with the same fields if the actor has none), webui_bridge's
+-- json_encode, the cp1251 -> UTF-8 conversion of the engine, the IPC to the page process, the string into V8 and
+-- JSON.parse there (the helper times them), the page applying it (a list of the items into the DOM, the style and the
+-- layout forced), the time to its next frame; and back, a small action message: JSON.stringify in the page, the way to
+-- Lua (with the wait for the game frame that takes it) and json_decode in Lua.
+-- One line per size in the log, p50/p95 ms, then the log is flushed. The page "bench-json" is on the screen meanwhile.
+
+local VIEW = "bench-json"
+local PAGE = "demo/bench_json.html"
+local SIZES = { 50, 300, 1000 }
+local WARMUP = 3        -- rounds of each size not counted
+local TIMEOUT = 3000    -- ms: a round without the page's answer is dropped
+
+local st = nil
+
+local function now() return webui.now_ms() end
+
+local function pct(list, q)
+	if #list == 0 then return 0 end
+	local t = {}
+	for i, v in ipairs(list) do t[i] = v end
+	table.sort(t)
+	return t[math.min(#t, math.floor(#t * q) + 1)]
+end
+
+local function pp(list, fmt)
+	fmt = fmt or "%.2f"
+	return string.format(fmt .. "/" .. fmt, pct(list, 0.5), pct(list, 0.95))
+end
+
+local function synthetic(i)
+	return {
+		id = 10000 + i, sec = "wpn_ak74", name = "ְÊ-74 (עוסע " .. i .. ")", short = "ְÊ-74", cat = "weapon",
+		w = 5, h = 2, ico = { x = 12, y = 30 }, weight = 3.075, cost = 14500, cond = 0.873,
+		mag = { n = 27, max = 30 }, upg = 3,
+	}
+end
+
+local function build(n)
+	local items = {}
+	local objs = st.objs
+	if #objs > 0 and webui_kit and webui_kit.item then
+		local i = 0
+		while #items < n and i < n * 2 do
+			i = i + 1
+			local ok, t = pcall(webui_kit.item, objs[(i - 1) % #objs + 1], nil, st.equipped)
+			if ok and t then items[#items + 1] = t end
+		end
+	else
+		for i = 1, n do items[i] = synthetic(i) end
+	end
+	local money = db.actor and db.actor:money() or 0
+	return { type = "bench_inv", owner = { id = 0, name = "actor", kind = "actor" }, items = items, money = money,
+		weight = 0, max_weight = 0 }
+end
+
+local function new_size()
+	return { build = {}, encode = {}, conv = {}, ipc = {}, str = {}, parse = {}, apply = {}, frame = {}, json = {},
+		all = {}, stringify = {}, back = {}, decode = {}, lua_bytes = 0, utf8_bytes = 0, rounds = 0 }
+end
+
+local function report(n, d)
+	printf("~ webui json bench %d items (%s), %d rounds: %d B Lua / %d B UTF-8; p50/p95 ms: build %s, encode %s, "
+		.. "utf8 %s, IPC %s, to V8 %s, parse %s, apply %s, next frame %s; JSON (encode+utf8+IPC+toV8+parse) %s, "
+		.. "build..apply %s; back (an action): stringify %s, page->Lua (with the wait for the game frame) %s, decode %s",
+		n, st.kind, d.rounds, d.lua_bytes, d.utf8_bytes, pp(d.build), pp(d.encode), pp(d.conv), pp(d.ipc), pp(d.str),
+		pp(d.parse), pp(d.apply), pp(d.frame, "%.1f"), pp(d.json), pp(d.all), pp(d.stringify, "%.3f"), pp(d.back),
+		pp(d.decode, "%.3f"))
+end
+
+local function finish(why)
+	if not st then return end
+	if why then printf("! webui_bench_json: %s", why) end
+	UnregisterScriptCallback("actor_on_update", st.tick)
+	webui_bridge.on(VIEW, nil)
+	if webui.is_open(VIEW) then webui.close(VIEW) end
+	st = nil
+	pcall(flush)
+end
+
+local function send_round()
+	local n = SIZES[st.size_i]
+	st.seq = st.seq + 1
+	local t0 = now()
+	local tbl = build(n)
+	local t1 = now()
+	tbl.seq = st.seq
+	local s = webui_bridge.json_encode(tbl)
+	local t2 = now()
+	local conv = webui.send_timed(VIEW, s)
+	if conv < 0 then return finish("the view is gone") end
+	st.pending = { seq = st.seq, n = n, build = t1 - t0, encode = t2 - t1, conv = conv, sent = t2 + conv,
+		bytes = #s, at = now() }
+end
+
+local function on_ack(m, raw)
+	local tr = now()
+	local p = st.pending
+	if not p or m.seq ~= p.seq then return end
+	st.pending = nil
+	local d0 = now()
+	webui_bridge.json_decode(raw)
+	local decode = now() - d0
+	st.round = st.round + 1
+	if st.round <= WARMUP then return end
+	local d = st.data
+	d.rounds = d.rounds + 1
+	d.lua_bytes, d.utf8_bytes = p.bytes, m.bytes or 0
+	local ipc = (m.at or p.sent) - p.sent
+	local function add(list, v) list[#list + 1] = v end
+	add(d.build, p.build)
+	add(d.encode, p.encode)
+	add(d.conv, p.conv)
+	add(d.ipc, ipc)
+	add(d.str, m.str_ms or 0)
+	add(d.parse, m.parse_ms or 0)
+	add(d.apply, m.apply_ms or 0)
+	add(d.frame, m.frame_ms or 0)
+	add(d.json, p.encode + p.conv + ipc + (m.str_ms or 0) + (m.parse_ms or 0))
+	add(d.all, p.build + p.encode + p.conv + ipc + (m.str_ms or 0) + (m.parse_ms or 0) + (m.apply_ms or 0))
+	add(d.stringify, m.stringify_ms or 0)
+	add(d.back, tr - (m.ts or tr))
+	add(d.decode, decode)
+end
+
+local function tick()
+	if not st then return end
+	if not st.ready then
+		if now() - st.started > 15000 then finish("the page did not load in 15 s") end
+		return
+	end
+	if st.pending then
+		if now() - st.pending.at > TIMEOUT then st.pending = nil else return end
+	end
+	if st.round >= st.rounds + WARMUP then
+		report(SIZES[st.size_i], st.data)
+		st.size_i = st.size_i + 1
+		if st.size_i > #SIZES then return finish() end
+		st.round, st.data = 0, new_size()
+	end
+	send_round()
+end
+
+local function on_message(m, raw)
+	if not st or type(m) ~= "table" then return end
+	if m.type == "ready" then
+		st.ready = true
+	elseif m.type == "bench_ack" then
+		on_ack(m, raw)
+	end
+end
+
+function start(rounds)
+	if st then finish("restarted") end
+	if not webui.available() then
+		printf("! webui_bench_json: %s", webui.last_error())
+		return
+	end
+	if not webui.send_timed or not webui.now_ms then
+		printf("! webui_bench_json: the engine is older than this script")
+		return
+	end
+	st = { rounds = math.max(5, math.min(500, rounds or 30)), size_i = 1, round = 0, seq = 0, data = new_size(),
+		objs = {}, equipped = {}, started = now() }
+	if db.actor then
+		db.actor:iterate_inventory(function(_, o) if o then st.objs[#st.objs + 1] = o end end, db.actor)
+		for i = 1, 13 do
+			local o = db.actor:item_in_slot(i)
+			if o then st.equipped[o:id()] = i end
+		end
+	end
+	st.kind = (#st.objs > 0 and webui_kit and webui_kit.item) and
+		string.format("the actor's %d things repeated, webui_kit.item", #st.objs) or "made-up items"
+	st.tick = tick
+	printf("* webui_bench_json: %d rounds per size (+%d warm-up), %s", st.rounds, WARMUP, st.kind)
+	webui_bridge.on(VIEW, on_message)
+	if webui.is_open(VIEW) then webui.close(VIEW) end
+	webui.open(VIEW, PAGE)
+	webui.hud(VIEW, true)
+	RegisterScriptCallback("actor_on_update", tick)
+end

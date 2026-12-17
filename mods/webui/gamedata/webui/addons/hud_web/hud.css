@@ -1,0 +1,161 @@
+/* hud_web: the HUD. Sizes in CSS px of the 1080 px tall page; the native sizes (UI units of 1024x768) x 1.406.
+   The rule of the renderer: only small things change, by transform / opacity / clip-path; no big shadows or filters. */
+
+:root {
+	--hud-text: #d8d4c6;                     /* color ui_7 of the native ammo text */
+	--hud-amber: rgb(238, 155, 23);          /* the fire mode, the grenades: hud_states */
+	--hud-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 3px rgba(0, 0, 0, 0.6);
+	--hud-font: "Arial Narrow", "Segoe UI", Arial, sans-serif;
+}
+
+.hud-root { position: fixed; inset: 0; pointer-events: none; font-family: var(--hud-font); color: var(--hud-text); }
+.hud-el { position: absolute; left: 0; top: 0; contain: layout paint; }
+html:not(.hud-edit) .hud-off { display: none !important; }
+
+/* nothing shows until the first data came (the native mode, a page still loading): Lua pushes only when this HUD is on */
+html:not(.hud-live):not(.hud-edit) .hud-root { visibility: hidden; }
+
+/* ---------------------------------------------------------------------------------------------------- vitals */
+.vit { width: 260px; }
+.vit-main { position: relative; height: 22px; background-size: 100% 100%; }
+.vit-bar { position: relative; }
+.vit-bar[hidden] { display: block; visibility: hidden; }
+.vit-fill { position: absolute; inset: 0; background-size: 100% 100%; background-repeat: no-repeat; transition: clip-path 0.12s linear; }
+.vit-bar--hp { position: absolute; inset: 0; }
+.vit-bar--psy { position: absolute; left: 0; right: 0; top: 0; height: 11px; }
+.vit-bar--st { height: 15px; }
+
+/* ------------------------------------------------------------------------------------------------- the icons */
+.ind { display: flex; gap: 14px; }
+html:not(.hud-edit) .ind.is-empty { display: none; }
+.ind-slot { position: relative; width: 56px; height: 56px; }
+.ind-back, .ind-icon { position: absolute; inset: 0; background-size: 100% 100%; background-repeat: no-repeat; }
+/* SetTextureColor: the texture times the colour (keeping its alpha) */
+.ind-back {
+	background-image: var(--img); background-color: var(--tint, #fff); background-blend-mode: multiply;
+	-webkit-mask-image: var(--img); -webkit-mask-size: 100% 100%; mask-image: var(--img); mask-size: 100% 100%;
+}
+.blink { animation: hud-blink 1.6s ease-in-out infinite; }
+@keyframes hud-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+/* ------------------------------------------------------------------------------------------------ the weapon */
+.wpn { display: flex; align-items: flex-end; gap: 10px; text-shadow: var(--hud-shadow); min-width: 120px; justify-content: flex-end; }
+html:not(.hud-edit) .wpn.is-empty { display: none; }
+.wpn-side { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-bottom: 30px; }
+.wpn-fire { font-size: 20px; font-weight: 700; color: var(--hud-amber); min-width: 22px; text-align: center; }
+.wpn-gl { font-size: 13px; color: var(--hud-amber); opacity: 0.45; }
+.wpn-gl:not(.on) { display: none; }
+.wpn-gl.on { opacity: 1; }
+.wpn-main { display: flex; flex-direction: column; align-items: flex-end; }
+.wpn-count { display: flex; align-items: baseline; gap: 6px; }
+.wpn-mag { font-size: 40px; line-height: 1; font-weight: 700; color: var(--hud-text); font-variant-numeric: tabular-nums; }
+.wpn-total { font-size: 16px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.wpn-ammoline { display: flex; align-items: center; gap: 6px; height: 34px; }
+.wpn-icon { height: 34px; width: auto; max-width: 68px; object-fit: contain; }
+.wpn-icon[hidden] { display: none; }
+.wpn-ammo { font-size: 13px; color: var(--hud-amber); opacity: 0.85; }
+
+/* -------------------------------------------------------------------------------------------------- the belt */
+.belt { display: flex; flex-direction: row-reverse; gap: 14px; }
+html:not(.hud-edit) .belt.is-empty { display: none; }
+.belt-slot { width: 35px; height: 35px; background-size: 100% 100%; display: grid; place-items: center; }
+.belt-icon { width: 33px; height: 33px; object-fit: contain; }
+
+/* ------------------------------------------------------------------------------------------- the quick slots */
+.quick { display: flex; gap: 8px; }
+html:not(.hud-edit) .quick.is-empty { display: none; }
+.q-slot { position: relative; width: 56px; height: 56px; border: 1px solid rgba(214, 170, 76, 0.35); background: rgba(10, 10, 8, 0.45);
+	border-radius: 2px; }
+.q-slot.is-free { opacity: 0.45; }
+.q-slot.is-out .q-icon { opacity: 0.35; filter: grayscale(1); }
+.q-icon { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); object-fit: contain; }
+.q-icon[hidden] { display: none; }
+.q-n { position: absolute; right: 3px; bottom: 1px; font-size: 14px; font-weight: 700; text-shadow: var(--hud-shadow); }
+.q-key { position: absolute; left: 3px; top: 1px; font-size: 11px; color: var(--hud-amber); text-shadow: var(--hud-shadow); }
+
+/* ----------------------------------------------------------------------------------------------- the compass */
+.cmp { position: relative; height: 58px; text-shadow: var(--hud-shadow); }
+.cmp-window {
+	position: absolute; left: 0; right: 0; top: 0; height: 40px; overflow: hidden;
+	background: linear-gradient(to bottom, rgba(8, 9, 7, 0.55), rgba(8, 9, 7, 0.2));
+	border-bottom: 1px solid rgba(214, 170, 76, 0.45);
+	-webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+	mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+}
+.cmp-tape { position: absolute; left: 0; top: 0; height: 40px; will-change: transform; }
+.cmp-tick { position: absolute; bottom: 0; width: 1px; height: 6px; background: rgba(216, 212, 198, 0.55); }
+.cmp-tick--major { height: 11px; background: rgba(216, 212, 198, 0.85); }
+.cmp-tick--name { height: 14px; width: 2px; background: var(--hud-amber); }
+.cmp-label { position: absolute; top: 4px; transform: translateX(-50%); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.cmp-label--deg { font-size: 11px; font-weight: 400; opacity: 0.7; top: 7px; }
+.cmp-label--card { font-size: 17px; color: var(--hud-amber); top: 2px; }
+.cmp-pointer { position: absolute; left: 50%; top: 40px; width: 0; height: 0; transform: translateX(-50%);
+	border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 7px solid var(--hud-amber); }
+.cmp-deg { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0.85; }
+
+.cmp-marks { position: absolute; left: 0; top: 0; right: 0; height: 40px; }
+.cmp-mark { position: absolute; left: 0; top: 0; height: 40px; will-change: transform; }
+.cmp-mark__icon { position: absolute; left: -7px; top: 22px; width: 14px; height: 14px; }
+.cmp-mark--task .cmp-mark__icon { background: var(--hud-amber); transform: rotate(45deg) scale(0.8); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
+.cmp-mark--task2 .cmp-mark__icon { border: 2px solid rgba(238, 155, 23, 0.7); transform: rotate(45deg) scale(0.65); }
+.cmp-mark--mate .cmp-mark__icon { background: #7fd16b; border-radius: 50%; transform: scale(0.6); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
+.cmp-mark--poi .cmp-mark__icon { background: #6cc4e0; border-radius: 50%; transform: scale(0.6); }
+.cmp-mark__dist, .cmp-mark__label { position: absolute; transform: translateX(-50%); white-space: nowrap; font-size: 11px; }
+.cmp-mark__dist { top: 41px; }
+.cmp-mark--task2 .cmp-mark__dist, .cmp-mark--mate .cmp-mark__dist, .cmp-mark--poi .cmp-mark__dist { display: none; }
+.cmp-mark__label { display: none; }
+.cmp-mark--task .cmp-mark__dist { color: var(--hud-amber); }
+.cmp-mark.is-out .cmp-mark__icon { opacity: 0.6; }
+.cmp-mark.is-out::after { content: '▶'; position: absolute; top: 22px; left: 8px; font-size: 11px; color: var(--hud-amber); }
+.cmp-mark.is-out.is-left::after { content: '◀'; left: -20px; }
+.cmp-mark--mate.is-out::after, .cmp-mark--poi.is-out::after, .cmp-mark--task2.is-out::after { display: none; }
+
+/* -------------------------------------------------------------------------------------- slots for other addons */
+.hud-ext { display: flex; flex-direction: column; gap: 8px; }
+html:not(.hud-edit) .hud-ext:not(:has([data-widget])) { display: none; }
+
+/* --------------------------------------------------------------------------------------------- the editor */
+/* in the editor every element shows, with stand-in content where there is no data */
+html.hud-edit .hud-root { pointer-events: auto; }
+html.hud-edit .hud-off { opacity: 0.3; }
+html.hud-edit .wpn.is-empty { opacity: 0.6; }
+html.hud-edit .hud-ext:not(:has([data-widget])) { width: 160px; height: 80px; }
+html.hud-edit .belt.is-empty { width: 84px; height: 35px; }
+html.hud-edit .ind.is-empty { width: 56px; height: 56px; }
+
+.hud-editor { position: fixed; inset: 0; z-index: 10;
+	background-image:
+		linear-gradient(to right, rgba(214, 170, 76, 0.10) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(214, 170, 76, 0.10) 1px, transparent 1px);
+	background-size: 40px 40px; }
+.hud-editor.no-grid { background-image: none; }
+.hud-guide { position: absolute; background: rgba(110, 220, 255, 0.8); display: none; }
+.hud-guide.on { display: block; }
+.hud-guide--v { left: 50%; top: 0; bottom: 0; width: 1px; }
+.hud-guide--h { top: 50%; left: 0; right: 0; height: 1px; }
+
+.hud-frame { position: absolute; border: 1px dashed rgba(238, 155, 23, 0.85); background: rgba(238, 155, 23, 0.06); cursor: move;
+	min-width: 24px; min-height: 16px; }
+.hud-frame:hover { border-style: solid; background: rgba(238, 155, 23, 0.12); }
+.hud-frame.is-drag { border-color: #6edcff; background: rgba(110, 220, 255, 0.10); }
+.hud-frame.is-hidden { border-color: rgba(200, 200, 200, 0.5); }
+.hud-frame__label { position: absolute; left: -1px; bottom: 100%; padding: 1px 6px; font-size: 11px; white-space: nowrap;
+	color: #111; background: rgba(238, 155, 23, 0.9); }
+.hud-frame.is-hidden .hud-frame__label { background: rgba(170, 170, 170, 0.85); }
+.hud-frame.is-hidden .hud-frame__label::after { content: ' (скрыт)'; }
+/* the anchor corner of the element */
+.hud-frame::before { content: ''; position: absolute; width: 7px; height: 7px; background: #6edcff; }
+.hud-frame[data-anchor^="t"]::before { top: -4px; }
+.hud-frame[data-anchor^="b"]::before { bottom: -4px; }
+.hud-frame[data-anchor^="c"]::before { top: calc(50% - 4px); }
+.hud-frame[data-anchor$="l"]::before { left: -4px; }
+.hud-frame[data-anchor$="r"]::before { right: -4px; }
+.hud-frame[data-anchor$="c"]::before { left: calc(50% - 4px); }
+
+.hud-cursor { position: absolute; left: 0; top: 0; padding: 0 4px; font-size: 11px; color: #6edcff; background: rgba(0, 0, 0, 0.6);
+	pointer-events: none; will-change: transform; }
+.hud-editor__panel { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: 14px 18px; min-width: 520px;
+	background: rgba(14, 14, 11, 0.92); border: 1px solid rgba(214, 170, 76, 0.5); text-align: center; font-family: var(--kit-font); }
+.hud-editor__title { font-size: 18px; color: var(--kit-accent); margin-bottom: 6px; }
+.hud-editor__hint { font-size: 12px; opacity: 0.8; margin-bottom: 10px; }
+.hud-editor__row { display: flex; gap: 8px; justify-content: center; }

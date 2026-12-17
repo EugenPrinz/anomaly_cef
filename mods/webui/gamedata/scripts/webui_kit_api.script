@@ -1,0 +1,1144 @@
+-- [ext:webui] webui_kit_api: the game API for JS (kit/js/game.js) - "lua_help for pages, with caveats".
+--
+-- A page calls game functions by Lua-like names: await game.call('actor.money'), game.actor.give_money(500),
+-- game.object(id).health(). Only the functions of this catalog exist for pages; each one is
+--   * tagged read/write and a PERMISSION (actor.read, inventory.write, money.write, spawn, storage, ...). Who may is the
+--     engine's answer (webui_bridge.context(view)): a page of the game ("core") may everything, an addon's page has
+--     the reads plus what its addon.ltx declares ([addon] permissions) and the player did not switch off
+--     (webui_permission <addon> <perm> on|off|default). A call an addon module makes inside a page of another
+--     (kit.call ... via = <addon>) gets the permissions of the page AND of that addon, the smaller set (advisory: code
+--     in a page can always skip the kit). Without that engine (an older exe): the reads, plus webui_kit_api.grant();
+--   * checked against an ARGUMENT SCHEMA (types, ranges, string lengths and patterns, sections that must exist, objects
+--     that must be online and reachable) before anything runs;
+--   * run under pcall (an error is an answer to the page, never a crash) and RATE LIMITED (per view, and per function
+--     for the writes that matter: money, spawn, time).
+-- Nothing a page sends is ever run as Lua text (no loadstring, no dofile, no _G lookups by page strings): a call name
+-- is a key of the table below, nothing else.
+--
+-- Protocol (page <-> Lua, over window.webui; see kit/README.md "JS SDK"):
+--   { type = "kit.call",  rid, fn, args = {...}, via? }      -> { type = "kit.res", rid, ok, data | error = {code, message} }
+--   { type = "kit.batch", rid, calls = { {fn, args}, ... }, via? } -> { type = "kit.res", rid, ok = true, data = { {ok, data | error}, ... } }
+--   (via: the addon id of a module that calls from a page of another; its storage is its own then)
+--   { type = "kit.on" | "kit.off", event }                   -> { type = "kit.event", event, data }
+-- Error codes: E_UNKNOWN (no such function/event), E_PERMISSION, E_ARGS, E_NOT_FOUND, E_RATE, E_FAILED (the game
+-- refused or a Lua error), E_BATCH (too many calls).
+--
+-- For Lua (the pages of the game stages and addons with Lua):
+--   webui_kit_api.grant(view, { "money.write", ... }, ns)   permissions of a view (+ ns: its storage namespace) - only
+--   webui_kit_api.revoke(view)                               without webui_bridge.context (an older engine)
+--   webui_kit_api.open_window(window_id)                     opens the web page of a window id (its permissions are
+--                                                            those of the addon the page belongs to)
+--   webui_kit_api.catalog_data()                             the catalog as data (names, permissions, schemas, docs):
+--                                                            the input of the generators (kit/game.d.ts, docs)
+--   webui_kit_api.register(entry)                            one more function (an addon with Lua extends the API)
+--
+-- The dispatcher is this file (on_webui_message); webui_bridge.register_api only keeps the catalog for the generator
+-- and the docs. Every call goes to webui_bridge.audit(view, fn, ok, code) (the log under -dbg).
+
+API_VERSION = 1
+
+local RATE_CALLS = 120          -- calls a second per view (a token bucket)
+local RATE_BURST = 240
+local BATCH_MAX = 64
+local STORAGE_VALUE_MAX = 16384 -- bytes of JSON per key
+local STORAGE_NS_MAX = 262144   -- bytes per namespace (keys + values)
+local STORAGE_KEYS_MAX = 256    -- keys per namespace
+local REACH = 3.0               -- meters: a container the actor stands at
+
+-- the permissions every view has (reads); the rest must be granted
+local DEFAULT_PERMS = { ["game.read"] = true, ["actor.read"] = true, ["inventory.read"] = true, ["world.read"] = true }
+
+PERMISSIONS = {
+	["game.read"] = "время, уровень, погода, строки, параметры секций (ini)",
+	["actor.read"] = "состояние игрока: здоровье, деньги, имя, позиция",
+	["inventory.read"] = "предметы игрока и открытых контейнеров",
+	["world.read"] = "объекты вокруг: NPC, предметы, ящики (только чтение)",
+	["inventory.write"] = "использовать, выбросить, переложить, надеть предметы",
+	["money.write"] = "давать и забирать деньги (с лимитом)",
+	["actor.write"] = "менять здоровье, выносливость, радиацию игрока",
+	["spawn"] = "создавать предметы в инвентаре игрока (с лимитом)",
+	["world.write"] = "менять мир: время суток",
+	["relations.write"] = "менять отношение NPC к вам (с лимитом)",
+	["ui.notify"] = "сообщения и новости КПК",
+	["ui.window"] = "открывать окна своего аддона",
+	["storage"] = "своё хранилище в сохранении",
+}
+
+local catalog = {}        -- name -> entry
+local order = {}          -- names in the order of registration
+local grants = {}         -- view -> { perms = {perm = true}, ns = string } (only without webui_bridge.context)
+local ctx_of              -- view, via -> { view, addon, core, ns, perms } (below)
+local buckets = {}        -- view -> { tokens, at }
+local fn_rates = {}       -- view .. name -> { times }
+local storage = {}        -- ns -> { key -> json string }
+local event_subs = {}     -- event -> { view = true }
+local last_money, last_hour = nil, nil  -- the polled events
+
+---------------------------------------------------------------------------------------------------------------------
+-- small things
+
+local unpack = unpack or table.unpack
+
+local function now_ms() return time_global and time_global() or 0 end
+
+local function err(code, message) return { __err = true, code = code, message = message } end
+
+local function is_err(v) return type(v) == "table" and v.__err == true end
+
+local function safe(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if ok then return v end
+end
+
+local function round(x, n)
+	if type(x) ~= "number" then return x end
+	local m = 10 ^ (n or 3)
+	return math.floor(x * m + 0.5) / m
+end
+
+local function obj_kind(o)
+	if o:id() == AC_ID then return "actor" end
+	if IsInvbox and IsInvbox(o) then return "box" end
+	if IsStalker and IsStalker(o) then return "stalker" end
+	if IsMonster and IsMonster(o) then return "monster" end
+	if o:parent() or (SYS_GetParam(2, o:section(), "inv_grid_width", 0) or 0) > 0 then return "item" end
+	return "object"
+end
+
+-- a game object -> a handle for the page: { $obj = id, sec, name, kind } (game.js makes it game.object(id))
+local function handle(o)
+	if not o then return nil end
+	local name = safe(function() return o:character_name() end)
+	if not name or name == "" then
+		local inv = SYS_GetParam(0, o:section(), "inv_name")
+		name = inv and game.translate_string(inv) or o:name()
+	end
+	return { ["$obj"] = o:id(), sec = o:section(), name = name, kind = obj_kind(o) }
+end
+
+local function vec(v) return v and { x = round(v.x, 2), y = round(v.y, 2), z = round(v.z, 2) } or nil end
+
+---------------------------------------------------------------------------------------------------------------------
+-- argument schemas
+--   { "int", min, max } { "number", min, max } { "bool" } { "string", max = n, pattern = lua pattern }
+--   { "section", item = true }   a section of system.ltx (item = an inventory item; spawn = also a real item: class, no quest_item, no template)
+--   { "object" }                 an online game object id -> the object
+--   { "own_item" }               an item the actor carries -> the object
+--   { "item" }                   an item of the actor or of a container the view may use -> the object
+--   { "container" }              "actor" | the actor id | an allowed container (webui_kit.allow) | a box/body in reach
+--   { "key" }                    a storage key: [A-Za-z0-9_.-], 1..64
+--   { "json", max = bytes }      any JSON value (storage)
+--   { "window" }                 a window id of the calling addon
+-- opt = true: may be absent (nil)
+
+-- a box that is closed or locked (inv_box_closed_status / inv_box_can_take_status) is not open for the page
+local function box_open(o)
+	local ok1, closed = pcall(function() return o:inv_box_closed_status() end)
+	if ok1 and closed then return false end
+	local ok2, can = pcall(function() return o:inv_box_can_take_status() end)
+	if ok2 and can == false then return false end
+	return true
+end
+
+local function container_ok(ctx, o)
+	if o:id() == AC_ID then return true end
+	if webui_kit and webui_kit.may and webui_kit.may(ctx.view, o:id()) then return true end
+	local kind = obj_kind(o)
+	if (kind == "box" and box_open(o)) or ((kind == "stalker" or kind == "monster") and not o:alive()) then
+		local d = safe(function() return o:position():distance_to(db.actor:position()) end)
+		return d and d <= REACH
+	end
+	return false
+end
+
+local checkers = {}
+
+function checkers.int(v, s)
+	if type(v) ~= "number" or v ~= math.floor(v) then return nil, "an integer expected" end
+	if (s[2] and v < s[2]) or (s[3] and v > s[3]) then return nil, string.format("out of range %s..%s", tostring(s[2]), tostring(s[3])) end
+	return v
+end
+function checkers.number(v, s)
+	if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return nil, "a number expected" end
+	if (s[2] and v < s[2]) or (s[3] and v > s[3]) then return nil, string.format("out of range %s..%s", tostring(s[2]), tostring(s[3])) end
+	return v
+end
+function checkers.bool(v) if type(v) ~= "boolean" then return nil, "a boolean expected" end return v end
+function checkers.string(v, s)
+	if type(v) ~= "string" then return nil, "a string expected" end
+	if #v > (s.max or 256) then return nil, "longer than " .. (s.max or 256) end
+	if s.pattern and not v:find(s.pattern) then return nil, "bad format" end
+	return v
+end
+function checkers.section(v, s)
+	if type(v) ~= "string" or #v > 128 or not v:find("^[%w_%.%-]+$") then return nil, "a section name expected" end
+	if not (ini_sys and ini_sys:section_exist(v)) then return nil, "no section " .. v end
+	if s.item and (SYS_GetParam(2, v, "inv_grid_width", 0) or 0) <= 0 then return nil, v .. " is not an item" end
+	if s.spawn then
+		-- only the sections of real items: a class, not a quest item, not a template ("_base" / no visual)
+		local cls = SYS_GetParam(0, v, "class")
+		if not cls or cls == "" then return nil, v .. " is not an item section (no class)" end
+		if SYS_GetParam(1, v, "quest_item", false) then return nil, v .. " is a quest item" end
+		if v:find("_base$") or (SYS_GetParam(0, v, "visual") or "") == "" then return nil, v .. " is a template" end
+	end
+	return v
+end
+local function object_of(v)
+	if type(v) == "table" and v["$obj"] then v = v["$obj"] end
+	if type(v) ~= "number" or v ~= math.floor(v) or v < 0 or v > 65535 then return nil end
+	if v == AC_ID then return db.actor end
+	return level.object_by_id(v)
+end
+function checkers.object(v)
+	local o = object_of(v)
+	if not o then return nil, "no such object (offline or gone)" end
+	return o
+end
+function checkers.own_item(v)
+	local o = object_of(v)
+	if not o then return nil, "no such item" end
+	local p = o:parent()
+	if not p or p:id() ~= AC_ID then return nil, "not an item of the actor" end
+	return o
+end
+function checkers.item(v, s, ctx)
+	local o = object_of(v)
+	if not o then return nil, "no such item" end
+	local p = o:parent()
+	if not p or not container_ok(ctx, p) then return nil, "the item is out of reach" end
+	return o
+end
+function checkers.container(v, s, ctx)
+	if v == "actor" or v == 0 then return db.actor end
+	if type(v) == "string" and webui_kit and webui_kit.resolve then v = webui_kit.resolve(ctx.view, v) end
+	local o = object_of(v)
+	if not o then return nil, "no such container" end
+	if not container_ok(ctx, o) then return nil, "the container is out of reach" end
+	return o
+end
+function checkers.key(v)
+	if type(v) ~= "string" or #v < 1 or #v > 64 or not v:find("^[%w_%.%-]+$") then return nil, "a key [A-Za-z0-9_.-]{1,64} expected" end
+	return v
+end
+-- a value for the storage: the page sends it as JSON text ({ "$json": "<text>" }, kit/js/game.js), stored as that
+-- text, so [] stays an array, null stays null and numbers keep every digit; a plain value is encoded here (older pages)
+function checkers.json(v, s)
+	local max = s.max or STORAGE_VALUE_MAX
+	if type(v) == "table" and type(v["$json"]) == "string" then
+		local j = v["$json"]
+		if #j > max then return nil, "larger than " .. max .. " bytes" end
+		local ok, d = pcall(webui_bridge.json_decode, j)
+		if not ok or (d == nil and not j:find("^%s*null%s*$")) then return nil, "not JSON" end
+		return { raw = j }
+	end
+	local ok, j = pcall(webui_bridge.json_encode, v)
+	if not ok then return nil, "not serializable" end
+	if #j > max then return nil, "larger than " .. max .. " bytes" end
+	return { raw = j }
+end
+-- a window of the calling addon: its page lies in addons/<the addon>/ (an id prefix alone would let addon "x" open the
+-- windows of addon "x.y")
+local function window_owner(id)
+	local ok, w = pcall(webui_bridge.windows)
+	local page = ok and type(w) == "table" and type(w[id]) == "table" and w[id].page or nil
+	return type(page) == "string" and page:match("^addons/([^/]+)/") or nil, page
+end
+function checkers.window(v, s, ctx)
+	if type(v) ~= "string" or #v > 64 or not v:find("^[a-z0-9_.:-]+$") then return nil, "a window id expected" end
+	if ctx.core then return v end -- a page of the game: any window
+	local owner, page = window_owner(v)
+	if not page then return nil, "no such window " .. v end
+	if not ctx.ns or owner ~= ctx.ns then return nil, "not a window of this addon (" .. tostring(ctx.ns) .. ")" end
+	return v
+end
+
+local function check_args(entry, args, ctx)
+	local schema = entry.args or {}
+	if type(args) ~= "table" then args = {} end
+	local n = 0
+	for k in pairs(args) do
+		if type(k) ~= "number" then return nil, "arguments must be a list" end
+		if k > n then n = k end
+	end
+	if n > #schema then return nil, string.format("%s takes %d argument(s), got %d", entry.name, #schema, n) end
+	local out = {}
+	for i, s in ipairs(schema) do
+		local v = args[i]
+		if v == nil then
+			if not s.opt then return nil, string.format("argument %d (%s) is required", i, s.name or s[1]) end
+		else
+			local fn = checkers[s[1]]
+			local val, why = fn(v, s, ctx)
+			if val == nil then return nil, string.format("argument %d (%s): %s", i, s.name or s[1], why or "bad value") end
+			out[i] = val
+		end
+	end
+	return out, n
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the catalog
+
+-- entry: { name, perm, kind = "read"|"write", args = {schemas}, ret = "type text", doc = "Russian text",
+--          rate = { n, per_ms } (writes), fn = function(ctx, ...) -> value | err(...) }
+-- owner = "<addon folder>": only that addon's pages (and the pages of the game) see and call the function - others get
+-- E_UNKNOWN, as if it did not exist
+function register(e)
+	local ok = type(e.name) == "string" and e.name:find("^[%w_]+%.[%w_]+$") and type(e.fn) == "function"
+		and (PERMISSIONS[e.perm] or e.perm == "api") and (e.owner == nil or (type(e.owner) == "string" and e.owner ~= ""))
+	assert(ok, "webui_kit_api.register: bad entry " .. tostring(e.name))
+	e.kind = e.kind or "read"
+	if not catalog[e.name] then order[#order + 1] = e.name end
+	catalog[e.name] = e
+end
+
+local function def(name, perm, kind, args, ret, doc, fn, extra)
+	local e = { name = name, perm = perm, kind = kind, args = args, ret = ret, doc = doc, fn = fn }
+	for k, v in pairs(extra or {}) do e[k] = v end
+	register(e)
+end
+
+local A = function() return db.actor end
+
+-- api ----------------------------------------------------------------------------------------------------------------
+def("api.version", "api", "read", {}, "number", "Версия API игры для страниц", function() return API_VERSION end)
+def("api.permissions", "api", "read", {}, "string[]", "Права этой страницы", function(ctx)
+	-- ctx.perms may be a lazy set (webui_bridge.context): ask it for every known permission
+	local t = {}
+	for p in pairs(PERMISSIONS) do if ctx.perms[p] == true then t[#t + 1] = p end end
+	table.sort(t)
+	return t
+end)
+def("api.list", "api", "read", {}, "{name, perm, kind, allowed}[]", "Все функции каталога и доступны ли они этой странице", function(ctx)
+	local t = {}
+	for _, n in ipairs(order) do
+		local e = catalog[n]
+		if not e.owner or ctx.core or ctx.ns == e.owner then
+			t[#t + 1] = { name = n, perm = e.perm, kind = e.kind, allowed = e.perm == "api" or ctx.perms[e.perm] == true }
+		end
+	end
+	return t
+end)
+
+-- game.read ---------------------------------------------------------------------------------------------------------
+def("game.translate_string", "game.read", "read", { { "string", max = 128, name = "id" } }, "string", "Строка игры по id (st_*)",
+	function(ctx, id) return game.translate_string(id) end)
+def("game.time", "game.read", "read", {}, "number", "Миллисекунды с запуска уровня (time_global)", function() return time_global() end)
+def("game.get_game_time", "game.read", "read", {}, "{year, month, day, hour, min, sec}", "Игровые дата и время", function()
+	local y, mo, d, h, mi, s, ms = game.get_game_time():get(0, 0, 0, 0, 0, 0, 0)
+	return { year = y, month = mo, day = d, hour = h, min = mi, sec = s }
+end)
+def("level.name", "game.read", "read", {}, "string", "Id уровня (l01_escape)", function() return level.name() end)
+def("level.get_time_hours", "game.read", "read", {}, "number", "Час суток", function() return level.get_time_hours() end)
+def("level.get_time_minutes", "game.read", "read", {}, "number", "Минуты", function() return level.get_time_minutes() end)
+def("level.get_time_days", "game.read", "read", {}, "number", "День", function() return level.get_time_days() end)
+def("level.get_weather", "game.read", "read", {}, "string", "Текущая погода", function() return level.get_weather() end)
+def("level.rain_factor", "game.read", "read", {}, "number", "Сила дождя 0..1", function() return round(level.rain_factor(), 3) end)
+local ini_key = { "string", max = 64, pattern = "^[%w_%.%-]+$", name = "key" }
+local ini_sec = { "string", max = 128, pattern = "^[%w_%.%-]+$", name = "section" }
+def("ini.section_exist", "game.read", "read", { ini_sec }, "boolean", "Есть ли секция в system.ltx",
+	function(ctx, sec) return ini_sys:section_exist(sec) end)
+def("ini.r_string", "game.read", "read", { ini_sec, ini_key }, "string|null", "Строка параметра секции (SYS_GetParam 0)",
+	function(ctx, sec, key) return SYS_GetParam(0, sec, key) end)
+def("ini.r_float", "game.read", "read", { ini_sec, ini_key }, "number|null", "Число параметра секции (SYS_GetParam 2)",
+	function(ctx, sec, key) return SYS_GetParam(2, sec, key) end)
+def("ini.r_bool", "game.read", "read", { ini_sec, ini_key }, "boolean|null", "Флаг параметра секции (SYS_GetParam 1)",
+	function(ctx, sec, key) return SYS_GetParam(1, sec, key) end)
+
+-- actor.read --------------------------------------------------------------------------------------------------------
+def("actor.id", "actor.read", "read", {}, "number", "Id игрока", function() return A():id() end)
+def("actor.state", "actor.read", "read", {}, "ActorState", "Всё состояние игрока одной таблицей (как game.actor())",
+	function() return webui_kit.actor() end)
+for _, p in ipairs({ { "health", "Здоровье 0..1" }, { "power", "Выносливость 0..1" }, { "radiation", "Радиация 0..1" },
+		{ "bleeding", "Кровотечение 0..1" }, { "psy_health", "Пси-здоровье 0..1" } }) do
+	def("actor." .. p[1], "actor.read", "read", {}, "number", p[2], function() return round(A()[p[1]], 3) end)
+end
+def("actor.money", "actor.read", "read", {}, "number", "Деньги", function() return A():money() end)
+def("actor.character_name", "actor.read", "read", {}, "string", "Имя", function() return A():character_name() end)
+def("actor.character_community", "actor.read", "read", {}, "string", "Группировка (id)", function() return A():character_community() end)
+def("actor.character_rank", "actor.read", "read", {}, "number", "Ранг (число)", function() return A():character_rank() end)
+def("actor.character_reputation", "actor.read", "read", {}, "number", "Репутация", function() return A():character_reputation() end)
+def("actor.position", "actor.read", "read", {}, "{x, y, z}", "Позиция", function() return vec(A():position()) end)
+def("actor.active_item", "actor.read", "read", {}, "GameObject|null", "Предмет в руках", function() return handle(A():active_item()) end)
+def("actor.item_in_slot", "actor.read", "read", { { "int", 1, 13, name = "slot" } }, "GameObject|null", "Предмет в слоте 1..13",
+	function(ctx, slot) return handle(A():item_in_slot(slot)) end)
+
+-- inventory.read ----------------------------------------------------------------------------------------------------
+def("actor.inventory", "inventory.read", "read", {}, "Item[]", "Предметы игрока (как webui_kit.item)",
+	function() return webui_kit.inventory(A()).items end)
+def("actor.object", "inventory.read", "read", { { "section", name = "section" } }, "GameObject|null", "Первый предмет секции у игрока",
+	function(ctx, sec) return handle(A():object(sec)) end)
+def("actor.count", "inventory.read", "read", { { "section", name = "section" } }, "number", "Сколько предметов секции у игрока (патроны — штук в пачках)",
+	function(ctx, sec)
+		local n = 0
+		A():iterate_inventory(function(_, o)
+			if o:section() == sec then n = n + ((IsAmmo(o) and safe(function() return o:ammo_get_count() end)) or 1) end
+		end, A())
+		return n
+	end)
+def("game_object.inventory", "inventory.read", "read", { { "container", name = "container" } }, "Item[]", "Предметы контейнера (игрок, открытый или рядом стоящий ящик/труп)",
+	function(ctx, c) return webui_kit.inventory(c).items end)
+def("game_object.item_info", "inventory.read", "read", { { "item", name = "item" } }, "Item", "Полные сведения о предмете (описание, улучшения)",
+	function(ctx, o) return webui_kit.item(o, { upgrades = true, desc = true }) end)
+
+-- world.read --------------------------------------------------------------------------------------------------------
+def("level.object_by_id", "world.read", "read", { { "int", 0, 65535, name = "id" } }, "GameObject|null", "Объект в сети по id",
+	function(ctx, id) return handle(level.object_by_id(id)) end)
+def("level.get_target_obj", "world.read", "read", {}, "GameObject|null", "Объект под прицелом",
+	function() return handle(level.get_target_obj and level.get_target_obj()) end)
+def("actor.nearby", "world.read", "read", { { "number", 1, 100, name = "radius" },
+		{ "string", max = 16, pattern = "^%a+$", name = "kind", opt = true }, { "int", 1, 50, name = "limit", opt = true } },
+	"GameObject[]", "Объекты рядом с игроком (kind: stalker|monster|item|box|any), ближние первыми",
+	function(ctx, radius, kind, limit)
+		kind = kind or "any"
+		limit = limit or 20
+		local found = {}
+		local pos = A():position()
+		level.iterate_nearest(pos, radius, function(o)
+			if o:id() ~= AC_ID and (kind == "any" or obj_kind(o) == kind) then
+				found[#found + 1] = { o = o, d = o:position():distance_to(pos) }
+			end
+		end)
+		table.sort(found, function(a, b) return a.d < b.d end)
+		local out = {}
+		for i = 1, math.min(limit, #found) do
+			local h = handle(found[i].o)
+			h.dist = round(found[i].d, 1)
+			out[i] = h
+		end
+		return out
+	end)
+local obj = { "object", name = "object" }
+def("game_object.section", "world.read", "read", { obj }, "string", "Секция объекта", function(ctx, o) return o:section() end)
+def("game_object.name", "world.read", "read", { obj }, "string", "Имя объекта движка", function(ctx, o) return o:name() end)
+def("game_object.kind", "world.read", "read", { obj }, "string", "actor|stalker|monster|item|box|object", function(ctx, o) return obj_kind(o) end)
+def("game_object.alive", "world.read", "read", { obj }, "boolean", "Жив ли (для существ)", function(ctx, o) return safe(function() return o:alive() end) or false end)
+def("game_object.health", "world.read", "read", { obj }, "number|null", "Здоровье существа 0..1", function(ctx, o) return round(safe(function() return o.health end), 3) end)
+def("game_object.condition", "world.read", "read", { obj }, "number|null", "Состояние предмета 0..1", function(ctx, o) return round(safe(function() return o:condition() end), 3) end)
+def("game_object.position", "world.read", "read", { obj }, "{x, y, z}", "Позиция", function(ctx, o) return vec(o:position()) end)
+def("game_object.distance_to_actor", "world.read", "read", { obj }, "number", "Расстояние до игрока, м",
+	function(ctx, o) return round(o:position():distance_to(A():position()), 2) end)
+def("game_object.character_name", "world.read", "read", { obj }, "string|null", "Имя персонажа", function(ctx, o) return safe(function() return o:character_name() end) end)
+def("game_object.character_community", "world.read", "read", { obj }, "string|null", "Группировка", function(ctx, o) return safe(function() return o:character_community() end) end)
+def("game_object.parent", "world.read", "read", { obj }, "GameObject|null", "Владелец предмета", function(ctx, o) return handle(o:parent()) end)
+def("game_object.weight", "world.read", "read", { obj }, "number|null", "Вес предмета", function(ctx, o) return round(safe(function() return o:weight() end), 3) end)
+def("game_object.cost", "world.read", "read", { obj }, "number|null", "Цена предмета", function(ctx, o) return safe(function() return o:cost() end) end)
+
+-- the NPC as a person for the player (world.read): who it is, how it stands to the player
+local REL = { [0] = "friend", [1] = "neutral", [2] = "enemy" }
+local function stalker_of(o) if obj_kind(o) ~= "stalker" then return nil, "not a stalker" end return o end
+local function npc_def(name, ret, doc, fn)
+	def("game_object." .. name, "world.read", "read", { obj }, ret, doc, function(ctx, o)
+		local n, why = stalker_of(o)
+		if not n then return err("E_ARGS", "game_object." .. name .. ": " .. why) end
+		return fn(n)
+	end)
+end
+npc_def("profile_name", "string", "Профиль персонажа (bar_dolg_medic, ...)", function(n) return safe(function() return n:profile_name() end) or "" end)
+npc_def("character_rank", "number", "Ранг персонажа (число)", function(n) return safe(function() return n:character_rank() end) or 0 end)
+npc_def("character_icon", "string", "Портрет персонажа (имя текстуры)", function(n) return safe(function() return n:character_icon() end) or "" end)
+npc_def("goodwill", "number", "Личное отношение NPC к игроку", function(n) return safe(function() return n:goodwill(db.actor) end) or 0 end)
+npc_def("general_goodwill", "number", "Общее отношение NPC к игроку (личное + группировки + ранг)", function(n) return safe(function() return n:general_goodwill(db.actor) end) or 0 end)
+npc_def("relation", "string", "friend|neutral|enemy - как NPC относится к игроку", function(n) return REL[safe(function() return n:relation(db.actor) end) or 1] or "neutral" end)
+npc_def("community_goodwill", "number", "Отношение группировки NPC к игроку", function(n)
+	local c = safe(function() return n:character_community() end)
+	return c and safe(function() return relation_registry.community_goodwill(c, AC_ID) end) or 0
+end)
+npc_def("is_trader", "boolean", "Торговец ли", function(n) return (IsTrader and safe(IsTrader, n)) and true or false end)
+def("game_object.change_goodwill", "relations.write", "write", { obj, { "int", -20, 20, name = "delta" } }, "number",
+	"Изменить личное отношение живого NPC к игроку на delta (-20..20). Возвращает новое. Только NPC окна (открытого из разговора с ним) или в 6 м",
+	function(ctx, o, delta)
+		local n, why = stalker_of(o)
+		if not n then return err("E_ARGS", "game_object.change_goodwill: " .. why) end
+		if not safe(function() return n:alive() end) then return err("E_ARGS", "game_object.change_goodwill: not alive") end
+		local near = safe(function() return n:position():distance_to(db.actor:position()) end)
+		if not ((webui_kit and webui_kit.may and webui_kit.may(ctx.view, n:id())) or (near and near <= 6)) then
+			return err("E_PERMISSION", "game_object.change_goodwill: not the NPC of this window, nor near")
+		end
+		n:change_goodwill(delta, db.actor)
+		return safe(function() return n:goodwill(db.actor) end) or 0
+	end, { rate = { 10, 60000 } })
+
+-- inventory.write ---------------------------------------------------------------------------------------------------
+local function act(ctx, a)
+	-- the dispatcher has checked inventory.write already (and an "allow once" of the player): no second gate in webui_kit
+	local ok, why = webui_kit.act(ctx.view, a, true)
+	if not ok then return err("E_FAILED", why or "refused") end
+	return true
+end
+def("actor.use", "inventory.write", "write", { { "own_item", name = "item" } }, "true", "Использовать (съесть) предмет",
+	function(ctx, o) db.actor:eat(o) return true end, { rate = { 10, 1000 } })
+def("actor.drop", "inventory.write", "write", { { "own_item", name = "item" } }, "true", "Выбросить предмет",
+	function(ctx, o) db.actor:drop_item(o) return true end, { rate = { 20, 1000 } })
+def("actor.transfer", "inventory.write", "write", { { "item", name = "item" }, { "container", name = "to" } }, "true",
+	"Переложить предмет между игроком и контейнером (открытым или рядом)",
+	function(ctx, o, to)
+		local from = o:parent()
+		if from:id() == to:id() then return true end
+		if from:id() ~= AC_ID and to:id() ~= AC_ID then return err("E_FAILED", "one side must be the actor") end
+		from:transfer_item(o, to)
+		return true
+	end, { rate = { 30, 1000 } })
+def("actor.equip", "inventory.write", "write", { { "own_item", name = "item" }, { "int", 1, 13, name = "slot", opt = true } }, "true",
+	"Надеть / взять в слот", function(ctx, o, slot) return act(ctx, { act = "equip", id = o:id(), slot = slot }) end, { rate = { 10, 1000 } })
+def("actor.unequip", "inventory.write", "write", { { "own_item", name = "item" } }, "true", "Снять в рюкзак",
+	function(ctx, o) db.actor:move_to_ruck(o) return true end, { rate = { 10, 1000 } })
+def("item.unload", "inventory.write", "write", { { "own_item", name = "weapon" } }, "true", "Разрядить оружие",
+	function(ctx, o) if not IsWeapon(o) then return err("E_ARGS", "not a weapon") end o:force_unload_magazine(true) return true end,
+	{ rate = { 10, 1000 } })
+
+-- money.write -------------------------------------------------------------------------------------------------------
+def("actor.give_money", "money.write", "write", { { "int", -100000, 100000, name = "amount" } }, "number",
+	"Дать (или забрать, если меньше нуля) деньги; не больше 100000 за раз, 10 раз в минуту. Возвращает новый баланс",
+	function(ctx, n)
+		if n < 0 and A():money() < -n then return err("E_FAILED", "not enough money") end
+		A():give_money(n)
+		return A():money()
+	end, { rate = { 10, 60000 } })
+
+-- actor.write -------------------------------------------------------------------------------------------------------
+for _, p in ipairs({ { "health", "здоровье" }, { "power", "выносливость" }, { "radiation", "радиацию" } }) do
+	def("actor.change_" .. p[1], "actor.write", "write", { { "number", -1, 1, name = "delta" } }, "number",
+		"Изменить " .. p[2] .. " на delta (-1..1), как actor." .. p[1] .. " = delta в Lua. Возвращает новое значение",
+		function(ctx, d) local a = A() a[p[1]] = d return round(a[p[1]], 3) end, { rate = { 30, 60000 } })
+end
+
+-- spawn -------------------------------------------------------------------------------------------------------------
+def("alife.create_in_actor", "spawn", "write", { { "section", item = true, spawn = true, name = "section" }, { "int", 1, 10, name = "count", opt = true } },
+	"true", "Создать предметы секции в инвентаре игрока (1..10 штук, 20 вызовов в минуту)",
+	function(ctx, sec, n)
+		for _ = 1, n or 1 do alife_create_item(sec, db.actor) end
+		return true
+	end, { rate = { 20, 60000 } })
+
+-- world.write -------------------------------------------------------------------------------------------------------
+def("level.change_game_time", "world.write", "write", { { "int", 1, 1440, name = "minutes" } }, "true",
+	"Перевести игровое время вперёд на 1..1440 минут", function(ctx, m)
+		level.change_game_time(0, math.floor(m / 60), m % 60)
+		return true
+	end, { rate = { 5, 60000 } })
+
+-- ui.notify ---------------------------------------------------------------------------------------------------------
+def("news.give_game_news", "ui.notify", "write", { { "string", max = 64, name = "title" }, { "string", max = 512, name = "text" },
+		{ "string", max = 64, pattern = "^ui_[%w_]+$", name = "icon", opt = true } }, "true",
+	"Новость в КПК (заголовок, текст, текстура иконки ui_*)", function(ctx, title, text, icon)
+		A():give_game_news(title, text, icon or "ui_iconsTotal_grouping", 0, 5000)
+		return true
+	end, { rate = { 10, 60000 } })
+def("ui.message", "ui.notify", "write", { { "string", max = 256, name = "text" }, { "int", 1, 10, name = "seconds", opt = true } }, "true",
+	"Сообщение посреди экрана (actor_menu.set_msg)", function(ctx, text, s) actor_menu.set_msg(1, text, s or 3) return true end,
+	{ rate = { 20, 60000 } })
+
+-- ui.window ---------------------------------------------------------------------------------------------------------
+local function addon_windows(ctx)
+	local out = {}
+	local ok, w = pcall(function() return webui_bridge.windows() end)
+	if not ok or type(w) ~= "table" or not ctx.ns then return out end
+	for id, info in pairs(w) do
+		local owner = type(info) == "table" and type(info.page) == "string" and info.page:match("^addons/([^/]+)/") or nil
+		if ctx.core or owner == ctx.ns then out[#out + 1] = { id = id, page = info.page } end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return out
+end
+def("ui.windows", "ui.window", "read", {}, "{id, page}[]", "Окна своего аддона", function(ctx) return addon_windows(ctx) end)
+def("ui.open_window", "ui.window", "write", { { "window", name = "window" } }, "true", "Открыть окно своего аддона",
+	function(ctx, id) if not open_window(id) then return err("E_NOT_FOUND", "no web page for " .. id) end return true end,
+	{ rate = { 5, 10000 } })
+
+-- storage -----------------------------------------------------------------------------------------------------------
+local function ns_store(ctx)
+	local ns = ctx.ns or ctx.view
+	storage[ns] = storage[ns] or {}
+	return storage[ns]
+end
+-- the values are kept as the JSON text the page sent; they go back as { "$json": text } (kit/js/game.js parses it)
+def("storage.get", "storage", "read", { { "key", name = "key" } }, "any", "Значение из хранилища (в сохранении игры)", function(ctx, key)
+	local j = ns_store(ctx)[key]
+	return j and { ["$json"] = j } or nil
+end)
+def("storage.set", "storage", "write", { { "key", name = "key" }, { "json", name = "value" } }, "true",
+	"Записать значение (JSON до 16 КБ; на аддон до 256 КБ и 256 ключей)",
+	function(ctx, key, value)
+		local st = ns_store(ctx)
+		local j = value.raw
+		local total, n = #key + #j, 1
+		for k, v in pairs(st) do
+			if k ~= key then total = total + #k + #v n = n + 1 end
+		end
+		if n > STORAGE_KEYS_MAX then return err("E_FAILED", "the storage of this addon is full (" .. STORAGE_KEYS_MAX .. " keys)") end
+		if total > STORAGE_NS_MAX then return err("E_FAILED", "the storage of this addon is full (256 KB)") end
+		st[key] = j
+		return true
+	end, { rate = { 60, 1000 } })
+def("storage.remove", "storage", "write", { { "key", name = "key" } }, "true", "Удалить значение", function(ctx, key) ns_store(ctx)[key] = nil return true end)
+def("storage.keys", "storage", "read", {}, "string[]", "Ключи хранилища", function(ctx)
+	local t = {}
+	for k in pairs(ns_store(ctx)) do t[#t + 1] = k end
+	table.sort(t)
+	return t
+end)
+
+---------------------------------------------------------------------------------------------------------------------
+-- events: game.on(name) on the page
+
+-- the names of the hit types (the constants of the class hit)
+HIT_TYPES = {}
+for _, n in ipairs({ "burn", "shock", "chemical_burn", "radiation", "telepatic", "wound", "fire_wound", "strike", "explosion",
+	"wound_2", "light_burn" }) do
+	local ok, v = pcall(function() return hit[n] end)
+	if ok and type(v) == "number" then HIT_TYPES[v] = n end
+end
+
+-- the direction a hit came FROM, relative to the camera: degrees, 0 ahead, 90 right, -90 left, +-180 behind (a hit
+-- travels along d: its source lies the other way); nil when the hit has no direction
+function hit_angle(dx, dz)
+	if not dx or not dz or (math.abs(dx) < 1e-4 and math.abs(dz) < 1e-4) then return nil end
+	local cam = safe(function() return device().cam_dir end)
+	if not cam then return nil end
+	local sx, sz = -dx, -dz
+	local a = math.deg((math.atan2 or math.atan)(cam.z * sx - cam.x * sz, cam.x * sx + cam.z * sz))
+	return math.floor(a + 0.5)
+end
+
+EVENTS = {
+	actor_hit = { perm = "actor.read", doc = "Игрока ранили: { amount, who: GameObject|null, bone, dir: градусы источника от взгляда (0 впереди, 90 справа, -90 слева, 180 сзади) | null, type: wound|fire_wound|burn|light_burn|shock|chemical_burn|radiation|telepatic|strike|explosion|wound_2 | null, power: сила до брони | null }" },
+	actor_death = { perm = "actor.read", doc = "Игрок погибает: { who: GameObject|null }" },
+	money_change = { perm = "actor.read", doc = "Деньги изменились: { money, delta }" },
+	sleep = { perm = "actor.read", doc = "Игрок поспал: { hours }" },
+	item_use = { perm = "inventory.read", doc = "Игрок использовал предмет: { item: GameObject }" },
+	item_take = { perm = "inventory.read", doc = "Игрок подобрал предмет: { item }" },
+	item_drop = { perm = "inventory.read", doc = "Игрок выбросил предмет: { item }" },
+	npc_death = { perm = "world.read", doc = "Погиб NPC: { npc: GameObject, killer: GameObject|null }" },
+	level_change = { perm = "game.read", doc = "Загружен уровень: { level }" },
+	hour_change = { perm = "game.read", doc = "Наступил новый час: { hour }" },
+	npc_gone = { perm = "world.read", doc = "NPC окна (открытого из разговора) ушёл, погиб или стал врагом: { npc: GameObject, why: far|dead|hostile|gone } - окно закроется само через 1 с" },
+}
+
+local function emit(event, data)
+	local subs = event_subs[event]
+	if not subs then return end
+	local perm = EVENTS[event].perm
+	for view in pairs(subs) do
+		if not webui.is_open(view) then
+			subs[view] = nil
+		else
+			if DEFAULT_PERMS[perm] or ctx_of(view).perms[perm] == true then
+				webui_bridge.send(view, { type = "kit.event", event = event, data = data })
+			end
+		end
+	end
+end
+
+local function any_subs(event)
+	local s = event_subs[event]
+	return s and next(s) ~= nil
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- permissions
+
+function grant(view, perms, ns)
+	local g = { perms = {}, ns = ns }
+	for p in pairs(DEFAULT_PERMS) do g.perms[p] = true end
+	for _, p in ipairs(perms or {}) do
+		if PERMISSIONS[p] then g.perms[p] = true else printf("! webui_kit_api: unknown permission %s", tostring(p)) end
+	end
+	grants[view] = g
+end
+
+function revoke(view)
+	grants[view] = nil
+	buckets[view] = nil
+end
+
+-- the engine knows who sends (webui_bridge.context: the addon of the page, the player's switches)
+local function engine_ctx() return webui_bridge and webui_bridge.context ~= nil and webui ~= nil and webui.permission ~= nil end
+
+-- the registry entry of an addon (webui_bridge.addons(): folder, permissions, granted, hosts, ...)
+local function addon_entry(addon)
+	local ok, list = pcall(webui_bridge.addons)
+	if not ok or type(list) ~= "table" then return nil end
+	for _, a in ipairs(list) do
+		if a.folder == addon or a.id == addon then return a end
+	end
+	return nil
+end
+
+-- may an addon (its folder) do this now: the engine's answer, else its `granted` in the registry, else the reads
+local function addon_may(addon, perm)
+	if DEFAULT_PERMS[perm] then return true end
+	if webui and webui.permission then
+		local ok, r = pcall(webui.permission, addon, perm)
+		if ok then return r == true end
+	end
+	local a = addon_entry(addon)
+	for _, p in ipairs(a and (a.granted or a.permissions) or {}) do
+		if p == perm then return true end
+	end
+	return false
+end
+
+local function valid_addon(s) return type(s) == "string" and #s <= 64 and s:find("^[%w_%.%-]+$") ~= nil end
+
+-- an addon whose code may run inside a page of the game: a JS module ([addon] module) or [extend] scripts
+local function addon_has_code(addon)
+	local a = addon_entry(addon)
+	if not a or (a.error or "") ~= "" then return false end
+	return (a.module or "") ~= "" or (type(a.extends) == "table" and #a.extends > 0)
+end
+
+-- the state of a permission of an addon: "on" | "off" | "ask" | "undeclared" (the engine; without it: on/off)
+local function perm_state(addon, perm)
+	if DEFAULT_PERMS[perm] or addon == "core" then return "on" end
+	if webui and webui.permission_state then
+		local ok, st = pcall(webui.permission_state, addon or "", perm)
+		if ok and type(st) == "string" then return st end
+	end
+	return addon_may(addon, perm) and "on" or "off"
+end
+
+-- what a call from a view may do -> { view, addon, core, via, who, ns, perms = lazy set } | nil, error.
+--   addon: the addon of the page that sent it ("core" - a page of the game, "" - unknown: the reads only);
+--   via: an addon module or [extend] script running inside a page of the GAME (kit.game of the module carries it):
+--        honoured only there and only for an addon the registry lists with such code; then the call has the rights of
+--        that addon (a game page has every right, so the smaller set is the addon's) and the addon's own storage. In an
+--        addon page via is ignored: the page acts as its addon whatever it says.
+--   who: whose rights and limits these are (via, the addon, or "core|<view>")
+ctx_of = function(view, via)
+	local ctx
+	if engine_ctx() then
+		local ok, c = pcall(webui_bridge.context, view)
+		if ok and type(c) == "table" and c.perms then ctx = c else ctx = { view = view, addon = "", ns = view, perms = DEFAULT_PERMS } end
+		ctx.core = ctx.addon == "core"
+		if ctx.addon == "" then ctx.perms = DEFAULT_PERMS ctx.ns = nil end
+	else
+		local g = grants[view]
+		ctx = { view = view, addon = g and g.ns or "core", core = false, ns = g and g.ns or nil, perms = g and g.perms or DEFAULT_PERMS }
+	end
+	ctx.who = ctx.core and ("core|" .. view) or (ctx.addon ~= "" and ctx.addon or ("?|" .. view))
+	if via ~= nil and ctx.core then
+		if not valid_addon(via) or via == "core" or not addon_has_code(via) then
+			return nil, { code = "E_PERMISSION", message = "via: " .. tostring(via) .. " is not an addon with a module or [extend] code" }
+		end
+		local base = ctx
+		ctx = { view = base.view, addon = base.addon, url = base.url, debug = base.debug, core = false, via = via, who = via, ns = via,
+			perms = setmetatable({}, { __index = function(t, p)
+				local r = perm_state(via, p) == "on"
+				rawset(t, p, r)
+				return r
+			end }) }
+	end
+	return ctx
+end
+
+-- may the page in a view do this now (no question asked): webui_kit.script's own inventory actions ask it.
+-- Without the engine context: a view Lua gave permissions to (grant) has those, any other view is a page of the build
+function permitted(view, perm)
+	if not engine_ctx() and not grants[view] then return true end
+	local ctx = ctx_of(view)
+	return ctx ~= nil and ctx.perms[perm] == true
+end
+
+-- the view of a window: the window id with the characters a view name may have
+-- (one name per id: "-" doubles, any other character becomes "-xx" - a.b_c and a_b.c stay apart)
+local function view_of(id)
+	local v = id:gsub("%-", "--"):gsub("[^a-z0-9_%-]", function(c) return string.format("-%02x", c:byte()) end)
+	if #v > 48 then
+		local h = 0
+		for i = 1, #v do h = (h * 31 + v:byte(i)) % 4294967296 end
+		v = v:sub(1, 39) .. "-" .. string.format("%08x", h)
+	end
+	return v
+end
+
+-- opens the web page of a window id (an addon's own window); the view gets the addon's permissions. -> view | nil
+-- params (Lua only - a page can not pass them): { npc = id, reach = meters, <name> = number|string|bool ... }
+--   npc: the window is "with" that NPC (opened from a talk): its inventory is 'npc' for the page (game.inventory('npc'),
+--        actor.transfer(item, 'npc')) while the window is open; the window closes by itself 1 s after the NPC goes
+--        farther than reach (default 6 m), dies or turns hostile (the page gets the event npc_gone first);
+--   the rest goes to the page as the query of its address: kit.page.params (strings), e.g. ?npc=1234&mode=x
+local window_npcs = {}  -- view -> { id, reach, close_at }
+local function query_of(params)
+	local q = {}
+	for k, v in pairs(params or {}) do
+		local tv = type(v)
+		if type(k) == "string" and k:find("^[%w_]+$") and #k <= 32 and (tv == "number" or tv == "boolean" or (tv == "string" and #v <= 128)) then
+			q[#q + 1] = k .. "=" .. tostring(v):gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)
+		end
+	end
+	table.sort(q)
+	return table.concat(q, "&")
+end
+local function window_closed(view)
+	revoke(view)
+	window_npcs[view] = nil
+	if webui_kit then
+		pcall(webui_kit.forbid, view)
+		if webui_kit.icons_off then pcall(webui_kit.icons_off, view) end
+	end
+end
+
+function open_window(id, params)
+	if not webui or not webui.available() then return nil end
+	local page = webui.route and webui.route(id)
+	if not page or page == "" then
+		local ok, w = pcall(webui_bridge.windows)
+		page = ok and type(w) == "table" and w[id] and w[id].page or nil
+	end
+	if not page or page == "" then return nil end
+	local view = view_of(id)
+	local folder = page:match("^addons/([^/]+)/")
+	-- the engine gives the page the permissions of its addon itself; an older one: what the registry says it has
+	if folder and not engine_ctx() then
+		local a = addon_entry(folder)
+		grant(view, a and (a.granted or a.permissions) or {}, folder)
+	end
+	params = type(params) == "table" and params or {}
+	local npc = tonumber(params.npc)
+	if npc and webui_kit and webui_kit.allow then
+		webui_kit.forbid(view)
+		webui_kit.allow(view, npc, "npc")
+		window_npcs[view] = { id = npc, reach = tonumber(params.reach) or 6, close_at = nil }
+	else
+		window_npcs[view] = nil
+	end
+	webui_bridge.on_events(view, function(kind)
+		if kind == "blur" or kind == "closed" then
+			if webui.is_open(view) then webui.close(view) end
+			window_closed(view)
+		end
+	end)
+	webui_bridge.on(view, function(m) if type(m) == "table" and m.type == "close" then webui.close(view) window_closed(view) end end)
+	local q = query_of(params)
+	webui.open(view, q ~= "" and (page .. (page:find("?", 1, true) and "&" or "?") .. q) or page)
+	webui.hud(view, true)
+	webui.focus(view, true)
+	-- 3D in its item cells, if it has any (kit grids send cells; a page without them costs nothing)
+	if webui_kit and webui_kit.icons then pcall(webui_kit.icons, view) end
+	return view
+end
+
+-- the NPC of a window: still there? (from poll, twice a second)
+local next_npc_check = 0
+local function check_window_npcs()
+	local t = now_ms()
+	if t < next_npc_check then return end
+	next_npc_check = t + 500
+	for view, w in pairs(window_npcs) do
+		if not webui.is_open(view) then
+			window_closed(view)
+		elseif w.close_at then
+			if t >= w.close_at then webui.close(view) window_closed(view) end
+		else
+			local n = level.object_by_id(w.id)
+			local why
+			if not n then why = "gone"
+			elseif not safe(function() return n:alive() end) then why = "dead"
+			elseif safe(function() return n:relation(db.actor) == game_object.enemy end) then why = "hostile"
+			else
+				local d = safe(function() return n:position():distance_to(db.actor:position()) end)
+				if d and d > w.reach then why = "far" end
+			end
+			if why then
+				w.close_at = t + 1000
+				local subs = event_subs.npc_gone
+				if subs and subs[view] then webui_bridge.send(view, { type = "kit.event", event = "npc_gone", data = { npc = handle(n), why = why } }) end
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the dispatcher
+
+-- the limits are per addon (who: via, the addon of the page, "core|<view>" for a page of the game), not per view: an
+-- addon does not get more by opening more views
+local function take_token(who, n)
+	local t = now_ms()
+	local b = buckets[who]
+	if not b then b = { tokens = RATE_BURST, at = t } buckets[who] = b end
+	b.tokens = math.min(RATE_BURST, b.tokens + (t - b.at) * RATE_CALLS / 1000)
+	b.at = t
+	if b.tokens < n then return false end
+	b.tokens = b.tokens - n
+	return true
+end
+
+local function fn_rate_ok(who, e)
+	if not e.rate then return true end
+	local key = who .. "|" .. e.name
+	local r = fn_rates[key] or {}
+	fn_rates[key] = r
+	local t = now_ms()
+	local keep = {}
+	for _, at in ipairs(r) do if t - at < e.rate[2] then keep[#keep + 1] = at end end
+	if #keep >= e.rate[1] then fn_rates[key] = keep return false end
+	keep[#keep + 1] = t
+	fn_rates[key] = keep
+	return true
+end
+
+local function fail(code, message) return false, { code = code, message = message } end
+
+local function check_all(e, args, ctx)
+	if not db.actor and e.perm ~= "api" then return nil, { code = "E_FAILED", message = "no actor (not in a level)" } end
+	local a, why = check_args(e, args, ctx)
+	if not a then
+		local code = why and (why:find("no such") or why:find(": no section")) and "E_NOT_FOUND" or "E_ARGS"
+		return nil, { code = code, message = e.name .. ": " .. why }
+	end
+	return a
+end
+
+local function run(e, ctx, a)
+	local ok, res = pcall(e.fn, ctx, unpack(a, 1, #(e.args or {})))
+	if not ok then
+		printf("! webui_kit_api %s [%s]: %s", e.name, tostring(ctx.view), tostring(res))
+		return fail("E_FAILED", e.name .. ": the game failed")
+	end
+	if is_err(res) then return fail(res.code, res.message) end
+	return true, res
+end
+
+-- one call; done(ok, data | error) - at once, or later when the call waits for the player (a dangerous permission in
+-- the state "ask": webui_bridge.ask_permission shows the question of the game; deny, Esc, 60 s - E_PERMISSION).
+-- on_wait() is called when it waits (the page then gets kit.wait and keeps its promise longer). no_ask: never ask
+-- (a synchronous caller), an "ask" is a refusal then.
+local function call_async(view, name, args, via, done, on_wait, no_ask)
+	if type(name) ~= "string" then return done(fail("E_UNKNOWN", "no function name")) end
+	local e = catalog[name]
+	if not e then return done(fail("E_UNKNOWN", "no function " .. name .. " in the API")) end
+	local ctx, cerr = ctx_of(view, via)
+	if not ctx then return done(false, cerr) end
+	-- a function an addon registered for itself: not there for the pages of other addons
+	if e.owner and not ctx.core and ctx.ns ~= e.owner then return done(fail("E_UNKNOWN", "no function " .. name .. " in the API")) end
+	local function denied(why)
+		return done(fail("E_PERMISSION", name .. " needs the permission " .. e.perm .. (ctx.via and (" (the addon " .. ctx.via .. ")") or "")
+			.. (why and (": " .. why) or "")))
+	end
+	local ask = false
+	if e.perm ~= "api" and ctx.perms[e.perm] ~= true then
+		local who = ctx.via or ctx.addon
+		if no_ask or ctx.core or who == "" or not (webui_bridge and webui_bridge.ask_permission) or perm_state(who, e.perm) ~= "ask" then
+			return denied()
+		end
+		ask = true
+	end
+	-- an invalid call never asks the player: the arguments and the limits first
+	local a, aerr = check_all(e, args, ctx)
+	if not a then return done(false, aerr) end
+	if not fn_rate_ok(ctx.who, e) then
+		return done(fail("E_RATE", string.format("%s: at most %d calls in %d s", name, e.rate[1], e.rate[2] / 1000)))
+	end
+	if not ask then return done(run(e, ctx, a)) end
+	if on_wait then on_wait() end
+	webui_bridge.ask_permission(view, ctx.via or ctx.addon, e.perm, function(granted)
+		if not granted then return denied("the player did not allow it") end
+		-- the world moved while the question was open: the arguments again (objects, reach), then the call
+		local a2, aerr2 = check_all(e, args, ctx)
+		if not a2 then return done(false, aerr2) end
+		return done(run(e, ctx, a2))
+	end)
+end
+
+local function audited(view, name, via, done)
+	return function(ok, data)
+		if webui_bridge and webui_bridge.audit then
+			pcall(webui_bridge.audit, view, tostring(name) .. (via ~= nil and (" via " .. tostring(via)) or ""), ok,
+				not ok and type(data) == "table" and data.code or nil)
+		end
+		done(ok, data)
+	end
+end
+
+-- one call from Lua -> ok, data | error table (via: see ctx_of). Never asks the player (a call that would: E_PERMISSION).
+-- Each call goes to webui_bridge.audit (the log under -dbg)
+function call(view, name, args, via)
+	local rok, rdata
+	call_async(view, name, args, via, audited(view, name, via, function(ok, data) rok, rdata = ok, data end), nil, true)
+	return rok, rdata
+end
+
+local WAIT_MS = 65000 -- the page keeps a waiting call this long (the question gives up at 60 s)
+
+local function reply(view, rid, ok, data, ts)
+	if ok then
+		webui_bridge.send(view, { type = "kit.res", rid = rid, ok = true, data = data, cts = ts and tostring(ts) })
+	else
+		webui_bridge.send(view, { type = "kit.res", rid = rid, ok = false, error = data, cts = ts and tostring(ts) })
+	end
+end
+
+-- a write went through: the pages following inventories / the actor get it in the next frame (webui_kit pushes)
+local function wrote(view, fn, ts)
+	local e = type(fn) == "string" and catalog[fn]
+	if e and e.kind == "write" and webui_kit and webui_kit.changed then pcall(webui_kit.changed, view, ts and tostring(ts)) end
+end
+
+local function rate_who(view, via)
+	local ctx = ctx_of(view, via)
+	return ctx and ctx.who or ("?|" .. view)
+end
+
+local function on_message(view, m)
+	if type(m) ~= "table" then return end
+	local t = m.type
+	if t == "kit.call" then
+		if not take_token(rate_who(view, m.via), 1) then
+			return reply(view, m.rid, false, { code = "E_RATE", message = "too many calls" })
+		end
+		local rid, ts = m.rid, m.ts
+		call_async(view, m.fn, m.args, m.via, audited(view, m.fn, m.via, function(ok, data)
+			if ok then wrote(view, m.fn, ts) end
+			if webui.is_open(view) then reply(view, rid, ok, data, ts) end
+		end), function() webui_bridge.send(view, { type = "kit.wait", rid = rid, ms = WAIT_MS }) end)
+	elseif t == "kit.batch" then
+		local calls = type(m.calls) == "table" and m.calls or {}
+		if #calls > BATCH_MAX then
+			return reply(view, m.rid, false, { code = "E_BATCH", message = "at most " .. BATCH_MAX .. " calls in a batch" })
+		end
+		if not take_token(rate_who(view, m.via), math.max(1, #calls)) then
+			return reply(view, m.rid, false, { code = "E_RATE", message = "too many calls" })
+		end
+		-- in order; a call that waits for the player holds the rest (they may depend on it), the answer goes when all are done
+		local rid, out, i, waited = m.rid, {}, 0, false
+		local function step()
+			i = i + 1
+			if i > #calls then
+				if webui.is_open(view) then reply(view, rid, true, out, m.ts) end
+				return
+			end
+			local c = type(calls[i]) == "table" and calls[i] or {}
+			local sync, pending = true, false
+			call_async(view, c.fn, c.args, m.via, audited(view, c.fn, m.via, function(ok, data)
+				out[i] = ok and { ok = true, data = data } or { ok = false, error = data }
+				if ok then wrote(view, c.fn, m.ts) end
+				if sync then pending = false else step() end
+			end), function()
+				pending = true
+				if not waited then waited = true webui_bridge.send(view, { type = "kit.wait", rid = rid, ms = WAIT_MS }) end
+			end)
+			sync = false
+			if not pending then return step() end
+		end
+		step()
+	elseif t == "kit.on" or t == "kit.off" then
+		local ev = type(m.event) == "string" and EVENTS[m.event] and m.event
+		if not ev then return end
+		event_subs[ev] = event_subs[ev] or {}
+		event_subs[ev][view] = (t == "kit.on") or nil
+		-- the polled events start from now
+		if ev == "money_change" and db.actor then last_money = db.actor:money() end
+		if ev == "hour_change" then last_hour = safe(level.get_time_hours) end
+	end
+end
+
+-- the catalog as data (the generators of kit/game.d.ts and the docs read it)
+function catalog_data()
+	local fns = {}
+	for _, n in ipairs(order) do
+		local e = catalog[n]
+		local args = {}
+		for i, s in ipairs(e.args or {}) do
+			local a = { name = s.name or ("arg" .. i), type = s[1], opt = s.opt or nil, min = s[2], max = s[3] or s.max,
+				pattern = s.pattern, item = s.item }
+			args[i] = a
+		end
+		fns[#fns + 1] = { name = n, perm = e.perm, kind = e.kind, args = args, ret = e.ret, doc = e.doc,
+			rate = e.rate and { n = e.rate[1], per_ms = e.rate[2] } or nil }
+	end
+	local events = {}
+	for n, e in pairs(EVENTS) do events[#events + 1] = { name = n, perm = e.perm, doc = e.doc } end
+	table.sort(events, function(a, b) return a.name < b.name end)
+	local perms = {}
+	for p, d in pairs(PERMISSIONS) do perms[#perms + 1] = { name = p, doc = d, default = DEFAULT_PERMS[p] or nil } end
+	table.sort(perms, function(a, b) return a.name < b.name end)
+	return { version = API_VERSION, functions = fns, events = events, permissions = perms }
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the game -> events, the save
+
+local next_poll = 0
+
+local function poll()
+	check_window_npcs()
+	local t = now_ms()
+	if t < next_poll then return end
+	next_poll = t + 250
+	if any_subs("money_change") then
+		local m = db.actor:money()
+		if last_money and m ~= last_money then emit("money_change", { money = m, delta = m - last_money }) end
+		last_money = m
+	end
+	if any_subs("hour_change") then
+		local h = level.get_time_hours()
+		if last_hour and h ~= last_hour then emit("hour_change", { hour = h }) end
+		last_hour = h
+	end
+end
+
+local function save_state(m_data)
+	local out = {}
+	for ns, st in pairs(storage) do
+		local t = {}
+		for k, j in pairs(st) do t[k] = j end
+		if next(t) then out[ns] = t end
+	end
+	m_data.webui_kit_storage = out
+end
+
+local function load_state(m_data)
+	storage = {}
+	if type(m_data.webui_kit_storage) == "table" then
+		for ns, st in pairs(m_data.webui_kit_storage) do
+			storage[ns] = {}
+			for k, j in pairs(st) do if type(j) == "string" then storage[ns][k] = j end end
+		end
+	end
+end
+
+function on_game_start()
+	if not webui_bridge then return end
+	webui_bridge.ensure_callbacks()
+	if webui_bridge.register_api then
+		-- stage 1a's generic dispatcher: this file is then only the whitelist
+		webui_bridge.register_api(catalog_data(), call)
+	end
+	RegisterScriptCallback("on_webui_message", on_message)
+	RegisterScriptCallback("on_webui_event", function(view, kind)
+		if kind == "closed" or kind == "loaded" then
+			for _, s in pairs(event_subs) do s[view] = nil end
+		end
+	end)
+	RegisterScriptCallback("actor_on_update", poll)
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+	-- the hit before the armour (its type, power, direction in the world), for actor_hit right after it
+	local last_hit = nil
+	RegisterScriptCallback("actor_on_before_hit", function(shit, bone_id, flags)
+		if not any_subs("actor_hit") or not shit then return end
+		local d = safe(function() return shit.direction end)
+		last_hit = { type = HIT_TYPES[safe(function() return shit.type end) or -1], power = safe(function() return shit.power end),
+			dx = d and d.x, dz = d and d.z, at = now_ms() }
+	end)
+	RegisterScriptCallback("actor_on_hit_callback", function(o, amount, dir, who, bone)
+		if not any_subs("actor_hit") then return end
+		local h = last_hit and now_ms() - last_hit.at <= 50 and last_hit or nil
+		last_hit = nil
+		emit("actor_hit", { amount = round(amount, 3), who = handle(who ~= o and who or nil), bone = bone,
+			dir = h and hit_angle(h.dx, h.dz) or nil, type = h and h.type or nil, power = h and h.power and round(h.power, 3) or nil })
+	end)
+	RegisterScriptCallback("actor_on_before_death", function(who_id)
+		if any_subs("actor_death") then emit("actor_death", { who = handle(who_id and level.object_by_id(who_id)) }) end
+	end)
+	RegisterScriptCallback("actor_on_sleep", function(hours) emit("sleep", { hours = hours }) end)
+	RegisterScriptCallback("actor_on_item_use", function(o) if any_subs("item_use") then emit("item_use", { item = handle(o) }) end end)
+	RegisterScriptCallback("actor_on_item_take", function(o) if any_subs("item_take") then emit("item_take", { item = handle(o) }) end end)
+	RegisterScriptCallback("actor_on_item_drop", function(o) if any_subs("item_drop") then emit("item_drop", { item = handle(o) }) end end)
+	RegisterScriptCallback("npc_on_death_callback", function(npc, who)
+		if any_subs("npc_death") then emit("npc_death", { npc = handle(npc), killer = handle(who) }) end
+	end)
+	RegisterScriptCallback("actor_on_first_update", function() emit("level_change", { level = level.name() }) end)
+end
