@@ -1,0 +1,332 @@
+{
+	"lessons": [
+		{
+			"id": "inv.basics",
+			"page": "inventory",
+			"addon": "grid_inventory",
+			"order": 10,
+			"title": {
+				"ru": "Сеточный инвентарь",
+				"en": "The grid inventory"
+			},
+			"steps": [
+				{
+					"target": [
+						"@inv.window",
+						".gi-frame"
+					],
+					"placement": "center",
+					"shade": false,
+					"title": {
+						"ru": "Сеточный инвентарь",
+						"en": "The grid inventory"
+					},
+					"text": {
+						"ru": "Вещи занимают клетки по своему размеру и лежат в контейнерах: карманы, подкладка, подсумки брони, рюкзак. Вес и вещи — те же, что в родном инвентаре.",
+						"en": "Items take cells by their size and lie in containers: pockets, lining, the pouches of the outfit, the backpack. The weight and the items are the same as in the native inventory."
+					}
+				},
+				{
+					"target": [
+						"@inv.carry",
+						".gi-col--carry"
+					],
+					"placement": "auto",
+					"title": {
+						"ru": "Что при себе",
+						"en": "What you carry"
+					},
+					"text": {
+						"ru": "У каждого контейнера своя сетка. Надели броню или рюкзак побольше — сеток станет больше. **Двойной клик** по рюкзаку или броне в рюкзаке открывает их сетки.",
+						"en": "Each container has its own grid. A bigger outfit or backpack gives more grids. **Double-click** a backpack or an outfit lying in the backpack to open its grids."
+					}
+				},
+				{
+					"target": [
+						"@inv.carry",
+						".gi-col--carry"
+					],
+					"wait": [
+						{
+							"event": "inv.move"
+						},
+						{
+							"event": "inv.equip"
+						},
+						{
+							"event": "inv.stack"
+						}
+					],
+					"title": {
+						"ru": "Переложите вещь",
+						"en": "Move an item"
+					},
+					"text": {
+						"ru": "Возьмите любой предмет ЛКМ и перетащите на свободное место. Зелёная рамка — встанет, красная — нет.",
+						"en": "Drag any item with the left button to a free place. A green frame - it fits, red - it does not."
+					}
+				},
+				{
+					"target": [
+						"@inv.carry",
+						".gi-col--carry"
+					],
+					"wait": [
+						{
+							"key": "R"
+						},
+						{
+							"event": "inv.rotate"
+						}
+					],
+					"title": {
+						"ru": "Поворот",
+						"en": "Turning"
+					},
+					"text": {
+						"ru": "Наведите на предмет (или держите его) и нажмите {kbd:R} — он повернётся и, может быть, влезет туда, куда не влезал.",
+						"en": "Hover an item (or hold it) and press {kbd:R}: it turns and may fit where it did not."
+					}
+				},
+				{
+					"target": [
+						"@inv.gear",
+						".gi-col--gear"
+					],
+					"title": {
+						"ru": "Разрешение аддона",
+						"en": "The addon's permission"
+					},
+					"text": {
+						"ru": "Инвентарь — аддон. Когда вы впервые что-то наденете, используете или выбросите, **игра спросит**, можно ли ему менять инвентарь. Ответьте «Разрешить всегда» — вопрос больше не появится. Передумать — главное меню → **Аддоны WebUI**.",
+						"en": "This inventory is an addon. The first time you put on, use or drop something **the game asks** whether it may change your inventory. Answer \"Allow always\" and it never asks again. Change your mind in the main menu → **WebUI addons**."
+					}
+				},
+				{
+					"target": [
+						"@inv.slots",
+						"@inv.gear",
+						".gi-col--gear"
+					],
+					"title": {
+						"ru": "Снаряжение",
+						"en": "Equipment"
+					},
+					"text": {
+						"ru": "Перетащите оружие, броню, шлем в слот фигуры — надеть (или **Ctrl+клик**). Артефакты — в контейнеры пояса, расходники — в быстрый доступ. Подходящие места подсвечиваются.",
+						"en": "Drag a weapon, an outfit, a helmet onto a slot of the figure to put it on (or **Ctrl+click**). Artefacts go to the belt containers, consumables to quick access. The places that fit light up."
+					},
+					"wait": [
+						{
+							"event": "inv.equip"
+						},
+						{
+							"event": "inv.unequip"
+						}
+					]
+				},
+				{
+					"target": [
+						"@inv.inspect",
+						".gi-inspect"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Осмотр",
+						"en": "Inspect"
+					},
+					"text": {
+						"ru": "Щёлкните предмет — здесь его характеристики и описание. **ПКМ** по предмету — меню: использовать, разрядить, разделить, выбросить…",
+						"en": "Click an item to see its stats and description here. **Right-click** an item for its menu: use, unload, split, drop..."
+					}
+				},
+				{
+					"target": [
+						"@inv.search",
+						".gi-search",
+						"@inv.filters",
+						".gi-chips"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Поиск",
+						"en": "Search"
+					},
+					"text": {
+						"ru": "Поиск по названию ({kbd:Ctrl}+{kbd:F}) и фильтры по типам: лишнее тускнеет, контейнеры с найденным внутри помечены.",
+						"en": "Search by name ({kbd:Ctrl}+{kbd:F}) and filters by type: the rest dims, containers with a match inside are marked."
+					}
+				},
+				{
+					"target": [
+						"@inv.weight",
+						".gi-weight"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Вес",
+						"en": "Weight"
+					},
+					"text": {
+						"ru": "Вес и предел — как в игре. Не влезло в сетки — вещь попадёт в «Без места»: она не теряется и вес считается.",
+						"en": "The weight and its limit are the game's. What does not fit goes to \"No room\": nothing is lost, the weight still counts."
+					}
+				},
+				{
+					"target": [
+						"@inv.close",
+						".gi-close"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Готово",
+						"en": "Done"
+					},
+					"text": {
+						"ru": "Закрыть — {kbd:Esc} или {key:kINVENTORY}. {kbd:F1} — уроки этого окна снова.",
+						"en": "Close with {kbd:Esc} or {key:kINVENTORY}. {kbd:F1} shows the lessons of this window again."
+					}
+				}
+			]
+		},
+		{
+			"id": "inv.stacks",
+			"page": "inventory",
+			"addon": "grid_inventory",
+			"order": 20,
+			"after": "inv.basics",
+			"trigger": {
+				"visible": ".gi-item__qty",
+				"delay": 1500
+			},
+			"title": {
+				"ru": "Стопки и деление",
+				"en": "Stacks and splitting"
+			},
+			"steps": [
+				{
+					"target": [
+						"@inv.stack",
+						".gi-item:has(.gi-item__qty)"
+					],
+					"pad": 4,
+					"title": {
+						"ru": "Стопки",
+						"en": "Stacks"
+					},
+					"text": {
+						"ru": "Бросьте предмет на такой же — они сложатся в стопку. Патроны одного калибра **сливаются** в одну пачку.",
+						"en": "Drop an item onto the same one and they stack. Ammo of one kind **merges** into one box."
+					}
+				},
+				{
+					"target": [
+						"@inv.stack",
+						".gi-item:has(.gi-item__qty)"
+					],
+					"pad": 4,
+					"wait": [
+						{
+							"event": "inv.split"
+						},
+						{
+							"event": "inv.menu"
+						}
+					],
+					"title": {
+						"ru": "Разделить",
+						"en": "Split"
+					},
+					"text": {
+						"ru": "**Shift**+перетащить стопку (спросит сколько) или **ПКМ** → «Разделить…». Попробуйте.",
+						"en": "**Shift**+drag a stack (it asks how many) or **right-click** → \"Split...\". Try it."
+					}
+				}
+			]
+		},
+		{
+			"id": "inv.near",
+			"page": "inventory",
+			"addon": "grid_inventory",
+			"order": 30,
+			"after": "inv.basics",
+			"trigger": {
+				"visible": "[data-tut=\"inv.near\"] .gi-pouches--box .gi-grid",
+				"delay": 800
+			},
+			"title": {
+				"ru": "Ящики и тела рядом",
+				"en": "Boxes and bodies nearby"
+			},
+			"steps": [
+				{
+					"target": [
+						"@inv.near",
+						".gi-panel--box"
+					],
+					"title": {
+						"ru": "Рядом",
+						"en": "Nearby"
+					},
+					"text": {
+						"ru": "Открытый ящик, тайник или тело в 3 м — здесь, со своей сеткой. Несколько — вкладками. Отойдёте дальше — панель закроется сама.",
+						"en": "An open box, a stash or a body within 3 m shows here with its own grid. Several - as tabs. Walk away and the panel closes by itself."
+					}
+				},
+				{
+					"target": [
+						"@inv.near",
+						".gi-panel--box"
+					],
+					"wait": [
+						{
+							"event": "inv.box.move"
+						},
+						{
+							"event": "inv.move"
+						}
+					],
+					"title": {
+						"ru": "Взять и положить",
+						"en": "Take and put"
+					},
+					"text": {
+						"ru": "Перетащите вещь между тайником и собой. Быстрее: **Shift+клик** — в другую сторону, **Ctrl+клик** — взять и надеть, **двойной клик** — взять.",
+						"en": "Drag an item between the box and yourself. Faster: **Shift+click** sends it across, **Ctrl+click** takes and puts on, **double-click** takes."
+					}
+				}
+			]
+		},
+		{
+			"id": "inv.over",
+			"page": "inventory",
+			"addon": "grid_inventory",
+			"order": 40,
+			"after": "inv.basics",
+			"trigger": {
+				"visible": ".gi-panel--over",
+				"delay": 800
+			},
+			"title": {
+				"ru": "Без места",
+				"en": "No room"
+			},
+			"steps": [
+				{
+					"target": [
+						"@inv.over",
+						".gi-panel--over"
+					],
+					"title": {
+						"ru": "Без места",
+						"en": "No room"
+					},
+					"text": {
+						"ru": "Эти вещи не влезли в контейнеры. Они при вас и вес считается — разложите их или выбросьте лишнее (перетащить за окно или ПКМ → «Выбросить»).",
+						"en": "These items did not fit into the containers. You still carry them and they weigh - put them somewhere or drop what you don't need (drag out of the window or right-click → Drop)."
+					}
+				}
+			]
+		}
+	]
+}

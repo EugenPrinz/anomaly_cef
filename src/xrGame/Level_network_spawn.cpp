@@ -252,6 +252,8 @@ CSE_Abstract* CLevel::spawn_item(LPCSTR section, const Fvector& position, u32 le
 		return (abstract);
 }
 
+#include "../xrEngine/webui_textures.h" // [ext:webui]
+
 void CLevel::ProcessGameSpawns()
 {
 	while (!game_spawn_queue.empty())
@@ -263,5 +265,7 @@ void CLevel::ProcessGameSpawns()
 		F_entity_Destroy(E);
 
 		game_spawn_queue.pop_front();
+		if (g_webui_load_pulse) // [ext:webui] a frame of the web loading screen when due
+			g_webui_load_pulse();
 	}
 }

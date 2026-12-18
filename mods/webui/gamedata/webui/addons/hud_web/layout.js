@@ -19,9 +19,15 @@ const KEY = 'layout';
 const GRID = 10;            // px
 const SNAP = 12;            // px: the edges and the centre lines catch within this
 const MIN_S = 0.5, MAX_S = 2.5;
+// tutorials (kit/js/tutorial.js): the anchors are data-tut on the editor's elements, the events go to the document - no
+// import, nothing happens when no tutorial is loaded
+const tut = (name) => document.dispatchEvent(new CustomEvent('kit:tut', { detail: name }));
 
 export function createLayout({ root, onEditDone }) {
-	const items = new Map();   // id -> { id, el, def, label, cur, frame }
+	const items = new Map();   // id -> { id, el, def, label, cur, frame, ro }
+	// the saved layout of every id, those not on the page too (an addon widget that comes later or is off now): it is
+	// applied when the item is added and kept in what is saved
+	let known = {};
 	let snap = true;
 	let editing = false;
 	let saveTimer = 0;
@@ -73,6 +79,7 @@ export function createLayout({ root, onEditDone }) {
 	// ----------------------------------------------------------------------------------------------- the storage
 	function snapshot() {
 		const out = {};
+		for (const [id, c] of Object.entries(known)) if (!items.has(id) && valid(c)) out[id] = { ...c };
 		items.forEach((it) => { out[it.id] = { ...it.cur }; });
 		return { v: 1, items: out, snap };
 	}
@@ -85,13 +92,12 @@ export function createLayout({ root, onEditDone }) {
 			try { await game.storage.set(KEY, data); } catch (e) { console.warn('hud_web: the layout is not saved in the game', e?.code || e); }
 		}, 400);
 	}
-	const valid = (c) => c && 'lcr'.includes(c.ax) && 'tcb'.includes(c.ay) && Number.isFinite(c.x) && Number.isFinite(c.y);
+	const valid = (c) => c && typeof c === 'object' && 'lcr'.includes(c.ax) && 'tcb'.includes(c.ay) && Number.isFinite(c.x) && Number.isFinite(c.y);
+	const curOf = (it, c) => (valid(c) ? { ...it.def, ...c, s: Math.min(MAX_S, Math.max(MIN_S, Number(c.s) || 1)) } : { ...it.def });
 	function use(data) {
-		if (!data || typeof data !== 'object' || !data.items) return false;
-		items.forEach((it) => {
-			const c = data.items[it.id];
-			it.cur = valid(c) ? { ...it.def, ...c, s: Math.min(MAX_S, Math.max(MIN_S, Number(c.s) || 1)) } : { ...it.def };
-		});
+		if (!data || typeof data !== 'object' || !data.items || typeof data.items !== 'object') return false;
+		known = { ...data.items };
+		items.forEach((it) => { it.cur = curOf(it, known[it.id]); });
 		if (typeof data.snap === 'boolean') snap = data.snap;
 		applyAll();
 		return true;
@@ -115,17 +121,35 @@ export function createLayout({ root, onEditDone }) {
 	}
 
 	// --------------------------------------------------------------------------------------------------- the API
-	function add(id, el, def, label) {
-		const it = { id, el, def: { s: 1, hidden: false, ...def }, label, cur: null, frame: null };
-		it.cur = { ...it.def };
+	// add(id, el, def, label, { keep }) - keep: leave el where it is (a child of a full-screen box over root, as the
+	// widgets of the hud.free slot are), else it moves into root
+	function add(id, el, def, label, { keep = false } = {}) {
+		if (items.has(id)) remove(id);
+		const it = { id, el, def: { s: 1, hidden: false, ...def }, label, cur: null, frame: null, ro: null };
+		it.cur = curOf(it, known[id]);
 		el.classList.add('hud-el');
 		el.dataset.hud = id;
 		items.set(id, it);
-		root.append(el);
+		if (!keep) root.append(el);
 		apply(it);
 		// its size changes with the data (a weapon appears, the belt grows): place it again (its anchor edge stays)
-		new ResizeObserver(() => apply(it)).observe(el);
+		it.ro = new ResizeObserver(() => apply(it));
+		it.ro.observe(el);
+		if (editing) { it.frame = makeFrame(it); layer.append(it.frame); }
 		return it;
+	}
+	// an item leaves the page (an addon widget removed): its layout stays known, and saved
+	function remove(id) {
+		const it = items.get(id);
+		if (!it) return;
+		known[id] = { ...it.cur };
+		items.delete(id);
+		it.ro?.disconnect();
+		it.frame?.remove();
+		if (hover === it) hover = null;
+		it.el.classList.remove('hud-el', 'hud-off');
+		delete it.el.dataset.hud;
+		for (const k of ['left', 'top', 'transform', 'transformOrigin']) it.el.style[k] = '';
 	}
 	function reset(id) {
 		const it = items.get(id);
@@ -134,20 +158,22 @@ export function createLayout({ root, onEditDone }) {
 		apply(it);
 		save();
 	}
-	function resetAll() { items.forEach((it) => { it.cur = { ...it.def }; }); applyAll(); save(); }
+	function resetAll() { known = {}; items.forEach((it) => { it.cur = { ...it.def }; }); applyAll(); save(); }
 	window.addEventListener('resize', applyAll);
 
 	// --------------------------------------------------------------------------------------------------- the editor
-	const layer = h('div', { class: 'hud-editor' });
+	const layer = h('div', { class: 'hud-editor', 'data-tut': 'hud.editor' });
 	const guideV = h('div', { class: 'hud-guide hud-guide--v' });
 	const guideH = h('div', { class: 'hud-guide hud-guide--h' });
 	const snapBtn = kit.ui.button({ label: 'Привязка: вкл', size: 'sm', onClick: () => { snap = !snap; syncPanel(); save(); } });
-	const panel = h('div', { class: 'hud-editor__panel' },
+	const resetBtn = kit.ui.button({ label: 'Сбросить всё', size: 'sm', onClick: resetAll });
+	resetBtn.dataset.tut = 'hud.editor.reset';
+	const panel = h('div', { class: 'hud-editor__panel', 'data-tut': 'hud.editor.panel' },
 		h('div', { class: 'hud-editor__title', text: 'Раскладка HUD' }),
 		h('div', { class: 'hud-editor__hint', text: 'Тянуть — двигать · колесо — размер · ПКМ или H — скрыть/показать · двойной клик — вернуть элемент · Esc — выйти' }),
 		h('div', { class: 'hud-editor__row' },
 			snapBtn,
-			kit.ui.button({ label: 'Сбросить всё', size: 'sm', onClick: resetAll }),
+			resetBtn,
 			kit.ui.button({ label: 'Готово', size: 'sm', variant: 'primary', onClick: () => onEditDone?.() })));
 	// where the pointer is (px of the page): every move of the mouse in the editor shows on the next frame
 	const cursor = h('div', { class: 'hud-cursor' });
@@ -179,6 +205,7 @@ export function createLayout({ root, onEditDone }) {
 			it.cur = fromBox(it, cx - nw / 2, cy - nh / 2, s);
 			apply(it);
 			save();
+			tut('hud.editor.resize');
 		}, { passive: false });
 		f.addEventListener('pointerdown', (e) => {
 			if (e.button !== 0) return;
@@ -186,6 +213,7 @@ export function createLayout({ root, onEditDone }) {
 			f.setPointerCapture(e.pointerId);
 			const start = boxOf(it);
 			const sx = e.clientX, sy = e.clientY;
+			let moved = false;
 			f.classList.add('is-drag');
 			const move = (ev) => {
 				let left = start.left + (ev.clientX - sx), top = start.top + (ev.clientY - sy);
@@ -205,6 +233,7 @@ export function createLayout({ root, onEditDone }) {
 				top = Math.min(H() - 8, Math.max(8 - start.h, top));
 				guideV.classList.toggle('on', gv);
 				guideH.classList.toggle('on', gh);
+				if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) moved = true;
 				it.cur = fromBox(it, left, top, it.cur.s);
 				apply(it);
 			};
@@ -216,6 +245,7 @@ export function createLayout({ root, onEditDone }) {
 				guideV.classList.remove('on');
 				guideH.classList.remove('on');
 				save();
+				if (moved) tut('hud.editor.move');
 			};
 			f.addEventListener('pointermove', move);
 			f.addEventListener('pointerup', up);
@@ -227,6 +257,7 @@ export function createLayout({ root, onEditDone }) {
 		it.cur = { ...it.cur, hidden: !it.cur.hidden };
 		apply(it);
 		save();
+		tut('hud.editor.hide');
 	}
 	document.addEventListener('keydown', (e) => {
 		if (!editing || !hover) return;
@@ -241,17 +272,23 @@ export function createLayout({ root, onEditDone }) {
 		document.documentElement.classList.toggle('hud-edit', on);
 		if (on) {
 			items.forEach((it) => { it.frame = makeFrame(it); layer.append(it.frame); });
+			// the frame a lesson points at: the first element's (the health and stamina bars)
+			layer.querySelector('.hud-frame')?.setAttribute('data-tut', 'hud.editor.item');
 			root.append(layer);
 			syncPanel();
-			// the elements show their stand-in content in the editor: place them after that paints
+			// the frames are in place at once (a lesson lights @hud.editor.item as soon as the editor shows); the elements
+			// show their stand-in content in the editor: place them again after that paints
+			applyAll();
 			requestAnimationFrame(applyAll);
+			tut('hud.editor.open');
 		} else {
 			items.forEach((it) => { it.frame?.remove(); it.frame = null; });
 			layer.remove();
 			hover = null;
 			applyAll();
+			tut('hud.editor.close');
 		}
 	}
 
-	return { add, loadLocal, loadGame, reset, resetAll, edit, applyAll, get editing() { return editing; }, snapshot };
+	return { add, remove, has: (id) => items.has(id), loadLocal, loadGame, reset, resetAll, edit, applyAll, get editing() { return editing; }, snapshot };
 }

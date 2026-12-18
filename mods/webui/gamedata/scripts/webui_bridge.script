@@ -103,6 +103,22 @@ local function encode_string(s)
 	return '"' .. s .. '"'
 end
 
+-- the JSON array marker: webui_bridge.array(t) - t (or a new table) is a JSON array even when empty ("[]", not "{}");
+-- a table with the keys 1..n only is an array anyway. The arrays json_decode gives carry it too (a round trip keeps
+-- "[]"). webui_bridge.is_array_marked(t) - it has the marker
+local ARRAY_MT = { __jsontype = "array" }
+
+function array(t)
+	t = t or {}
+	if getmetatable(t) == nil then setmetatable(t, ARRAY_MT) end
+	return t
+end
+
+function is_array_marked(t)
+	local mt = type(t) == "table" and getmetatable(t)
+	return mt and (mt == ARRAY_MT or mt.__jsontype == "array") or false
+end
+
 local function is_array(t)
 	local n = 0
 	for k in pairs(t) do
@@ -127,7 +143,7 @@ local function encode_table(t, depth)
 	end
 	local arr, n = is_array(t)
 	local out = {}
-	if arr and n > 0 then
+	if arr and (n > 0 or is_array_marked(t)) then
 		for i = 1, n do
 			out[i] = encode(t[i], depth + 1)
 		end
@@ -217,7 +233,7 @@ decode_value = function(s, i)
 			i = i + 1
 		end
 	elseif c == "[" then
-		local t, n = {}, 0
+		local t, n = setmetatable({}, ARRAY_MT), 0
 		i = skip(s, i + 1)
 		if s:sub(i, i) == "]" then return t, i + 1 end
 		while true do

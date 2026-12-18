@@ -337,6 +337,11 @@ function Icons:place(icon)
 	if self.async then
 		-- the engine turns it by its box when it is loaded (preview_auto in add) and frames it in the cell
 		webui.preview_place(self.view, icon.key, r.x, r.y, r.w, r.h)
+		if webui.preview_clip then
+			local c = icon.clip
+			if c then webui.preview_clip(self.view, icon.key, c.x, c.y, c.w, c.h)
+			else webui.preview_clip(self.view, icon.key, 0, 0, 0, 0) end
+		end
 		return
 	end
 	local asp = aspect()
@@ -357,7 +362,7 @@ function Icons:place(icon)
 	att:set_position(pos.x, pos.y, pos.z)
 end
 
-function Icons:add(key, cell, rect, visual)
+function Icons:add(key, cell, rect, visual, clip)
 	visual = visual or visual_of(cell, not self.async)
 	if not visual then
 		if self.opts.on_missing and cell.sec then self.opts.on_missing(cell.sec) end
@@ -370,7 +375,7 @@ function Icons:add(key, cell, rect, visual)
 			if self.opts.on_missing and cell.sec then self.opts.on_missing(cell.sec) end
 			return
 		end
-		local icon = { key = key, visual = visual, rect = rect, sec = cell.sec, ready = r == 1 }
+		local icon = { key = key, visual = visual, rect = rect, sec = cell.sec, ready = r == 1, clip = clip }
 		self.icons[key] = icon
 		webui.preview_auto(self.view, key, self.opts.pitch, self.opts.yaw)
 		self:place(icon)
@@ -402,6 +407,23 @@ local function same_rect(a, b)
 	return a and b and a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h
 end
 
+local function same_clip(a, b)
+	if a == nil or b == nil then return a == b end
+	return same_rect(a, b)
+end
+
+-- cell.clip: the visible part of its scroll area (fractions, as the cell); clamped to the cell, nil if malformed
+local function clip_of(c, rect)
+	local k = type(c) == "table" and c.clip
+	if type(k) ~= "table" then return nil end
+	local x, y, w, h = frac(k.x), frac(k.y), frac(k.w), frac(k.h)
+	if not (x and y and w and h) or w <= 0 or h <= 0 then return nil end
+	local x1, y1 = math.max(x, rect.x), math.max(y, rect.y)
+	local x2, y2 = math.min(x + w, rect.x + rect.w), math.min(y + h, rect.y + rect.h)
+	if x2 <= x1 or y2 <= y1 then return { x = x1, y = y1, w = 0.000001, h = 0.000001 } end -- nothing of it shows
+	return { x = x1, y = y1, w = x2 - x1, h = y2 - y1 }
+end
+
 -- the models for cells; hover - the key of the hovered one
 function Icons:apply(cells, hover)
 	if not db.actor then return end
@@ -416,6 +438,7 @@ function Icons:apply(cells, hover)
 				(c.sec or c.visual) then
 				local key = tostring(c.k)
 				seen[key] = true
+				local clip = self.studio and webui.preview_clip and clip_of(c, rect) or nil
 				local icon = self.icons[key]
 				local visual = visual_of(c, not self.async)
 				if icon and icon.visual ~= visual then
@@ -423,12 +446,13 @@ function Icons:apply(cells, hover)
 					icon = nil
 				end
 				if icon then
-					if not same_rect(icon.rect, rect) then
+					if not same_rect(icon.rect, rect) or not same_clip(icon.clip, clip) then
 						icon.rect = rect
+						icon.clip = clip
 						self:place(icon)
 					end
 				else
-					self:add(key, c, rect, visual)
+					self:add(key, c, rect, visual, clip)
 				end
 			end
 		end
@@ -450,7 +474,8 @@ function Icons:send_i3d()
 	for key, icon in pairs(self.icons) do
 		if icon.ready ~= false then keys[#keys + 1] = key end
 	end
-	webui_bridge.send(self.view, { type = "i3d", keys = keys })
+	-- clip: cells partly out of their scroll area may come with clip = {x, y, w, h} (the studio preview cuts them)
+	webui_bridge.send(self.view, { type = "i3d", keys = keys, clip = (self.async and webui.preview_clip ~= nil) or nil })
 end
 
 -- the engine: the model of a cell loaded in the background (ok) or not there; key nil - all of this frame are told

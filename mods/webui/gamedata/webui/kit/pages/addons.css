@@ -25,3 +25,7 @@
 .am-seg .kit-btn { min-width: 86px; }
 .am-pending { color: var(--kit-accent); font-size: var(--kit-fs-sm); }
 .am-empty { color: var(--kit-muted); text-align: center; padding: 40px; }
+.am-badge { padding: 1px 6px; border: 1px solid var(--kit-accent, var(--kit-line)); border-radius: var(--kit-radius-sm); font-size: var(--kit-fs-xs); color: var(--kit-accent, var(--kit-text)); text-transform: uppercase; letter-spacing: 0.04em; }
+.am-note-off { color: var(--kit-warn, var(--kit-muted)); font-size: var(--kit-fs-sm); }
+.am-chip--builtin { border-style: dashed; }
+.am-row { display: flex; align-items: center; gap: var(--kit-gap, 8px); }

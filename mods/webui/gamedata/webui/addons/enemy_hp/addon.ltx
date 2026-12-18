@@ -1,0 +1,17 @@
+; [ext:webui] enemy_hp: health bars over the heads of the stalkers and mutants you fight (an assist feature: by default
+; a bar shows only for N seconds after YOU hit someone). The HUD widget below is opened by the engine in a level;
+; scripts\webui_enemy_hp.script picks the targets, projects their heads to the screen each frame and pushes it through
+; the kit's addon events; it shows the view only with the game's HUD and only while a bar is shown.
+; F10 in a level: the settings. See README.md.
+
+[addon]
+name        = Enemy health bars
+version     = 0.1
+author      = webui
+priority    = 0
+requires    = 2
+; storage: the settings in the save besides localStorage; world.read (the events of enemy_hp) is a read: no question
+permissions = storage
+
+[hud]
+enemy_hp    = bars.html

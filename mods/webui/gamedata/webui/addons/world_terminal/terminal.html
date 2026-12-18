@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="webui-themes" content="off">
+<link rel="stylesheet" href="terminal.css">
+<script type="module" src="terminal.js"></script>
+</head>
+<body>
+<div id="screen" class="idle">
+	<header>
+		<div class="brand">ZONE-NET <span class="dim">//</span> ТЕРМИНАЛ</div>
+		<div id="base" class="base">…</div>
+		<div id="clock" class="clock">--:--</div>
+	</header>
+	<nav id="tabs">
+		<button data-tab="jobs" class="on">Контракты</button>
+		<button data-tab="news">Новости</button>
+		<button data-tab="factions">Фракции</button>
+		<button data-act="exit" class="exit">Выход</button>
+	</nav>
+	<main id="main"></main>
+	<footer id="hint"></footer>
+	<div id="near">Нажмите <span class="k">«Использовать»</span> — работать с терминалом</div>
+	<div id="cursor"></div>
+	<div class="scan"></div>
+</div>
+</body>
+</html>

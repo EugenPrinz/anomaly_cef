@@ -1,0 +1,93 @@
+{
+	"lessons": [
+		{
+			"id": "hud.editor",
+			"page": "hud",
+			"addon": "hud_web",
+			"order": 10,
+			"trigger": {
+				"visible": "@hud.editor",
+				"delay": 300
+			},
+			"title": {
+				"ru": "Раскладка HUD",
+				"en": "The HUD layout"
+			},
+			"steps": [
+				{
+					"target": [
+						"@hud.editor.panel",
+						".hud-editor__panel"
+					],
+					"title": {
+						"ru": "Редактор HUD",
+						"en": "The HUD editor"
+					},
+					"text": {
+						"ru": "Здесь вы расставляете HUD под себя. Раскладка хранится в сохранении.",
+						"en": "Here you lay the HUD out as you like. The layout is kept in the save."
+					}
+				},
+				{
+					"target": [
+						"@hud.editor.item"
+					],
+					"optional": true,
+					"find": 1500,
+					"wait": [
+						{
+							"event": "hud.editor.move"
+						}
+					],
+					"title": {
+						"ru": "Двигать",
+						"en": "Move"
+					},
+					"text": {
+						"ru": "Тащите рамку элемента — он прилипает к сетке и краям экрана.",
+						"en": "Drag the frame of an element - it snaps to the grid and the screen edges."
+					}
+				},
+				{
+					"target": [
+						"@hud.editor.item"
+					],
+					"optional": true,
+					"find": 1500,
+					"title": {
+						"ru": "Размер и видимость",
+						"en": "Size and visibility"
+					},
+					"text": {
+						"ru": "**Колесо** над элементом — размер. **ПКМ** или {kbd:H} — скрыть/показать. **Двойной клик** — вернуть элемент на место.",
+						"en": "**Wheel** over an element - its size. **Right-click** or {kbd:H} - hide/show. **Double-click** - put the element back."
+					},
+					"wait": [
+						{
+							"event": "hud.editor.resize"
+						},
+						{
+							"event": "hud.editor.hide"
+						}
+					]
+				},
+				{
+					"target": [
+						"@hud.editor.reset",
+						"@hud.editor.panel",
+						".hud-editor__panel"
+					],
+					"title": {
+						"ru": "Готово",
+						"en": "Done"
+					},
+					"text": {
+						"ru": "Сбросить всё — «Сбросить всё». Выйти — {kbd:F8} или {kbd:Esc} (Esc закроет и урок).",
+						"en": "\"Reset all\" resets everything. Leave with {kbd:F8} or {kbd:Esc} (Esc closes the lesson too)."
+					}
+				}
+			],
+			"while": "@hud.editor"
+		}
+	]
+}

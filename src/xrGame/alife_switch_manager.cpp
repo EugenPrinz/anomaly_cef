@@ -40,6 +40,8 @@ struct remove_non_alife_controlled_predicate
 	}
 };
 
+#include "../xrEngine/webui_textures.h" // [ext:webui]
+
 CALifeSwitchManager::~CALifeSwitchManager()
 {
 }
@@ -68,6 +70,8 @@ void CALifeSwitchManager::add_online(CSE_ALifeDynamicObject* object, bool update
 		//R_ASSERT2(!object->used_ai_locations() || ai().level_graph().valid_vertex_id(object->m_tNodeID), make_string("Invalid vertex for object %s", object->name_replace()));
 
 		object->add_online(update_registries);
+		if (g_webui_load_pulse) // [ext:webui] a frame of the web loading screen when due (a load brings hundreds online)
+			g_webui_load_pulse();
 	STOP_PROFILE
 }
 

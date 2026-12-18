@@ -1,0 +1,31 @@
+; [ext:webui] pda: the PDA of the game as a web page - a BUILT-IN addon (ships with webui, the window "pda").
+; The native PDA stays: scripts\webui_pda.script opens this page where the game opens the PDA (the PDA key, the map
+; key, scripts) when webui.route("pda") gives it, else the native one (webui_window pda native, no CEF, a broken page).
+; See README.md.
+;
+; Extension points for other addons (they need no change here):
+;   a module for this page:  [addon] module = my.js, pages = pda  ->  kit.hooks.add('pda.tabs', (tabs, pda) =>
+;                            tabs.push({ id, label, create: (pda) => element }))  (a tab of its own, or a new create for
+;                            a tab of the game); hook pda.tasksTab (root, pda); slots pda.header, pda.overlay
+;   [extend] pda = x.js, x.css    scripts/styles put into this page
+;   [windows] pda = my_pda.html   a whole other PDA (a priority over this one's)
+;   the right-click menu of the map: the Lua callbacks of the native map (map_spot_menu_add_property,
+;   on_map_right_click, map_spot_menu_property_clicked)
+
+[addon]
+name        = КПК
+version     = 1.0
+author      = webui
+builtin     = 1
+priority    = -100
+requires    = 2
+description = КПК игры на webui: задания, карта (глобальная и уровней, метки, свои метки), рейтинг, отношения, контакты, журнал. Энциклопедия, радио и вкладки модов открываются в родном КПК.
+; built-in permissions (only built-in addons may declare them, the player is never asked):
+;   tasks.write  set the active task, pin tasks (SDK tasks.pin)     map.write    the user marks of the map
+;   map.actions  the right-click map menu (other mods' callbacks: fast travel, heli...)
+;   ui.windows   open the native PDA on a tab                       addons.host  modules/[extend] of other addons in
+;                                                                                these pages run with THEIR rights
+permissions = tasks.write, map.write, map.actions, ui.windows, addons.host
+
+[windows]
+pda = index.html

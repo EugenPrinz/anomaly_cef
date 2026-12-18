@@ -1,0 +1,130 @@
+/* world_interact: labels anchored to things in the world, the list of things near, the action menu.
+   The rule of the renderer: the anchors move by transform only (each frame), the boxes are small, no big shadows or
+   filters; the menu (a 400 px ring) shows only while the use key is held. */
+
+:root {
+	--wi-text: #e4dfcf;
+	--wi-dim: #a9a393;
+	--wi-amber: var(--kit-accent, #d9a441);
+	--wi-back: rgba(14, 13, 11, 0.78);
+	--wi-line: rgba(217, 164, 65, 0.45);
+	--wi-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.7);
+	--wi-font: "Arial Narrow", "Segoe UI", Arial, sans-serif;
+}
+
+html, body { background: transparent; }
+html.wi-preview body { background: #3a3d38 linear-gradient(#55594f, #2b2d29); }
+.wi-root { position: fixed; inset: 0; pointer-events: none; font-family: var(--wi-font); color: var(--wi-text); overflow: hidden; }
+.is-off { display: none !important; }
+
+/* an anchor: its own (0,0) is the point of the object; the box hangs above it */
+.wi-anchor { position: absolute; left: 0; top: 0; will-change: transform; contain: layout style; }
+
+.wi-key {
+	display: inline-block; min-width: 22px; padding: 0 5px; margin: 0 6px 0 0; line-height: 20px; height: 22px;
+	border: 1px solid var(--wi-amber); border-radius: 3px; background: rgba(0, 0, 0, 0.55);
+	color: var(--wi-amber); font: 700 14px/20px var(--wi-font); text-align: center; vertical-align: middle;
+}
+.wi-more .wi-key { min-width: 18px; height: 18px; line-height: 16px; font-size: 12px; margin: 0 2px; }
+
+/* ------------------------------------------------------------------------------------------------- the focus */
+.wi-box {
+	position: absolute; left: 0; bottom: 10px; transform: translateX(-50%);
+	min-width: 140px; max-width: 360px; padding: 6px 10px 7px;
+	background: var(--wi-back); border: 1px solid var(--wi-line); border-radius: 4px;
+	text-align: center; white-space: nowrap; text-shadow: var(--wi-shadow);
+}
+.wi-box::after { /* the stem down to the object */
+	content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 10px; background: var(--wi-line);
+}
+.wi-name { font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.wi-sub { font-size: 13px; color: var(--wi-dim); margin-top: 1px; }
+.wi-cond { height: 3px; margin: 5px 4px 1px; background: rgba(255, 255, 255, 0.12); }
+.wi-cond i { display: block; height: 100%; transform-origin: 0 50%; background: var(--kit-good, #7cb25a); }
+.wi-cond[data-level="warn"] i { background: var(--kit-warn, #d9a441); }
+.wi-cond[data-level="bad"] i { background: var(--kit-bad, #c8503c); }
+.wi-cond[hidden], .wi-sub[hidden], .wi-hint[hidden], .wi-more[hidden] { display: none; }
+.wi-hint { margin-top: 6px; font-size: 16px; font-weight: 700; }
+.wi-more { margin-top: 3px; font-size: 12px; color: var(--wi-dim); }
+
+/* farther than the use range: the name only */
+.wi-focus.is-far .wi-hint, .wi-focus.is-far .wi-more, .wi-focus.is-far .wi-sub { display: none; }
+.wi-focus.is-far .wi-box { border-color: rgba(255, 255, 255, 0.15); }
+.wi-focus[data-rel="enemy"] .wi-name { color: #e06a55; }
+.wi-focus[data-rel="friend"] .wi-name { color: #8fcf72; }
+.wi-focus[data-kind="corpse"] .wi-name { color: #b9b2a2; }
+.wi-focus.is-locked .wi-verb { color: var(--wi-dim); }
+
+/* ------------------------------------------------------------------------------------------- the things near */
+.wi-tag-box {
+	position: absolute; left: 0; bottom: 4px; transform: translateX(-50%);
+	padding: 1px 7px 2px; border-radius: 3px; background: rgba(14, 13, 11, 0.6);
+	font-size: 13px; white-space: nowrap; text-shadow: var(--wi-shadow);
+}
+.wi-dot { display: inline-block; width: 6px; height: 6px; margin: 0 5px 1px 0; border-radius: 50%; background: var(--wi-amber); vertical-align: middle; }
+.wi-tag[data-kind="box"] .wi-dot { background: #8fb7d9; border-radius: 1px; }
+.wi-tag[data-kind="corpse"] .wi-dot { background: #a0998a; }
+.wi-tag-n { margin-left: 5px; color: var(--wi-dim); }
+.wi-root.is-menu .wi-tag { opacity: 0.25 !important; }
+
+.wi-list {
+	position: absolute; right: 30px; top: 50%; transform: translateY(-50%); width: 270px;
+	background: var(--wi-back); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 4px; padding: 6px 0;
+	text-shadow: var(--wi-shadow); contain: layout paint;
+}
+.wi-list-head { padding: 0 10px 4px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--wi-amber); }
+.wi-row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; font-size: 14px; }
+.wi-row-icon { width: 40px; height: 24px; object-fit: contain; flex: none; }
+.wi-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wi-row-n { color: var(--wi-dim); }
+.wi-list-foot { padding: 5px 10px 0; font-size: 12px; color: var(--wi-dim); }
+.wi-list-foot .wi-key { min-width: 18px; height: 18px; line-height: 16px; font-size: 12px; margin: 0 2px; }
+
+/* ------------------------------------------------------------------------------------------------- the menu */
+.wi-menu { position: absolute; left: 50%; top: 50%; width: 400px; height: 400px; transform: translate(-50%, -50%); }
+.wi-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.wi-sector { fill: rgba(14, 13, 11, 0.72); stroke: rgba(217, 164, 65, 0.35); stroke-width: 1; }
+.wi-sector.is-sel { fill: rgba(217, 164, 65, 0.32); stroke: var(--wi-amber); stroke-width: 2; }
+.wi-sector.is-dis { fill: rgba(14, 13, 11, 0.5); stroke: rgba(255, 255, 255, 0.12); }
+.wi-menu-labels { position: absolute; left: 50%; top: 50%; }
+.wi-sector-label {
+	position: absolute; left: 0; top: 0; width: 104px; text-align: center; font-size: 15px; font-weight: 700;
+	line-height: 1.15; text-shadow: var(--wi-shadow);
+}
+.wi-sector-label.is-sel { color: #fff; }
+.wi-sector-label.is-dis { color: var(--wi-dim); font-weight: 400; }
+.wi-sector-n { display: block; font-size: 11px; color: var(--wi-amber); font-weight: 400; }
+.wi-menu-centre {
+	position: absolute; left: 50%; top: 50%; width: 132px; transform: translate(-50%, -50%); text-align: center;
+	text-shadow: var(--wi-shadow);
+}
+.wi-menu-title { font-size: 13px; color: var(--wi-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wi-menu-act { font-size: 15px; font-weight: 700; color: var(--wi-amber); margin-top: 2px; }
+.wi-menu-help {
+	position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 10px; white-space: nowrap;
+	font-size: 13px; color: var(--wi-dim); text-shadow: var(--wi-shadow);
+}
+.wi-menu-help .wi-key { min-width: 18px; height: 18px; line-height: 16px; font-size: 12px; margin: 0 2px; }
+.wi-root.is-menu .wi-list, .wi-root.is-menu .wi-focus { display: none; }
+
+/* ---------------------------------------------------------------------------------------------- the card, toast */
+.wi-card {
+	position: absolute; left: calc(50% + 230px); top: 50%; transform: translateY(-50%); width: 320px; max-height: 420px;
+	padding: 10px 12px; background: rgba(14, 13, 11, 0.86); border: 1px solid var(--wi-line); border-radius: 4px;
+	overflow: hidden; contain: layout paint;
+}
+.wi-card-name { font-size: 17px; font-weight: 700; color: var(--wi-amber); margin-bottom: 6px; }
+.wi-card-row { display: flex; justify-content: space-between; font-size: 14px; line-height: 21px; }
+.wi-card-row span { color: var(--wi-dim); }
+.wi-card-desc { margin-top: 8px; font-size: 13px; line-height: 1.35; color: var(--wi-dim); white-space: normal; }
+
+.wi-toast {
+	position: absolute; left: 50%; top: calc(50% + 70px); transform: translateX(-50%); padding: 4px 12px;
+	background: var(--wi-back); border-radius: 3px; font-size: 15px; text-shadow: var(--wi-shadow); white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------------------------- pins (webui.pin) */
+/* the atlas strip at the bottom: the engine does not draw it in place (webui.pin_atlas), only its cards at anchors */
+.wi-atlas { position: absolute; left: 0; right: 0; bottom: 0; height: 190px; }
+html.wi-pins .wi-atlas .wi-anchor { will-change: auto; }
+html.wi-preview.wi-pins .wi-atlas { outline: 1px dashed rgba(255, 255, 255, 0.25); }

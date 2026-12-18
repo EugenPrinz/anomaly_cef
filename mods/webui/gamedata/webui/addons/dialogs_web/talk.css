@@ -1,0 +1,133 @@
+/* dialogs_web: the talk window. The centre is the native frame (talk_16.xml: ui_inGame2_dialog_main_window, 507x760
+   of 1024x768 at x 258, the conversation at y 63..486, the answers at y 542..708), scaled to the 1080 px page; the NPC
+   card to its left. The colors are the game's (color_defs.xml): the NPC's name ui_7, his words ui_8, the player's name
+   ui_lime, his words and the answers ui_2, the hovered answer ui_1, the pressed one (231,168,12). */
+:root {
+	--dw-ui1: rgb(255 255 255);
+	--dw-ui2: rgb(255 232 208);
+	--dw-ui5: rgb(135 123 116);
+	--dw-ui6: rgb(240 217 182);
+	--dw-ui7: rgb(238 155 23);
+	--dw-ui8: rgb(216 186 140);
+	--dw-ui9: rgb(150 150 180);
+	--dw-lime: rgb(135 183 116);
+	--dw-press: rgb(231 168 12);
+	--dw-fs: 19px;          /* the words (letterica18 is ~17 px at 1080; a bit larger reads better) */
+	--dw-lh: 1.45;
+	--dw-frame-w: 713px;    /* 507 * 1080/768 */
+	--dw-frame-h: 1069px;   /* 760 * 1080/768 */
+}
+
+html, body { background: transparent; }
+
+.dw {
+	position: fixed; left: 50%; top: 50%;
+	width: var(--dw-frame-w); height: min(var(--dw-frame-h), 100vh);
+	transform: translate(-50%, -50%);
+}
+
+/* ---------------------------------------------------------------- the frame */
+.dw-frame {
+	position: absolute; inset: 0;
+	background: var(--kit-bg, rgb(20 18 16 / 0.92));
+	border: 1px solid var(--kit-line, rgb(255 255 255 / 0.12));
+	contain: layout paint;
+}
+.dw-frame--tex {
+	background: url('/tex-region/ui_inGame2_dialog_main_window.png') 0 0 / 100% 100% no-repeat;
+	border: 0;
+}
+/* the native boxes, in fractions of the frame */
+.dw-frame__log     { position: absolute; left: 7.5%; width: 86.2%; top: 8.3%; height: 55.7%; }
+.dw-frame__answers { position: absolute; left: 7.5%; width: 86.2%; top: 71.3%; height: 21.9%; }
+.dw-frame--osoznanie .dw-frame__log { visibility: hidden; }
+
+.dw-log, .dw-answers {
+	height: 100%; overflow-y: auto; overscroll-behavior: contain;
+	scrollbar-gutter: stable;
+	padding-right: 6px;
+}
+.dw-log { scroll-behavior: auto; }
+
+/* ---------------------------------------------------------------- the conversation */
+.dw-entry { padding: 0 0 12px; contain: layout paint; }
+.dw-entry__name {
+	font: 700 calc(var(--dw-fs) + 1px)/1.2 var(--kit-font-head, var(--kit-font));
+	letter-spacing: 0.02em;
+	margin-bottom: 3px;
+}
+.dw-entry__text {
+	font: 400 var(--dw-fs)/var(--dw-lh) var(--kit-font);
+	padding-left: 24px;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+.dw-entry--npc .dw-entry__name { color: var(--dw-ui7); }
+.dw-entry--npc .dw-entry__text { color: var(--dw-ui8); }
+.dw-entry--actor .dw-entry__name { color: var(--dw-lime); }
+.dw-entry--actor .dw-entry__text { color: var(--dw-ui2); }
+.dw-entry--icon { display: flex; gap: 10px; align-items: flex-start; padding-left: 24px; }
+.dw-entry--icon .dw-entry__text { padding-left: 0; color: var(--dw-ui1); font-size: calc(var(--dw-fs) - 1px); }
+.dw-entry__icon { width: 58px; height: 41px; object-fit: contain; flex: none; }
+.dw-entry__caption { color: var(--dw-ui1); }
+.dw-entry--new { animation: dw-in var(--kit-anim, 0.18s) ease-out; }
+@keyframes dw-in { from { opacity: 0; transform: translateY(6px); } }
+
+.dw-newmark {
+	position: absolute; right: 12px; bottom: 6px;
+	font: 600 14px/1 var(--kit-font); color: var(--dw-ui6);
+	background: rgb(0 0 0 / 0.7); border: 1px solid var(--dw-ui5); padding: 6px 10px; cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- the answers */
+.dw-answers { list-style: none; margin: 0; padding: 0 6px 0 0; }
+.dw-answer {
+	display: flex; gap: 10px; width: 100%; text-align: left;
+	background: none; border: 0; padding: 4px 6px; margin: 0 0 2px;
+	color: var(--dw-ui2);
+	font: 400 var(--dw-fs)/var(--dw-lh) var(--kit-font);
+	cursor: pointer;
+}
+.dw-answer__num { flex: none; min-width: 18px; color: var(--dw-ui2); opacity: 0.8; }
+.dw-answer__text { flex: 1; overflow-wrap: anywhere; }
+.dw-answer:hover, .dw-answer:focus-visible { color: var(--dw-ui1); background: rgb(255 255 255 / 0.06); }
+.dw-answer:hover .dw-answer__num { opacity: 1; }
+.dw-answer:active { color: var(--dw-press); }
+.dw-answer--final { color: var(--dw-ui6); }
+.dw-answers--busy .dw-answer { pointer-events: none; opacity: 0.6; }
+
+/* ---------------------------------------------------------------- the NPC card */
+.dw-npc {
+	position: absolute; right: calc(100% + 14px); top: 8.3%;
+	width: 280px;
+	padding: 14px;
+	color: var(--dw-ui6);
+	font: 400 16px/1.35 var(--kit-font);
+	contain: layout paint;
+}
+.dw-npc__frame {
+	width: 194px; height: 152px;   /* 138x108 native, x1.406 */
+	margin: 0 auto 10px;
+	background: rgb(0 0 0 / 0.55);
+	border: 1px solid var(--dw-ui5);
+}
+.dw-npc__face { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dw-npc__name { font: 700 22px/1.2 var(--kit-font-head, var(--kit-font)); color: var(--dw-ui6); margin-bottom: 8px; text-align: center; }
+.dw-npc__kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0 0 14px; }
+.dw-npc__kv dt { color: var(--dw-ui9); }
+.dw-npc__kv dd { margin: 0; text-align: right; }
+.dw-rel--friend { color: rgb(110 200 90); }
+.dw-rel--neutral { color: var(--dw-ui6); }
+.dw-rel--enemy { color: rgb(230 70 50); }
+.dw-npc__buttons { display: flex; flex-direction: column; gap: 8px; }
+.dw-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.dw-btn[hidden] { display: none; }
+.dw-key {
+	font: 600 13px/1 var(--kit-font-mono, monospace); color: var(--dw-ui9);
+	border: 1px solid currentColor; padding: 2px 5px; min-width: 20px; text-align: center;
+}
+
+/* a narrow screen (4:3): the card goes over the top-left of the frame's empty margin */
+@media (max-aspect-ratio: 4/3) {
+	.dw-npc { right: auto; left: calc(-1 * min(294px, (100vw - var(--dw-frame-w)) / 2)); width: min(280px, (100vw - var(--dw-frame-w)) / 2 - 14px); }
+}

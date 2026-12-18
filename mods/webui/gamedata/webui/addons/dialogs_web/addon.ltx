@@ -1,0 +1,14 @@
+; [ext:webui] dialogs_web: the talk with an NPC as a web page (window id "talk"). The talk itself stays the game's:
+; the engine runs the dialog (phrases, preconditions, actions, info portions, sound, camera); the page only shows the
+; conversation and selects the player's answer through the JS SDK (talk.*). No Lua of its own. See README.md.
+; Off / native: `webui_addon dialogs_web off` or `webui_window talk native` - the native talk window opens.
+
+[addon]
+name        = Разговор (web)
+version     = 0.1
+author      = webui
+priority    = 0
+requires    = 2
+
+[windows]
+talk = talk.html

@@ -50,6 +50,8 @@ export function createPanel(root, api) {
 	};
 	const gScale = group(SCALES, 'scale', 'Разрешение холста');
 	const gFps = group(FPS, 'fps', 'Кадров в секунду, не больше');
+	const engineBox = el('input', { type: 'checkbox' });
+	engineBox.addEventListener('change', () => { const s = clone(); s.engine = engineBox.checked; api.change(s); });
 	const meterBox = el('input', { type: 'checkbox' });
 	meterBox.addEventListener('change', () => { const s = clone(); s.meter = meterBox.checked; api.change(s); });
 	const perf = el('div', { class: 'fx-perf' });
@@ -59,6 +61,7 @@ export function createPanel(root, api) {
 		list,
 		el('div', { class: 'fx-sep' }),
 		gScale.el, gFps.el,
+		el('label', { class: 'kit-check kit-toggle', title: 'пси — двоение, размытие и рябь картинки игры, выброс — марево и тряска камеры (права screen.fx, camera.fx); замер их выключает' }, engineBox, el('span', { class: 'kit-check__box' }), el('span', { text: 'Через движок: двоение и рябь при пси, марево и тряска при выбросе' })),
 		el('label', { class: 'kit-check kit-toggle' }, meterBox, el('span', { class: 'kit-check__box' }), el('span', { text: 'Счётчик кадров в углу экрана' })),
 		el('div', { class: 'fx-sep' }),
 		perf, stateLine,
@@ -79,6 +82,7 @@ export function createPanel(root, api) {
 		}
 		for (const g of [gScale, gFps]) g.btns.forEach((b, i) => b.classList.toggle('kit-btn--active', g.items[i][0] === s[g === gScale ? 'scale' : 'fps']));
 		meterBox.checked = !!s.meter;
+		engineBox.checked = !!s.engine;
 	}
 	addEventListener('keydown', (e) => { if (!root.hidden && e.key === 'Escape') api.done(); });
 	return {

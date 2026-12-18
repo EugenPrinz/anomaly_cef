@@ -476,7 +476,12 @@ void CScriptGameObject::DropItemAndTeleport(CScriptGameObject* pItem, Fvector po
 void CScriptGameObject::MakeItemActive(CScriptGameObject* pItem)
 {
 	CInventoryOwner* owner = smart_cast<CInventoryOwner*>(&object());
-	CInventoryItem* item = smart_cast<CInventoryItem*>(&pItem->object());
+	CInventoryItem* item = pItem ? smart_cast<CInventoryItem*>(&pItem->object()) : nullptr;
+	if (!owner || !item) // [ext:webui] not a crash
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "make_item_active needs an InventoryOwner and an item");
+		return;
+	}
 	u16 slot = item->BaseSlot();
 
 	CInventoryItem* item_in_slot = owner->inventory().ItemFromSlot(slot);
@@ -680,7 +685,11 @@ void CScriptGameObject::TakeItem(CScriptGameObject* pItem)
 u32 CScriptGameObject::Money()
 {
 	CInventoryOwner* pOurOwner = smart_cast<CInventoryOwner*>(&object());
-	VERIFY(pOurOwner);
+	if (!pOurOwner) // [ext:webui] a box or any non-owner: 0, not a crash (VERIFY is debug only)
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "money available only for InventoryOwner");
+		return 0;
+	}
 	return pOurOwner->get_money();
 }
 
@@ -719,9 +728,12 @@ void CScriptGameObject::TransferMoney(int money, CScriptGameObject* pForWho)
 		return;
 	}
 	CInventoryOwner* pOurOwner = smart_cast<CInventoryOwner*>(&object());
-	VERIFY(pOurOwner);
 	CInventoryOwner* pOtherOwner = smart_cast<CInventoryOwner*>(&pForWho->object());
-	VERIFY(pOtherOwner);
+	if (!pOurOwner || !pOtherOwner) // [ext:webui] not a crash
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "transfer_money available only between InventoryOwners");
+		return;
+	}
 
 	if (pOurOwner->get_money() < money)
 	{
@@ -739,7 +751,11 @@ void CScriptGameObject::TransferMoney(int money, CScriptGameObject* pForWho)
 void CScriptGameObject::GiveMoney(int money)
 {
 	CInventoryOwner* pOurOwner = smart_cast<CInventoryOwner*>(&object());
-	VERIFY(pOurOwner);
+	if (!pOurOwner) // [ext:webui] not a crash
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "give_money available only for InventoryOwner");
+		return;
+	}
 
     GiveMoneySafe(pOurOwner, money, true);
 }
@@ -886,9 +902,12 @@ void CScriptGameObject::SetCommunityGoodwill_obj(LPCSTR community, int goodwill)
 int CScriptGameObject::GetAttitude(CScriptGameObject* pToWho)
 {
 	CInventoryOwner* pInventoryOwner = smart_cast<CInventoryOwner*>(&object());
-	VERIFY(pInventoryOwner);
-	CInventoryOwner* pOthersInventoryOwner = smart_cast<CInventoryOwner*>(&pToWho->object());
-	VERIFY(pOthersInventoryOwner);
+	CInventoryOwner* pOthersInventoryOwner = pToWho ? smart_cast<CInventoryOwner*>(&pToWho->object()) : nullptr;
+	if (!pInventoryOwner || !pOthersInventoryOwner) // [ext:webui] not a crash
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "GetAttitude available only between InventoryOwners");
+		return 0;
+	}
 	return RELATION_REGISTRY().GetAttitude(pInventoryOwner, pOthersInventoryOwner);
 }
 

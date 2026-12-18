@@ -153,6 +153,13 @@ namespace
 			HW.pContext->RSSetViewports(1, &vp);
 			Irect r;
 			r.set(it.x, it.y, it.x + it.w, it.y + it.h);
+			if (it.cw > 0 && it.ch > 0) // the part of the cell its scroll area shows
+			{
+				r.x1 = _max(r.x1, it.cx), r.y1 = _max(r.y1, it.cy);
+				r.x2 = _min(r.x2, it.cx + it.cw), r.y2 = _min(r.y2, it.cy + it.ch);
+				if (r.x2 <= r.x1 || r.y2 <= r.y1)
+					continue;
+			}
 			RCache.set_Scissor(&r);
 			Fmatrix P;
 			P.build_projection_HAT(it.tan_half_fov, float(it.h) / float(it.w), it.znear, it.zfar);
@@ -175,14 +182,52 @@ namespace
 		return kTarget;
 	}
 
+	// the displacement map of a page (webui_fx): its shader per texture
+	ref_shader	g_displace_shader;
+	std::string	g_displace_for;
+
 	void webui_preview_reset()
 	{
+		g_displace_shader = nullptr;
+		g_displace_for.clear();
 		g_shaders.clear();
 		g_rt = nullptr;
 		g_zb = nullptr;
 		g_w = g_h = 0;
 	}
 
+}
+
+// [ext:webui] the distortion pass of the frame runs while a page gives a displacement map
+bool webui_displace_active() { return g_webui_displace_strength > 0.f && g_webui_displace_texture[0]; }
+
+// [ext:webui] the displacement map of a page into the distortion mask (the render target set now): R,G offset (0.5
+// none), B blur, A mask, times the strength, blended over what the distorting objects drew. One quad, one sample
+void webui_displace_draw(ref_geom& quad)
+{
+	if (!webui_displace_active() || !quad)
+		return;
+	if (!g_displace_shader || g_displace_for != g_webui_displace_texture)
+	{
+		g_displace_shader = nullptr;
+		g_displace_shader.create("webui_displace", g_webui_displace_texture);
+		g_displace_for = g_webui_displace_texture;
+	}
+	if (!g_displace_shader)
+		return;
+	const float w = float(Device.dwWidth), h = float(Device.dwHeight);
+	const u32 white = color_rgba(255, 255, 255, 255);
+	u32 offset = 0;
+	FVF::TL* pv = (FVF::TL*)RCache.Vertex.Lock(4, quad->vb_stride, offset);
+	pv->set(0, h, 0.f, 1.f, white, 0.f, 1.f); ++pv;
+	pv->set(0, 0, 0.f, 1.f, white, 0.f, 0.f); ++pv;
+	pv->set(w, h, 0.f, 1.f, white, 1.f, 1.f); ++pv;
+	pv->set(w, 0, 0.f, 1.f, white, 1.f, 0.f); ++pv;
+	RCache.Vertex.Unlock(4, quad->vb_stride);
+	RCache.set_Shader(g_displace_shader);
+	RCache.set_c("webui_displace", clampr(g_webui_displace_strength, 0.f, 1.f), 0.f, 0.f, 0.f);
+	RCache.set_Geometry(quad);
+	RCache.Render(D3DPT_TRIANGLELIST, offset, 0, 4, 0, 2);
 }
 
 // called by dx10SH_Texture.cpp at its static start: the renderer is a static library, and a file nothing calls into is

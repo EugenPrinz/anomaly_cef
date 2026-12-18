@@ -8,7 +8,7 @@
 //   hud_fx.panel  { on }  the settings panel (F6 in the game: the view gets the mouse)
 //   hud_fx.bench  { on, fx, scale, fps }  hud_fx.perf_reset, hud_fx.perf_req   the bench of the Lua script
 //   Without the Lua script (or in a browser) the CSS variables of webui_bridge (--health, --radiation, --psy,
-//   --bleeding, --stamina, --emission on <html>) and the SDK event actor_hit (no direction) drive the same effects.
+//   --bleeding, --stamina, --emission on <html>) and the SDK event actor_hit (dir, type) drive the same effects.
 // The page says hud_fx.ready, and hud_fx.idle {on} when no effect runs / one starts: Lua then hides the view (no
 // paints at all) or shows it again. Nothing here takes input: the canvas is pointer-events: none; only the panel,
 // while Lua gave the view the mouse.
@@ -17,6 +17,7 @@ import { game } from '/kit/js/game.js';
 import { createRenderer } from './gl.js';
 import { createDrops } from './drops.js';
 import { createPanel, EFFECTS } from './panel.js';
+import { createEngineFx } from './engine.js';
 
 const canvas = document.getElementById('fx');
 const P = new URLSearchParams(location.search);
@@ -27,6 +28,7 @@ const DEFAULTS = {
 	scale: 0.75,          // the canvas resolution, x the view's pixels
 	fps: 60,              // at most (the browser makes 60)
 	meter: false,         // a small counter in the corner
+	engine: false,        // engine effects through the SDK (engine.js): psy double vision, emission shake
 };
 const LS_KEY = 'hud_fx.settings';
 function merge(s) {
@@ -39,6 +41,7 @@ function merge(s) {
 	if ([1, 0.75, 0.5, 0.35].includes(Number(s.scale))) out.scale = Number(s.scale);
 	if ([60, 30, 20].includes(Number(s.fps))) out.fps = Number(s.fps);
 	out.meter = !!s.meter;
+	out.engine = !!s.engine;
 	return out;
 }
 let settings = merge(null);
@@ -53,9 +56,10 @@ function saveSettings() {
 }
 // the profile of the browser is shared by the saves; the game's copy only when the browser has none
 if (!hadLocal && bridge.inGame) {
-	game.storage.get('settings').then((s) => { if (s) { settings = merge(s); applyQuality(); panel.sync(settings); } })
+	game.storage.get('settings').then((s) => { if (s) { settings = merge(s); applyQuality(); panel.sync(settings); engineFx.set(settings.engine); sendRate(); } })
 		.catch((e) => console.warn('hud_fx: storage.get', e.code || e));
 }
+const engineFx = createEngineFx();
 const fxk = (id) => (settings.fx[id] && settings.fx[id].on ? settings.fx[id].k : 0);
 
 // ------------------------------------------------------------------------------------------------- the renderer
@@ -89,10 +93,16 @@ new MutationObserver(() => {
 	S.em = cssVar('--emission', 0) > 0.5 ? Math.max(S.em, 60) : -1;
 	wake();
 }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
-// the SDK's hit (no direction) when Lua does not send its own
+// the SDK's hit (with dir and type from the kit) when Lua does not send its own
 setTimeout(() => {
 	if (luaSeen || !bridge.inGame) return;
-	try { game.on('actor_hit', (e) => onHit({ a: Number(e && e.amount) || 0.1, d: false, k: 'hit' })); } catch (e) { console.warn('hud_fx: actor_hit', e); }
+	// the kit's actor_hit carries dir (deg from the camera) and type too (null when the hit was not matched)
+	try {
+		game.on('actor_hit', (e) => {
+			if (!e || e.type === 'radiation' || e.type === 'telepatic') return;
+			onHit({ a: Number(e.amount) || 0.1, d: typeof e.dir === 'number' ? e.dir : false, k: e.type || 'hit' });
+		});
+	} catch (e) { console.warn('hud_fx: actor_hit', e); }
 }, 3000);
 
 // ------------------------------------------------------------------------------------------------- hits
@@ -146,6 +156,7 @@ bridge.on('hud_fx.bench', (m) => {
 	hits.length = 0;
 	drops.clear();
 	calm();
+	engineFx.set(!bench.on && settings.engine);   // the bench measures webui alone
 	applyQuality();
 	perf.reset();
 	wake();
@@ -200,6 +211,7 @@ function step(dt) {
 		nextPsy = now + 1000 * poisson(0.1 + 0.5 * (psy - 0.3));
 	}
 	psyFlash *= Math.exp(-dt / 0.3);
+	if (!bench.on) engineFx.psy(psy, now);
 	// stamina: breathing at the edges, faster when spent
 	const kSt = forced('stamina') ? 1 : fxk('stamina');
 	const stam = ease('stam', kSt * smooth(0.4, 0.02, s.st) * 0.8, dt, 2, 0.6);
@@ -209,10 +221,11 @@ function step(dt) {
 	const kEm = forced('emission') ? 1 : fxk('emission');
 	const em = ease('em', kEm * emCurve(s.em, s.em_len) * 0.85, dt, 0.8, 0.5);
 	if (em > 0.05 && now >= nextEm) {
-		if (nextEm) emFlash = Math.min(1, 0.3 + em);
+		if (nextEm) { emFlash = Math.min(1, 0.3 + em); if (!bench.on) engineFx.emFlash(em); }
 		nextEm = now + 1000 * poisson(0.08 + 0.6 * em);
 	}
 	emFlash *= Math.exp(-dt / 0.25);
+	if (!bench.on) engineFx.distort(psy, em, now);
 	const shakeA = em > 0.3 ? (em - 0.3) * 0.006 * (0.5 + emFlash) : 0;
 	frame.shake[0] = shakeA * Math.sin(t * 37.1) * Math.sin(t * 3.3);
 	frame.shake[1] = shakeA * Math.sin(t * 29.7 + 1.3) * Math.sin(t * 2.1);
@@ -301,7 +314,7 @@ function meterTick(now) {
 let panelOpen = false;
 const panel = createPanel(document.getElementById('panel'), {
 	settings: () => settings,
-	change(next) { settings = merge(next); saveSettings(); applyQuality(); },
+	change(next) { const f = settings.fps; settings = merge(next); saveSettings(); applyQuality(); engineFx.set(!bench.on && settings.engine); if (settings.fps !== f) sendRate(); },
 	test(id) { test.id = id; test.until = performance.now() + 4000; hits.length = 0; if (id === 'hit') onHit({ a: 0.3, d: 90, k: 'fire_wound' }, true); setTimeout(() => { if (test.until <= performance.now()) test.id = null; wake(); }, 4100); wake(); },
 	bench() { bridge.send('hud_fx.bench_start'); },
 	done() { bridge.send('hud_fx.panel_done'); },
@@ -318,10 +331,14 @@ bridge.on('hud_fx.perf_req', () => { const p = perf.read(); bridge.send('hud_fx.
 // ------------------------------------------------------------------------------------------------- start
 applyQuality();
 panel.sync(settings);
+engineFx.set(settings.engine);
 if (R) console.log(`hud_fx: WebGL2 on ${R.info.renderer}, GPU timer ${R.info.gpuTimer ? 'yes' : 'no'}, canvas ${canvas.width}x${canvas.height}`);
 // (with the idle state: Lua may have missed the hud_fx.idle that went before it heard the page)
 bridge.send('hud_fx.ready', { v: 1, gl: !!R, idle });
-bridge.on('hud_fx.ping', () => bridge.send('hud_fx.ready', { v: 1, gl: !!R, idle }));
+bridge.on('hud_fx.ping', () => { bridge.send('hud_fx.ready', { v: 1, gl: !!R, idle }); sendRate(); });
+// the FPS limit on the engine's side too (webui.frame_rate of the view: CEF makes no frames above it)
+function sendRate() { bridge.send('hud_fx.rate', { fps: settings.fps }); }
+sendRate();
 
 // ------------------------------------------------------------------------------------------------- a plain browser
 // No game: a stand-in for the Lua script. ?demo=1 cycles the effects; ?panel=1 opens the panel; ?fx=psy forces one.

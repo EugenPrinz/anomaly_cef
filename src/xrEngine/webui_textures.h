@@ -62,6 +62,7 @@ struct WebUIPreviewItem
 	void*		visual = nullptr;	// IRenderVisual* (::Render->model_Create), its bones calculated
 	float		xform[16] = {};		// Fmatrix: the model -> the camera of its cell (x right, y up, z away)
 	int			x = 0, y = 0, w = 0, h = 0;	// the cell on the screen, pixels: viewport and scissor
+	int			cx = 0, cy = 0, cw = 0, ch = 0;	// a clip of the cell (its scroll area), pixels; cw 0 - none
 	float		tan_half_fov = 0.18f;	// vertical, of the camera of the cell
 	float		znear = 0.05f, zfar = 50.f;
 	float		key = 1.f, fill = 0.45f, rim = 0.5f, ambient = 0.32f;	// the light rig
@@ -72,9 +73,34 @@ struct WebUIPreviewItem
 inline const char* (*g_webui_preview_draw)(const WebUIPreviewItem* items, unsigned count) = nullptr;
 // the target and the shaders of the preview go (the game quits)
 inline void (*g_webui_preview_reset)() = nullptr;
+// the displacement map of a page for the distortion of the frame (DX11, webui_fx): the texture of a view
+// ("$webui$<view>", "" - none) and its strength 0..1. Set by the main thread before the render
+inline char g_webui_displace_texture[80] = "";
+inline float g_webui_displace_strength = 0.f;
+
 // the shaders of the preview for a model made ready (compiled, its textures loaded) when it is loaded, so its first
 // draw does no compile: visual - IRenderVisual*. The main thread
 inline void (*g_webui_preview_prepare)(void* visual) = nullptr;
+
+// the web loading screen (xrGame sets them; x_ray.cpp, device.cpp call them):
+// - draw: after the native loading screen is drawn (LoadDraw, the precache frames): the page over it; true - drawn
+// - event: the stages of a load, kind one of WebUILoadEvent, the numbers and the strings as the kind says
+enum WebUILoadEvent
+{
+	webui_load_begin = 0,	// LoadBegin, the first one
+	webui_load_stage,		// a, b: the stage, the stages
+	webui_load_tip,			// s1, s2, s3: the header, the tip number, the tip (LoadTitleInt)
+	webui_load_level,		// s1: the level folder, s2: the picture of the level
+	webui_load_end,			// LoadEnd, the last one (the loader is done; the precache frames follow)
+	webui_load_stop,		// the native loading screen goes (CLoadScreenRenderer::stop): the game is on the screen
+};
+inline bool (*g_webui_load_draw)() = nullptr;
+// a long blocking step of a load (the textures, the geometry): the web loading screen wants frames (active) and gets
+// one when it is due (pulse: at most ~30 a second; presents a loading frame - the main thread only, between loads of
+// resources, never inside a frame)
+inline bool (*g_webui_load_active)() = nullptr;
+inline void (*g_webui_load_pulse)() = nullptr;
+inline void (*g_webui_load_event)(int kind, int a, int b, const char* s1, const char* s2, const char* s3) = nullptr;
 
 // the prefix of the names of these textures
 #define WEBUI_TEXTURE_PREFIX		"$webui$"

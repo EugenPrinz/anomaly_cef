@@ -1,0 +1,158 @@
+-- [ext:webui] webui_menu_saves: the saves for saves.html of the built-in addon webui/addons/menu (the windows "load"
+-- and "save" of webui_menu).
+-- The same functions as the native windows (ui_load_dialog / ui_save_dialog): the files of $game_saves$, their header
+-- (CSavedGameWrapper), load / save through the console, delete .scop + .dds + .scoc.
+--
+-- Page -> Lua (kit.res replies):
+--   { type = "saves.list" }                -> { saves = { { name, date, order, size, thumb, kind, character } } }
+--                                             newest first; kind: quick | auto | hard | manual (by the name, as the
+--                                             game names them); character: the part of the name before " - "
+--   { type = "saves.info", names = {..} }  -> { [name] = { valid, level, time, health } } (at most 40 a call: the
+--                                             header of each file is read, so the page asks for the visible rows)
+--   { type = "saves.load", name }          the game's own load (a running game: "load", else a new server)
+--   { type = "saves.save", name }          -> { exists = true } without overwrite = true; else saves (a living
+--                                             actor, no mod refusing on_before_save_input)
+--   { type = "saves.delete", name }
+-- load / save / delete need the permission webui_menu.PERM.saves (builtin-only); list / info / default_name are reads.
+--   { type = "saves.default_name" }        -> { name } a name for a new save
+-- Thumbnails: the page shows https://webui.local/save-thumb/<name>.png when the engine serves it (asked of the core),
+-- a placeholder otherwise.
+
+local EXT = ".scop"
+local ILLEGAL = { "/", "\\", "%.", "%%", "%?", "%*", ":", "|", "\"", "<", ">" }
+
+local function tr(s) return game.translate_string(s) end
+
+local function valid_name(name)
+	if type(name) ~= "string" or name == "" or #name > 200 then return false end
+	if name:find("[%c]") then return false end
+	for _, p in ipairs(ILLEGAL) do if name:find(p) then return false end end
+	return true
+end
+
+local function exists(name)
+	return getFS():exist("$game_saves$", name .. EXT) ~= nil
+end
+
+local function kind_of(name)
+	local l = name:lower()
+	if l:find("quicksave") then return "quick" end
+	if l:find("autosave") or l:find("tempsave") then return "auto" end
+	if l:find("hardsave") then return "hard" end
+	return "manual"
+end
+
+function list()
+	local fs = getFS()
+	local fl = fs:file_list_open_ex("$game_saves$", bit_or(FS.FS_ListFiles, FS.FS_RootOnly), "*" .. EXT)
+	local out = {}
+	if not fl then return out end
+	fl:Sort(FS.FS_sort_by_modif_down)
+	for i = 0, fl:Size() - 1 do
+		local f = fl:GetAt(i)
+		local full = f:NameFull()
+		local name = full:sub(1, #full - #EXT)
+		out[#out + 1] = {
+			name = name, date = f:ModifDigitOnly(), order = i, size = f:Size(),
+			thumb = fs:exist("$game_saves$", name .. ".dds") ~= nil,
+			kind = kind_of(name), character = name:match("^(.-)%s+%-%s+") or "",
+		}
+	end
+	return out
+end
+
+local function two(n) return string.format("%02d", tonumber(n) or 0) end
+
+function info(name)
+	if not exists(name) then return { valid = false, missing = true } end
+	if not valid_saved_game(name) then return { valid = false } end
+	local sg = CSavedGameWrapper(name)
+	local y, m, d, h, mi = 0, 0, 0, 0, 0
+	y, m, d, h, mi = sg:game_time():get(y, m, d, h, mi)
+	return {
+		valid = true, level = tr(sg:level_name()), level_id = sg:level_name(),
+		time = two(h) .. ":" .. two(mi) .. " " .. two(d) .. "." .. two(m) .. "." .. tostring(y),
+		health = math.floor((sg:actor_health() or 0) * 100 + 0.5),
+	}
+end
+
+function load(name)
+	if not valid_name(name) or not exists(name) then return false, "no such save" end
+	if not valid_saved_game(name) then return false, "invalid" end
+	if alife() == nil then
+		exec_console_cmd("disconnect")
+		exec_console_cmd("start server(" .. name .. "/single/alife/load) client(localhost)")
+	else
+		exec_console_cmd("load " .. name)
+	end
+	return true
+end
+
+function delete(name)
+	if not valid_name(name) or not exists(name) then return false, "no such save" end
+	local fs = getFS()
+	fs:file_delete("$game_saves$", name .. EXT)
+	for _, e in ipairs({ ".dds", ".scoc" }) do
+		if fs:exist("$game_saves$", name .. e) then fs:file_delete("$game_saves$", name .. e) end
+	end
+	return true
+end
+
+function default_name()
+	if not (level.present() and db.actor) then return "" end
+	local Y, M, D, h, mi = 0, 0, 0, 0, 0
+	Y, M, D, h, mi = game.get_game_time():get(Y, M, D, h, mi)
+	local who = db.actor:character_name() or ""
+	local map = tr(level.name())
+	local s = string.format("%s - %s - %s-%s-%d %s-%s", who, map, two(D), two(M), Y, two(h), two(mi))
+	for _, p in ipairs(ILLEGAL) do s = s:gsub(p, "") end
+	return s
+end
+
+function save(name, overwrite)
+	if not valid_name(name) then return false, "illegal" end
+	if not (level.present() and db.actor and db.actor:alive()) then return false, "no game" end
+	local flags = { ret = false }
+	SendScriptCallback("on_before_save_input", flags, 1, tr("st_ui_save"))
+	if flags.ret == true then return false, "refused" end
+	if exists(name) and not overwrite then return nil end
+	exec_console_cmd("save " .. name)
+	webui_menu.after_save()
+	return true
+end
+
+local WRITES = { ["saves.load"] = true, ["saves.save"] = true, ["saves.delete"] = true }
+
+function on_message(view, m, rep, permitted)
+	local t = m.type
+	if WRITES[t] and not permitted then return rep(false, "no permission " .. tostring(webui_menu.PERM.saves)) end
+	if t == "saves.list" then
+		local ok, r = pcall(list)
+		rep(ok, ok and { saves = r } or r)
+	elseif t == "saves.info" then
+		local out = {}
+		local names = type(m.names) == "table" and m.names or {}
+		for i = 1, math.min(#names, 40) do
+			local n = names[i]
+			if valid_name(n) then
+				local ok, r = pcall(info, n)
+				out[n] = ok and r or { valid = false, error = tostring(r) }
+			end
+		end
+		rep(true, out)
+	elseif t == "saves.load" then
+		local ok, r, err = pcall(load, m.name)
+		rep(ok and r, ok and (r and {} or err) or r)
+	elseif t == "saves.save" then
+		local ok, r, err = pcall(save, m.name, m.overwrite == true)
+		if not ok then return rep(false, r) end
+		if r == nil then return rep(true, { exists = true }) end
+		rep(r, r and { saved = true } or err)
+	elseif t == "saves.delete" then
+		local ok, r, err = pcall(delete, m.name)
+		rep(ok and r, ok and (r and {} or err) or r)
+	elseif t == "saves.default_name" then
+		local ok, r = pcall(default_name)
+		rep(ok, ok and { name = r } or r)
+	end
+end

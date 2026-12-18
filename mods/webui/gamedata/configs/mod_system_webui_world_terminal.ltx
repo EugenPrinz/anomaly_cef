@@ -1,0 +1,37 @@
+; [ext:webui] world_terminal: a terminal at a base that shows a web page on its screen, used right in the world
+; (scripts\webui_world_terminal.script, gamedata\webui\addons\world_terminal\). Merged into system.ltx (DLTX).
+;
+; The terminal is a static model, not a game object (a level script_attachment): no physics, nothing in the saves.
+
+[webui_world_terminal_model]
+; made by tools\gen_webui_terminal_ogf.py (meshes\webui\terminal.ogf): a case on a stand and a screen quad, UV 0..1
+visual          = webui\terminal
+; the screen surface: its texture in the model (only that surface wears the page) and three corners in the model's
+; space (metres): the texel (0,0), (1,0) and (0,screen_v) - the plane the cursor is mapped onto (gen_... --corners)
+screen_texture  = fx\fx_komp_screen_2
+; the screen's surface number (1.. in the model's order: the generator writes the case 1, the screen 2) - used when
+; no surface reports the texture above
+screen_surface  = 2
+screen_tl       = -0.320, 0.660, -0.032
+screen_tr       =  0.320, 0.660, -0.032
+screen_bl       = -0.320, 0.180, -0.032
+screen_v        = 1
+; the screen looks along -z of the model; the base footprint (x half width, z from..to) for the table check
+footprint       = 0.20, -0.12, 0.14
+; the page: pixels of the view (the texture), 4:3 as the screen (0.64 x 0.48 m)
+page_w          = 1024
+page_h          = 768
+
+; where the terminals stand: <level> = x, y, z [, heading]. y is found by a ray down onto the surface under the point
+; (a table); heading - where the screen looks, degrees (as vector:getH()); none: the most open side (rays).
+; One terminal per level. In a -dbg game Shift+End puts the terminal of the level at the crosshair and prints the
+; line for here into the log.
+[webui_world_terminal]
+l01_escape = -212.95, -22.54, -126.20       ; Cordon, the rookie village: a table under ground (bread and vodka on it)
+l05_bar    =  129.80,  -3.59,  28.88        ; Bar, "100 Rads": a table of the hall
+
+; the base of each level: a name (string id), the faction of the hosts, the task givers (story ids) whose contracts
+; the board lists (their task sections are <giver>_task_*, as axr_task_manager names them)
+[webui_world_terminal_bases]
+l01_escape = st_webui_wt_base_escape, stalker, esc_m_trader, esc_smart_terrain_5_7_loner_mechanic_stalker, esc_2_12_stalker_wolf, esc_2_12_stalker_nimble, esc_2_12_stalker_fanat
+l05_bar    = st_webui_wt_base_bar, dolg, bar_visitors_barman_stalker_trader, bar_dolg_general_petrenko_stalker, bar_dolg_leader, bar_visitors_stalker_mechanic, bar_dolg_medic

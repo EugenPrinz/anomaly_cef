@@ -1,0 +1,509 @@
+-- [ext:webui] webui_menu_options: the options of the game for options.html of the built-in addon webui/addons/menu,
+-- and the "WebUI" tab of the options
+-- (native and web alike).
+--
+-- The model is the game's own: the tree ui_options.options (with every tab mods add by wrapping init_opt_base: the
+-- Modded Exes, the helicopter, this file's WebUI tab), read and written through a UIOptions window that is made but
+-- never shown. A change goes through its CacheValue and the apply through its On_Accept, so the values, the functors,
+-- the console commands, axr_options.ltx, cfg_save, vid_restart and on_option_change are exactly the native ones.
+-- The console is written only through the commands of that tree (the whitelist), plus bind / bind_sec / unbind /
+-- unbind_sec of the actions of ui_keybinding.xml and default_controls.
+--
+-- Page -> Lua (kit.res replies; the writes need the permission webui_menu.PERM.options, builtin-only):
+--   { type = "options.tree" }                          -> { tabs = { node } }, node = { id, label, path, rows | kids,
+--                                                         presets, hidden_text }
+--   { type = "options.apply", changes = { [id] = v } }   -> { restart, vid_restart, changed }
+--   { type = "options.defaults", path }                 -> { [id] = default } of one page
+--   { type = "options.preset", path, preset }           -> { [id] = value } of a preset of a page (to show as pending)
+--   { type = "options.press", id }                      a button row (its functor)
+--   { type = "options.keys" }                           -> { groups = { { id, label, actions = { { id, label,
+--                                                         keys = { primary, secondary } } } } } }
+--   { type = "options.keys_apply", binds = { { action, slot (0|1), key ("" = none) } }, reset }
+--   { type = "options.keys_default" }                   -> the same as options.keys, of default_controls.ltx
+
+local OPT = "options"
+local SEP = "/"
+
+local function tr(s) return game.translate_string(s) end
+local function has_tr(s) local t = tr(s) if t ~= s then return t end return nil end
+local function safe(fn, ...)
+	local ok, r = pcall(fn, ...)
+	if not ok then printf("! webui_menu_options: %s", tostring(r)) return nil end
+	return r
+end
+local function exec(t)
+	if type(t) ~= "table" or type(t[1]) ~= "function" then return nil end
+	local ok, r = pcall(unpack(t))
+	if not ok then printf("! webui_menu_options: %s", tostring(r)) return nil end
+	return r
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the WebUI tab (in the tree of ui_options: the native options show it too)
+
+local WINDOWS = { "main_menu", "options", "load", "save", "pda", "inventory", "trade", "loot" }
+
+function cur_mode() return webui and webui.mode and webui.mode() or "native" end
+function cur_paint() return get_console_cmd(0, "webui_paint") or "gpu" end
+function cur_preload() return tonumber(get_console_cmd(0, "webui_preload")) == 1 end
+function has_addons() return webui_kit_addons ~= nil end
+function open_addons() if webui_kit_addons then webui_kit_addons.open() end end
+
+local function window_ids()
+	local seen, out = {}, {}
+	local function add(id) if not seen[id] and id:find("^[%w_]+$") then seen[id] = true out[#out + 1] = id end end
+	for _, id in ipairs(WINDOWS) do add(id) end
+	local ok, w = pcall(webui_bridge.windows)
+	if ok and type(w) == "table" then
+		local more = {}
+		for id in pairs(w) do if type(id) == "string" then more[#more + 1] = id end end
+		table.sort(more)
+		for _, id in ipairs(more) do add(id) end
+	end
+	return out
+end
+
+-- the mode of one window: kept in axr_options.ltx by the options (no command reads one window), applied here
+function apply_window(id)
+	local v = axr_main.config:r_value(OPT, "webui/webui_windows/" .. id, 0) or "default"
+	if webui and webui.set_window_mode then webui.set_window_mode(id, v == "default" and "" or v) end
+end
+
+-- the engine's modes into axr_options.ltx (the console may have changed them)
+function sync_axr()
+	if not (webui and webui.window_mode) then return end
+	local changed = false
+	for _, id in ipairs(window_ids()) do
+		local m = webui.window_mode(id)
+		m = (m == nil or m == "") and "default" or m
+		local key = "webui/webui_windows/" .. id
+		if axr_main.config:r_value(OPT, key, 0) ~= m then
+			axr_main.config:w_value(OPT, key, m)
+			changed = true
+		end
+	end
+	if changed then axr_main.config:save() end
+end
+
+local function webui_tab()
+	local lst = function(key) return "webui_" .. key end
+	local main = {
+		{ id = "slide_webui", type = "title", text = "ui_mm_title_webui", align = "l", clr = { 255, 200, 200, 200 } },
+		{ id = "mode", type = "list", val = 0, cmd = "webui_mode", curr = { cur_mode },
+			content = { { "web", lst("web") }, { "native", lst("native") } } },
+		{ id = "paint", type = "list", val = 0, cmd = "webui_paint", curr = { cur_paint },
+			content = { { "gpu", lst("gpu") }, { "shared", lst("shared") }, { "cpu", lst("cpu") } } },
+		{ id = "preload", type = "check", val = 1, cmd = "webui_preload", curr = { cur_preload }, bool_to_num = true },
+		{ id = "line", type = "line" },
+		{ id = "addons", type = "button", functor = { open_addons }, precondition = { has_addons } },
+	}
+	local wins = { { id = "desc_windows", type = "desc", text = "ui_mm_desc_webui_windows" } }
+	for _, id in ipairs(window_ids()) do
+		wins[#wins + 1] = { id = id, type = "list", val = 0, def = "default", functor = { apply_window, id },
+			hint = has_tr("ui_mm_webui_window_" .. id) and ("webui_window_" .. id) or "webui_window_other",
+			content = { { "default", lst("default") }, { "web", lst("web") }, { "native", lst("native") } } }
+	end
+	return { id = "webui", gr = {
+		{ id = "webui_main", sh = true, gr = main },
+		{ id = "webui_windows", sh = true, gr = wins },
+	} }
+end
+
+function early_init()
+	if not (ui_options and ui_options.init_opt_base) or ui_options.__webui_tab then return end
+	ui_options.__webui_tab = true
+	local base = ui_options.init_opt_base
+	ui_options.init_opt_base = function(...)
+		base(...)
+		for _, top in ipairs(ui_options.options) do
+			if top.id == "webui" then return end
+		end
+		local ok, tab = pcall(webui_tab)
+		if not ok then printf("! webui_menu_options: the WebUI tab: %s", tostring(tab)) return end
+		safe(sync_axr)
+		table.insert(ui_options.options, tab)
+		if ui_options.init_opt_coder then ui_options.init_opt_coder() end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the model: a UIOptions made but never shown
+
+local model = nil
+local fake_owner = { ShowDialog = function() end, Show = function() end, SetMsg = function() end }
+local fake_box = { InitMessageBox = function() end, ShowDialog = function() end, SetText = function() end }
+
+local function get_model(fresh)
+	if fresh or not model then
+		if #ui_options.options == 0 then ui_options.init_opt_base() end
+		model = ui_options.UIOptions()
+		model.owner = fake_owner
+		model.message_box = fake_box
+	end
+	return model
+end
+
+local function hidden(v)
+	if v.precondition and not exec(v.precondition) then return true end
+	for j = 1, 10 do
+		local p = v["precondition_" .. j]
+		if not p then break end
+		if not exec(p) then return true end
+	end
+	return false
+end
+
+local function content_of(m, path, opt, v)
+	local c = safe(m.GetContent, m, path, opt, v) or {}
+	local out = {}
+	for i = 1, #c do
+		local key = c[i][2] or tostring(c[i][1])
+		local label = v.no_str and tr(key) or tr(tr("ui_mm_lst_" .. key))
+		out[#out + 1] = { value = c[i][1], label = label }
+	end
+	return out
+end
+
+local EDIT = { check = true, list = true, input = true, track = true, radio_h = true, radio_v = true, button = true }
+
+local function row_of(m, path, v)
+	local opt = v.id
+	local id = path .. SEP .. opt
+	local r = { id = id, type = v.type }
+	if v.type == "line" then return r end
+	if v.type == "title" or v.type == "desc" or v.type == "slide" then
+		r.text = v.text and tr(v.text) or ""
+		if v.type == "slide" then r.image = v.link end
+		return r
+	end
+	if v.type == "image" then r.image = v.link return r end
+	if not EDIT[v.type] then return nil end
+	local cap = (v.hint or (path .. "_" .. opt):gsub(SEP, "_"))
+	r.label = tr("ui_mm_" .. cap)
+	r.desc = has_tr("ui_mm_" .. cap .. "_desc")
+	r.restart, r.vid = v.restart or nil, v.vid or nil
+	if v.type == "button" then
+		r.native_only = v.functor_ui ~= nil and v.functor == nil
+		return r
+	end
+	r.val = v.val
+	local value = safe(m.GetValue, m, path, opt, v)
+	if v.type == "track" then
+		r.min, r.max, r.step, r.prec, r.no_str = v.min, v.max, v.step, v.prec, v.no_str or nil
+		if type(value) == "number" and v.min and v.max then value = clamp(value, v.min, v.max) end
+	elseif v.type == "input" then
+		r.min, r.max = v.min, v.max
+	elseif v.type == "list" or v.type == "radio_h" or v.type == "radio_v" then
+		r.content = content_of(m, path, opt, v)
+	end
+	r.value = value
+	r.cmd = v.cmd or nil
+	return r
+end
+
+local function node_of(m, path, g)
+	local p = path == "" and g.id or (path .. SEP .. g.id)
+	local n = { id = g.id, path = p, label = tr("ui_mm_menu_" .. g.id) }
+	if g.sh then
+		if g.precondition and not exec(g.precondition) then
+			n.hidden_text = g.output and tr(g.output) or ""
+			n.rows = {}
+			return n
+		end
+		if g.presets then
+			n.presets = {}
+			for _, ps in ipairs(g.presets) do n.presets[#n.presets + 1] = { id = ps, label = tr("ui_mm_prst_" .. ps) } end
+		end
+		n.keybinds = (p == "control/keybind") or nil
+		n.rows = {}
+		for _, v in ipairs(g.gr or {}) do
+			if type(v) == "table" and not hidden(v) then
+				local ok, r = pcall(row_of, m, p, v)
+				if ok and r then n.rows[#n.rows + 1] = r
+				elseif not ok then printf("! webui_menu_options: row %s/%s: %s", p, tostring(v.id), tostring(r)) end
+			end
+		end
+	else
+		n.kids = {}
+		for _, k in ipairs(g.gr or {}) do
+			if type(k) == "table" and k.id then n.kids[#n.kids + 1] = node_of(m, p, k) end
+		end
+	end
+	return n
+end
+
+-- the model is made once and kept (a UIOptions builds its XML: the costly part); the values are read again each time
+function tree()
+	local t0 = device():time_continual()
+	safe(sync_axr)
+	local m = get_model()
+	local tabs = {}
+	for _, g in ipairs(ui_options.options) do
+		if type(g) == "table" and g.id then tabs[#tabs + 1] = node_of(m, "", g) end
+	end
+	return { tabs = tabs, lua_ms = device():time_continual() - t0 }
+end
+
+-- an option by its full id (path/opt), only a real row of the tree
+local function option(id)
+	if type(id) ~= "string" or #id > 200 then return nil end
+	local parts = str_explode(id, SEP)
+	local level = ui_options.options
+	local v
+	for i = 1, #parts do
+		v = nil
+		for _, x in ipairs(level or {}) do
+			if type(x) == "table" and x.id == parts[i] then v = x break end
+		end
+		if not v then return nil end
+		level = v.gr
+	end
+	if not (v and v.type and EDIT[v.type]) then return nil end
+	local path = table.concat(parts, SEP, 1, #parts - 1)
+	return v, path, parts[#parts]
+end
+
+-- a value from the page as the option wants it (or nil: refused)
+local function coerce(v, path, opt, value)
+	if v.type == "button" then return nil end
+	if v.val == 1 then
+		if type(value) ~= "boolean" then return nil end
+		return value
+	end
+	if v.val == 2 then
+		value = tonumber(value)
+		if not value or value ~= value then return nil end
+		if v.min and v.max then value = clamp(value, v.min, v.max) end
+	else
+		if type(value) == "number" then value = tostring(value) end
+		if type(value) ~= "string" or #value > 256 or value:find("[%c;]") then return nil end
+	end
+	if v.type == "list" or v.type == "radio_h" or v.type == "radio_v" then
+		local c = safe(get_model().GetContent, get_model(), path, opt, v) or {}
+		for i = 1, #c do
+			if c[i][1] == value or tostring(c[i][1]) == tostring(value) then return c[i][1] end
+		end
+		return nil
+	end
+	return value
+end
+
+function apply(changes)
+	local m = get_model()
+	local res = { changed = 0, refused = {} }
+	for id, value in pairs(type(changes) == "table" and changes or {}) do
+		local v, path, opt = option(id)
+		local val = v and not hidden(v) and coerce(v, path, opt, value)
+		if val == nil then
+			res.refused[#res.refused + 1] = tostring(id)
+		else
+			m:CacheValue(path, opt, val, v)
+			res.changed = res.changed + 1
+			if v.restart then res.restart = true end
+			if v.vid then res.vid_restart = true end
+		end
+	end
+	if res.changed > 0 then
+		m.Keybinds_Shown = false
+		m:On_Accept() -- the native apply: axr, functors, console, cfg_save, on_option_change; vid_restart at the end
+	end
+	model = nil -- the next one reads the values again
+	return res
+end
+
+function defaults(path)
+	local m = get_model()
+	local out = {}
+	local g = option_group(path)
+	for _, v in ipairs(g and g.gr or {}) do
+		if type(v) == "table" and v.id and EDIT[v.type] and v.type ~= "button" and not hidden(v) then
+			local d = safe(m.GetDefaultValue, m, path, v.id, v)
+			if d ~= nil then out[path .. SEP .. v.id] = d end
+		end
+	end
+	return out
+end
+
+function option_group(path)
+	if type(path) ~= "string" then return nil end
+	local level, g = ui_options.options, nil
+	for _, p in ipairs(str_explode(path, SEP)) do
+		g = nil
+		for _, x in ipairs(level or {}) do if type(x) == "table" and x.id == p then g = x break end end
+		if not g then return nil end
+		level = g.gr
+	end
+	return g
+end
+
+local ini_pres = nil
+function preset(path, ps)
+	local g = option_group(path)
+	if not (g and g.presets) then return nil end
+	local known = false
+	for _, x in ipairs(g.presets) do if x == ps then known = true end end
+	if not known then return nil end
+	ini_pres = ini_pres or ini_file("presets\\includes.ltx")
+	if not ini_pres:section_exist(ps) then return nil end
+	local out = {}
+	for i = 0, ini_pres:line_count(ps) - 1 do
+		local _, id, value = ini_pres:r_line_ex(ps, i, "", "")
+		local v = option(id)
+		if v and not hidden(v) then
+			if v.val == 1 then value = (value == "true")
+			elseif v.val == 2 then value = tonumber(value) end
+			if value ~= nil then out[id] = value end
+		end
+	end
+	return out
+end
+
+function press(id)
+	local v = option(id)
+	if not v or v.type ~= "button" or hidden(v) or not v.functor then return false end
+	exec(v.functor)
+	return true
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- key bindings: the actions of ui_keybinding.xml (with the DXML edits of mods), the keys of the engine
+
+local function read_config(name)
+	local path = getFS():update_path("$game_config$", name)
+	local f = path and io.open(path, "rb")
+	if f then
+		local s = f:read("*a")
+		f:close()
+		return s
+	end
+	local r = getFS():r_open("$game_config$", name)
+	if not r then return nil end
+	local t = {}
+	while not r:r_eof() do t[#t + 1] = string.char(r:r_u8()) end
+	return table.concat(t)
+end
+
+local function with_dxml(name, s)
+	if not (dxml_core and slaxml and dxml_core.xml_object) then return s end
+	local ok, out = pcall(function()
+		local parser = slaxml.SLAXML()
+		local dom = parser:simple_dom(s, { stripWhitespace = true })
+		local obj = dxml_core.xml_object(name, s, dom)
+		SendScriptCallback("on_xml_read", name, obj, {})
+		return parser:simple_xml(dom)
+	end)
+	return ok and out or s
+end
+
+local actions_cache = nil
+local function actions()
+	if actions_cache then return actions_cache end
+	local s = read_config("ui\\ui_keybinding.xml")
+	if not s then return { groups = {}, known = {} } end
+	s = with_dxml("ui\\ui_keybinding.xml", s)
+	s = s:gsub("<!%-%-.-%-%->", "")
+	local groups, known = {}, {}
+	for gname, body in s:gmatch("<group%s+name%s*=%s*\"([^\"]+)\"[^>]*>(.-)</group>") do
+		local g = { id = gname, label = tr(gname), actions = {} }
+		for attrs in body:gmatch("<command([^>]*)/?>") do
+			local id = attrs:match("id%s*=%s*\"([^\"]+)\"")
+			local exe = attrs:match("exe%s*=%s*\"([^\"]+)\"")
+			if id and exe and exe:find("^[%w_]+$") then
+				g.actions[#g.actions + 1] = { id = exe, label = tr(id) }
+				known[exe] = true
+			end
+		end
+		if #g.actions > 0 then groups[#groups + 1] = g end
+	end
+	actions_cache = { groups = groups, known = known }
+	return actions_cache
+end
+
+-- action -> { primary, secondary }: the bind lines of a config file the engine writes (cfg_save to a file of its
+-- own: the bindings as they are now, both slots)
+local function bound_in(text)
+	local out = {}
+	for line in text:gmatch("[^\r\n]+") do
+		local cmd, a, k = line:match("^%s*(bind_?s?e?c?)%s+([%w_]+)%s+([%w_]+)")
+		if cmd == "bind" or cmd == "bind_sec" then
+			out[a] = out[a] or { "", "" }
+			out[a][cmd == "bind" and 1 or 2] = k
+		end
+	end
+	return out
+end
+
+local function current_binds()
+	local name = "webui_menu_binds"
+	exec_console_cmd("cfg_save " .. name)
+	local path = getFS():update_path("$app_data_root$", name .. ".ltx")
+	local f = path and io.open(path, "rb")
+	if not f then return {} end
+	local s = f:read("*a")
+	f:close()
+	os.remove(path)
+	return bound_in(s)
+end
+
+local function keys_from(bound)
+	local a = actions()
+	local groups = {}
+	for _, g in ipairs(a.groups) do
+		local ng = { id = g.id, label = g.label, actions = {} }
+		for _, x in ipairs(g.actions) do
+			local b = bound[x.id] or { "", "" }
+			ng.actions[#ng.actions + 1] = { id = x.id, label = x.label, keys = { b[1], b[2] } }
+		end
+		groups[#groups + 1] = ng
+	end
+	return { groups = groups }
+end
+
+function keys() return keys_from(current_binds()) end
+
+function keys_default()
+	local s = read_config("default_controls.ltx") or ""
+	return keys_from(bound_in(s))
+end
+
+function keys_apply(binds, reset)
+	local known = actions().known
+	if reset then exec_console_cmd("default_controls") end
+	local n = 0
+	for _, b in ipairs(type(binds) == "table" and binds or {}) do
+		local a, slot, key = b.action, tonumber(b.slot), b.key
+		if type(a) == "string" and known[a] and (slot == 0 or slot == 1) and type(key) == "string"
+			and (key == "" or key:find("^k[%w_]+$") or key:find("^mouse%d$")) then
+			if key == "" then
+				exec_console_cmd((slot == 0 and "unbind " or "unbind_sec ") .. a)
+			else
+				exec_console_cmd((slot == 0 and "bind " or "bind_sec ") .. a .. " " .. key)
+			end
+			n = n + 1
+		end
+	end
+	if n > 0 or reset then exec_console_cmd("cfg_save") end
+	return n
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
+local WRITES = { ["options.apply"] = true, ["options.press"] = true, ["options.keys_apply"] = true }
+
+function on_message(view, m, rep, permitted)
+	local t = m.type
+	if WRITES[t] and not permitted then return rep(false, "no permission " .. tostring(webui_menu.PERM.options)) end
+	local ok, r
+	if t == "options.tree" then ok, r = pcall(tree)
+	elseif t == "options.apply" then ok, r = pcall(apply, m.changes)
+	elseif t == "options.defaults" then ok, r = pcall(defaults, m.path)
+	elseif t == "options.preset" then ok, r = pcall(preset, m.path, m.preset)
+	elseif t == "options.press" then ok, r = pcall(press, m.id)
+	elseif t == "options.keys" then ok, r = pcall(keys)
+	elseif t == "options.keys_default" then ok, r = pcall(keys_default)
+	elseif t == "options.keys_apply" then ok, r = pcall(keys_apply, m.binds, m.reset == true)
+		if ok then r = { changed = r } end
+	else return end
+	if not ok then printf("! webui_menu_options: %s: %s", t, tostring(r)) end
+	rep(ok, ok and (r or {}) or r)
+end

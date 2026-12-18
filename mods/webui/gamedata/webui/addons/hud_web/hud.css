@@ -113,6 +113,9 @@ html:not(.hud-edit) .quick.is-empty { display: none; }
 /* -------------------------------------------------------------------------------------- slots for other addons */
 .hud-ext { display: flex; flex-direction: column; gap: 8px; }
 html:not(.hud-edit) .hud-ext:not(:has([data-widget])) { display: none; }
+/* hud.free: a box over the whole HUD; each widget in it is placed by the layout (position: absolute of .hud-el) */
+.hud-free { position: absolute; inset: 0; pointer-events: none; }
+.hud-free > .kit-slot { display: contents; }
 
 /* --------------------------------------------------------------------------------------------- the editor */
 /* in the editor every element shows, with stand-in content where there is no data */

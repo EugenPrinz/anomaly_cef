@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrEngine/webui_textures.h" // [ext:webui]
 #include "r4.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/fbasicvisual.h"
@@ -226,6 +227,8 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 			u32 vCount = fs->r_u32();
 			u32 vSize = D3DXGetDeclVertexSize(dcl, 0);
 			Msg("* [Loading VB] %d verts, %d Kb", vCount, (vCount * vSize) / 1024);
+			if (g_webui_load_pulse) // [ext:webui] a frame of the web loading screen when it is due
+				g_webui_load_pulse();
 
 			// Create and fill
 			//BYTE*	pData		= 0;
@@ -255,6 +258,8 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 		{
 			u32 iCount = fs->r_u32();
 			Msg("* [Loading IB] %d indices, %d Kb", iCount, (iCount * 2) / 1024);
+			if (g_webui_load_pulse) // [ext:webui]
+				g_webui_load_pulse();
 
 			// Create and fill
 			//BYTE*	pData		= 0;

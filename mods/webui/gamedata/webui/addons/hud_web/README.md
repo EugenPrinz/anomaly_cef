@@ -33,7 +33,9 @@
   окна `hud` — web (`webui_window hud web|native|default`, по умолчанию — общий `webui_mode`).
 - Тогда Lua прячет `Show(false)`: `ActorMenu.get_maingame().m_ui_hud_states` (полосы и патроны), `actor_status.HUD`,
   `item_artefact.HUD`. Миникарта, прицел, подсказки, новости, напарники остаются родными.
-- Иначе (native, нет CEF, страница не загрузилась или закрылась, смена уровня) Lua показывает ровно то, что сам спрятал.
+- Иначе (native, нет CEF, страница не загрузилась или закрылась, аддон выключен игроком — `webui_addon hud_web off`,
+  смена уровня) Lua показывает ровно то, что сам спрятал. Выключение и включение аддона ловится событием
+  `on_webui_event("", "addons", ...)` сразу, без перезапуска; при входе в уровень проверяется `webui.addon_enabled("hud_web")`.
   Хуков в движке нет.
 - Web-HUD виден только когда игра показывает свой HUD (`main_hud_shown()`: нет инвентаря, КПК, диалога, оптики) и
   игрок жив. Пока не виден — вьюха не рисуется (`webui.hidden`).
@@ -48,12 +50,20 @@
 - Хранится в хранилище аддона в сохранении (`game.storage` `layout`) и копией в `localStorage`: новое сохранение
   начинает с последней раскладки игрока.
 
+Туториалы (`kit/js/tutorial.js`): якоря `data-tut` — `hud.editor` (слой редактора, только пока он открыт), `hud.editor.panel`, `hud.editor.item` (рамка первого элемента — полосы здоровья), `hud.editor.reset`; события `kit:tut` на `document` — `hud.editor.open`, `hud.editor.close`, `hud.editor.move` (после перетаскивания), `hud.editor.resize` (колесо), `hud.editor.hide` (ПКМ/H). Esc в редакторе всегда снимает фокус движком и закрывает редактор.
+
 ## Для других модов
 
 - Lua: `webui_hud_web.set_marker(key, { id = obj_id } | { pos = vector }, { kind = "task"|"mate"|"poi", label = "..." })`,
   `webui_hud_web.remove_marker(key)`, `webui_hud_web.is_active()`, `webui_hud_web.edit()`.
 - JS: модуль аддона для страницы `hud` (`addon.ltx`: `module`, `pages = hud`) может положить виджет в слоты
   `hud.left` / `hud.right` (`kit.widget({ slot: 'hud.right', ... })`) — они тоже двигаются в редакторе.
+- Слот `hud.free`: каждый его виджет — отдельный элемент раскладки (своё место, размер, скрытие и сброс в редакторе;
+  хранится под id `w:<id виджета>`, в том числе пока аддон выключен). Первое место виджета:
+  `kit.widget({ id, slot: 'hud.free', layout: { ax, ay, x, y, s }, label, create })`, если кит отдаёт `layout`/`label`
+  в `kit.slots.widgets()`; иначе атрибуты корневого элемента виджета: `data-hud-layout='{"ax":"r","ay":"t","x":22,"y":300}'`,
+  `data-hud-label="Задания"`; иначе колонка справа сверху. `left/top/transform` корневого элемента задаёт раскладка —
+  оформлять его содержимое, не их.
 
 ## Протокол (Lua → страница, только при изменении)
 

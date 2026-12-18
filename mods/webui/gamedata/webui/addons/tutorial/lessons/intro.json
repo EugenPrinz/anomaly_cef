@@ -1,0 +1,59 @@
+{
+	"lessons": [
+		{
+			"id": "intro",
+			"page": "*",
+			"exclude": [
+				"hud",
+				"kit.showcase"
+			],
+			"order": -100,
+			"title": {
+				"ru": "Новый интерфейс",
+				"en": "The new interface"
+			},
+			"steps": [
+				{
+					"title": {
+						"ru": "Новый интерфейс игры",
+						"en": "The game's new interface"
+					},
+					"text": {
+						"ru": "Это окно сделано на **новой системе интерфейсов** (web): те же текстуры и раскладка, что у родных окон, но больше удобства — подсказки, поиск, перетаскивание, геймпад, аддоны интерфейса.",
+						"en": "This window runs on the **new interface system** (web): the same textures and layout as the native windows, with more comfort - tooltips, search, drag and drop, the gamepad, interface addons."
+					}
+				},
+				{
+					"title": {
+						"ru": "Что изменилось",
+						"en": "What changed"
+					},
+					"text": {
+						"ru": "Окна открываются теми же клавишами. Новые окна — **аддоны**: их можно выключить по одному, у опасных действий (менять инвентарь, деньги) игра сначала **спросит разрешение**.",
+						"en": "The windows open with the same keys. The new windows are **addons**: each can be switched off, and before a risky action (changing the inventory, money) the game **asks your permission** first."
+					}
+				},
+				{
+					"title": {
+						"ru": "Как вернуть родные окна",
+						"en": "How to go back to the native windows"
+					},
+					"text": {
+						"ru": "**Настройки → WebUI → Основное → Интерфейсы игры** — все окна сразу; **Настройки → WebUI → Окна** — по одному.\nИли консоль {kbd:~}: **webui_mode native** (обратно — **webui_mode web**), **webui_window inventory native**.\nВыключить аддон — главное меню → **Аддоны WebUI**.",
+						"en": "**Options → WebUI → General → Game interfaces** - all windows at once; **Options → WebUI → Windows** - one by one.\nOr the console {kbd:~}: **webui_mode native** (back: **webui_mode web**), **webui_window inventory native**.\nSwitch an addon off: main menu → **WebUI addons**."
+					}
+				},
+				{
+					"title": {
+						"ru": "Обучение",
+						"en": "Tutorial"
+					},
+					"text": {
+						"ru": "В окнах будут короткие уроки — их можно пропустить. {kbd:F1} в любом новом окне — список уроков этого окна, пройти заново или сбросить всё.",
+						"en": "Windows show short lessons - you can skip them. {kbd:F1} in any new window lists its lessons: play one again or reset them all."
+					}
+				}
+			]
+		}
+	]
+}

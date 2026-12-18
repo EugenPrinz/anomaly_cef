@@ -1,0 +1,170 @@
+/* item_compare: the hover card, the button and the compare window. Kit tokens with fallbacks (the demo grid has no
+   kit CSS). Everything is scoped to .icmp-*: the host page is not restyled. */
+.icmp-root {
+	--icmp-bg: var(--kit-bg-overlay, rgba(16, 18, 15, 0.97));
+	--icmp-bg2: var(--kit-bg-2, rgba(30, 34, 28, 0.92));
+	--icmp-line: var(--kit-line, rgba(214, 170, 76, 0.28));
+	--icmp-soft: var(--kit-line-soft, rgba(255, 255, 255, 0.08));
+	--icmp-text: var(--kit-text, #e8e2d0);
+	--icmp-muted: var(--kit-muted, #a59f8c);
+	--icmp-dim: var(--kit-dim, #6f6a5c);
+	--icmp-accent: var(--kit-accent, #d6aa4c);
+	--icmp-good: var(--kit-good, #8fbf5a);
+	--icmp-bad: var(--kit-bad, #d0583f);
+	--icmp-font: var(--kit-font, "Segoe UI", Roboto, Arial, sans-serif);
+	position: fixed;
+	inset: 0;
+	z-index: 95; /* under the kit layers (menus, toasts: 100+) */
+	pointer-events: none;
+	font-family: var(--icmp-font);
+	font-size: 14px;
+	color: var(--icmp-text);
+}
+.icmp-root > * { pointer-events: auto; }
+.icmp-muted { color: var(--icmp-muted); }
+
+/* ------------------------------------------------------------------------------------------------ the hover card */
+.icmp-root > .icmp-card {
+	pointer-events: none;
+	position: fixed;
+	left: 0;
+	top: 0;
+	min-width: 230px;
+	max-width: 380px;
+	padding: 8px 10px 6px;
+	background: var(--icmp-bg);
+	border: 1px solid var(--icmp-line);
+	border-radius: var(--kit-radius-sm, 4px);
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+	contain: layout paint;
+	z-index: 2;
+}
+.icmp-card[hidden] { display: none; }
+.icmp-card__head { display: flex; align-items: baseline; gap: 6px; padding-bottom: 5px; margin-bottom: 4px; border-bottom: 1px solid var(--icmp-soft); }
+.icmp-card__head b { color: var(--icmp-accent); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icmp-card__ico { color: var(--icmp-accent); }
+.icmp-card__vs { color: var(--icmp-muted); font-size: 12px; white-space: nowrap; }
+.icmp-card__rows { border-collapse: collapse; width: 100%; font-size: 13px; }
+.icmp-card__rows td { padding: 1px 4px; white-space: nowrap; }
+.icmp-card__rows .icmp-l { color: var(--icmp-muted); white-space: normal; width: 100%; padding-left: 0; }
+.icmp-card__rows .icmp-v { text-align: right; font-variant-numeric: tabular-nums; }
+.icmp-card__rows .icmp-o { text-align: right; color: var(--icmp-dim); font-variant-numeric: tabular-nums; }
+.icmp-card__rows .icmp-d { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; padding-right: 0; min-width: 52px; }
+.icmp-card__rows tr.is-extra .icmp-l { color: var(--icmp-dim); }
+.icmp-card__th td { color: var(--icmp-dim); font-size: 11px; text-align: right; }
+.icmp-card__same { color: var(--icmp-muted); font-size: 13px; padding: 2px 0; }
+.icmp-card__note { color: var(--kit-warn, #e0a030); font-size: 11px; margin-top: 4px; }
+.icmp-card__hint { color: var(--icmp-dim); font-size: 11px; margin-top: 5px; text-align: right; }
+.is-up { color: var(--icmp-good); }
+.is-down { color: var(--icmp-bad); }
+.is-eq { color: var(--icmp-dim); }
+
+/* -------------------------------------------------------------------------------------------------- the button */
+.icmp-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 10px;
+	font: inherit;
+	font-size: 13px;
+	color: var(--kit-text, #e8e2d0);
+	background: var(--kit-accent-soft, rgba(214, 170, 76, 0.14));
+	border: 1px solid var(--kit-line, rgba(214, 170, 76, 0.28));
+	border-radius: var(--kit-radius-sm, 4px);
+	cursor: pointer;
+	white-space: nowrap;
+}
+.icmp-badge:hover { background: var(--kit-accent-hover, rgba(214, 170, 76, 0.22)); }
+.icmp-badge b { color: var(--kit-accent, #d6aa4c); font-weight: 600; }
+.icmp-badge[hidden] { display: none; }
+.icmp-badge--float { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 96; font-family: var(--kit-font, "Segoe UI", Arial, sans-serif); }
+.icmp-badge--foot { margin-left: auto; }
+
+/* ----------------------------------------------------------------------------------------- the compare window */
+.icmp-win {
+	/* placed by view.js in px inside the viewport (left/top/width/max-height): no transform, no vw */
+	position: fixed;
+	left: 24px;
+	top: 24px;
+	width: 1200px;
+	max-height: calc(100% - 48px);
+	display: flex;
+	flex-direction: column;
+	background: var(--icmp-bg);
+	border: 1px solid var(--icmp-line);
+	border-radius: var(--kit-radius, 8px);
+	box-shadow: 0 10px 40px rgba(0, 0, 0, 0.7);
+}
+/* with 3D models: the window paints nothing behind the previews (the game draws the models under the page) */
+.icmp-win--3d { background: transparent; box-shadow: none; border-color: transparent; }
+.icmp-win--3d .icmp-win__head, .icmp-win--3d .icmp-win__foot, .icmp-win--3d .icmp-win__empty, .icmp-win--3d .icmp-win__load { background: var(--icmp-bg); }
+.icmp-win--3d .icmp-cell { background: var(--icmp-bg); }
+.icmp-win--3d .icmp-item { background: transparent; }
+.icmp-win--3d .icmp-item > :not(.icmp-prev) { background: var(--icmp-bg); }
+.icmp-win__head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--icmp-line);
+	border-radius: var(--kit-radius, 8px) var(--kit-radius, 8px) 0 0;
+}
+.icmp-win__title { display: flex; align-items: baseline; gap: 8px; font-size: 18px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.icmp-win__title > span:first-child { color: var(--icmp-accent); }
+.icmp-win__title .icmp-muted { font-size: 14px; }
+.icmp-win__tools { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.icmp-btn, .icmp-seg {
+	font: inherit;
+	font-size: 13px;
+	padding: 3px 10px;
+	color: var(--icmp-text);
+	background: var(--icmp-bg2);
+	border: 1px solid var(--icmp-soft);
+	border-radius: var(--kit-radius-sm, 4px);
+	cursor: pointer;
+}
+.icmp-btn:hover, .icmp-seg:hover { border-color: var(--icmp-line); }
+.icmp-seg.is-on { background: var(--kit-accent-soft, rgba(214, 170, 76, 0.14)); border-color: var(--icmp-accent); color: var(--icmp-accent); }
+.icmp-btn--x { padding: 3px 9px; margin-left: 8px; }
+.icmp-win__body { overflow-x: hidden; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+.icmp-heads { flex: none; border-bottom: 1px solid var(--icmp-line); }
+.icmp-win__foot { padding: 6px 14px; font-size: 12px; border-top: 1px solid var(--icmp-soft); border-radius: 0 0 var(--kit-radius, 8px) var(--kit-radius, 8px); }
+.icmp-win__empty, .icmp-win__load { padding: 40px; text-align: center; color: var(--icmp-muted); }
+
+.icmp-grid { display: grid; }
+.icmp-cell { padding: 4px 10px; border-bottom: 1px solid var(--icmp-soft); min-width: 0; }
+.icmp-corner { display: flex; align-items: flex-end; font-size: 12px; }
+.icmp-item { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 6px; border-bottom: 2px solid var(--icmp-c, var(--icmp-accent)); }
+.icmp-prev { position: relative; height: 120px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--icmp-soft); border-radius: var(--kit-radius-sm, 4px); background: rgba(0, 0, 0, 0.25); }
+.icmp-win--3d .icmp-prev { background: transparent; }
+.icmp-prev__img { max-width: 92%; max-height: 92%; object-fit: contain; image-rendering: auto; }
+.icmp-prev.kit-item--3d-on .icmp-prev__img { visibility: hidden; }
+.icmp-item__name { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 15px; line-height: 1.2; }
+.icmp-item__name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icmp-item__sub { display: flex; gap: 6px; font-size: 12px; color: var(--icmp-muted); }
+.icmp-tag { padding: 0 5px; border: 1px solid var(--icmp-soft); border-radius: 3px; color: var(--icmp-accent); }
+.icmp-tag--warn { color: var(--kit-warn, #e0a030); }
+.icmp-item__x { position: absolute; top: 12px; right: 14px; font: inherit; font-size: 12px; padding: 1px 6px; color: var(--icmp-muted); background: var(--icmp-bg); border: 1px solid var(--icmp-soft); border-radius: 3px; cursor: pointer; }
+.icmp-item__x:hover { color: var(--icmp-bad); border-color: var(--icmp-bad); }
+.icmp-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--icmp-c, var(--icmp-accent)); }
+.icmp-cat { padding-top: 10px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--icmp-accent); border-bottom-color: var(--icmp-line); }
+.icmp-label { color: var(--icmp-muted); font-size: 13px; display: flex; align-items: center; overflow-wrap: anywhere; }
+.icmp-val { position: relative; display: flex; flex-wrap: wrap; overflow-wrap: anywhere; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; font-size: 14px; }
+.icmp-val.is-neg .icmp-val__t { color: var(--icmp-bad); }
+.icmp-val.is-best .icmp-val__t { color: var(--icmp-good); font-weight: 700; }
+.icmp-val.is-best .icmp-val__t::after { content: " ★"; font-size: 11px; color: var(--icmp-accent); }
+.icmp-val__d { font-size: 12px; margin-left: auto; }
+.icmp-bar { position: absolute; left: 10px; right: 10px; bottom: 2px; height: 2px; background: var(--icmp-soft); }
+.icmp-bar::after { content: ""; position: absolute; inset: 0; background: var(--icmp-c, var(--icmp-accent)); transform-origin: left; transform: scaleX(var(--f, 0)); opacity: 0.8; }
+.icmp-radar { display: flex; justify-content: center; padding: 6px 0 10px; }
+.icmp-radar__wrap { display: flex; align-items: center; gap: 24px; }
+.icmp-radar__svg { width: 320px; height: 320px; overflow: visible; }
+.icmp-radar__ring { fill: none; stroke: var(--icmp-soft); stroke-width: 1; }
+.icmp-radar__axis { stroke: var(--icmp-soft); stroke-width: 1; }
+.icmp-radar__label { fill: var(--icmp-muted); font-size: 12px; font-family: var(--icmp-font); }
+.icmp-radar__shape { fill: var(--icmp-c); fill-opacity: 0.16; stroke: var(--icmp-c); stroke-width: 2; stroke-linejoin: round; }
+.icmp-radar__legend { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.icmp-radar__legend > div { display: flex; align-items: center; gap: 6px; }
+
+/* the demo grid's own menu */
+#menu .icmp-demo-btn { display: block; width: 100%; text-align: left; }

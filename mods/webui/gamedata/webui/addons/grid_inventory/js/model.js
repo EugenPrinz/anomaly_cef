@@ -17,6 +17,7 @@ export const DEFAULT_CFG = {
 	rig_by_weight: { 2: '1x2', 5: '1x2, 1x2', 12: '1x2, 1x2, 2x2', 20: '1x2, 1x2, 1x2, 2x2', 30: '1x2, 1x2, 1x2, 1x2, 2x2', 999: '1x2, 1x2, 1x2, 1x2, 2x2, 2x2' },
 	stack: { max: '5', categories: 'consumable, misc', never: '' },
 	autoplace: { ammo: 'rig, pockets, backpack', consumable: 'rig, pockets, backpack', default: 'backpack, rig, pockets' },
+	box: { default: '8x12', stalker: '8x8', monster: '4x3', inv_backpack: '8x10' },
 };
 
 // a tiny ltx reader: [section], key = value, ; comments (no inheritance, no includes)
@@ -57,6 +58,7 @@ export function makeConfig(ltx) {
 		stackCats: new Set(list(c.stack.categories)),
 		stackNever: new Set(list(c.stack.never)),
 		autoplace: Object.fromEntries(Object.entries(c.autoplace).map(([k, v]) => [k, list(v)])),
+		box: map(c.box),
 	};
 }
 const pick = (table, weight) => {
@@ -113,11 +115,20 @@ export function stackKey(it, inf, cfg) {
 
 export const emptyMem = () => ({ p: {}, s: {}, b: {}, o: [] });
 
+// the grid of a container of the world (a stash, a box, a body): by its section, else by its kind (containers.ltx [box])
+export function boxGrid(cfg, sec, kind) {
+	const g = cfg.box.get(sec) || cfg.box.get(kind) || cfg.box.get('default') || [{ w: 8, h: 8 }];
+	return g.length ? g : [{ w: 8, h: 8 }];
+}
+
 // the owner of a grid key ('pack:12#0' -> '12'; 'pockets#0' -> null)
 export const ownerOf = (gk) => { const m = /^(?:pack|rig):(\d+)#/.exec(gk || ''); return m ? m[1] : null; };
 export const ckeyOf = (gk) => String(gk).replace(/#\d+$/, '');
 
-// S: { items, mem, cfg, info(sec) -> inf, beltMax, live, fresh (Map id -> ms: placements of items about to come) }
+// S: { items, mem, cfg, info(sec) -> inf, beltMax, live, fresh (Map id -> ms: placements of items about to come),
+//      recent (Map container owner id -> ms it was last seen: its contents wait 3 s for it instead of moving),
+//      roots: [{ key, kind, grids }] (default: the actor's pockets and lining), nested = true (backpacks / outfits
+//      have grids), equip = true (slots and belt), order(it) -> [container names] (default: cfg.autoplace) }
 export function solve(S) {
 	const { mem, cfg } = S;
 	const now = Date.now();
@@ -147,22 +158,25 @@ export function solve(S) {
 		});
 		res.containers.set(key, c);
 	};
-	addContainer('pockets', 'pockets', null, cfg.pockets);
-	addContainer('lining', 'lining', null, cfg.lining);
-	for (const it of items) {
-		const spec = containerSpec(it, info(it), cfg);
-		if (spec && spec.grids.length) addContainer(spec.key, spec.kind, it, spec.grids);
+	const roots = S.roots || [{ key: 'pockets', kind: 'pockets', grids: cfg.pockets }, { key: 'lining', kind: 'lining', grids: cfg.lining }];
+	for (const r of roots) addContainer(r.key, r.kind, null, r.grids);
+	if (S.nested !== false) {
+		for (const it of items) {
+			const spec = containerSpec(it, info(it), cfg);
+			if (spec && spec.grids.length) addContainer(spec.key, spec.kind, it, spec.grids);
+		}
 	}
+	const equip = S.equip !== false;
 
 	// ----- slots and belt
 	const ruck = [];
 	const beltItems = [];
 	for (const it of items) {
 		const id = String(it.id);
-		if (it.slot != null) {
+		if (equip && it.slot != null) {
 			if (!res.slots.has(it.slot)) { res.slots.set(it.slot, it); res.where.set(id, { kind: 'slot', slot: it.slot }); continue; }
 		}
-		if (it.belt) { beltItems.push(it); continue; }
+		if (equip && it.belt) { beltItems.push(it); continue; }
 		ruck.push(it);
 	}
 	const beltLen = Math.max(S.beltMax || 0, beltItems.length);
@@ -183,11 +197,17 @@ export function solve(S) {
 
 	// ----- stacks: member -> head (both in the ruck, the same stack key, at most stackMax)
 	const ruckIds = new Map(ruck.map((it) => [String(it.id), it]));
-	const sk = new Map(ruck.map((it) => [String(it.id), stackKey(it, info(it), cfg)]));
+	// a stored place of another object (X-Ray reuses the ids of released objects): forgotten
+	for (const it of ruck) {
+		const e = mem.p[it.id];
+		if (e && e[4] && e[4] !== it.sec) { delete mem.p[it.id]; delete mem.s[it.id]; res.changed = true; }
+	}
+	const plain = (it) => (equip ? it : { ...it, slot: undefined, belt: undefined });
+	const sk = new Map(ruck.map((it) => [String(it.id), stackKey(plain(it), info(it), cfg)]));
 	const groups = new Map(); // old head id -> [member items]
 	for (const [m, hd] of Object.entries(mem.s)) {
 		const mi = ruckIds.get(m);
-		if (!mi) { if (S.live) { delete mem.s[m]; res.changed = true; } continue; }
+		if (!mi) { if (S.live && !(S.fresh && S.fresh.get(m) > now)) { delete mem.s[m]; res.changed = true; } continue; }
 		if (!sk.get(m)) { delete mem.s[m]; res.changed = true; continue; }
 		if (!groups.has(hd)) groups.set(hd, []);
 		groups.get(hd).push(mi);
@@ -263,7 +283,7 @@ export function solve(S) {
 	// ----- new items: join a stack, else the first free spot by the autoplace order, else "no room"
 	const worn = (slot) => res.slots.get(slot);
 	const gridsOf = (name) => {
-		if (name === 'pockets' || name === 'lining') return res.containers.get(name)?.grids || [];
+		if (name !== 'backpack' && name !== 'rig') return res.containers.get(name)?.grids || [];
 		if (name === 'backpack') { const b = worn(13); return (b && res.containers.get(`pack:${b.id}`)?.grids) || []; }
 		if (name === 'rig') { const o = worn(7); return (o && res.containers.get(`rig:${o.id}`)?.grids) || []; }
 		return [];
@@ -279,6 +299,14 @@ export function solve(S) {
 	rest.sort((a, b) => (b.w * b.h) - (a.w * a.h) || a.id - b.id);
 	for (const it of rest) {
 		const id = String(it.id);
+		// its container was here a moment ago (it moves between owners, a push is half way): wait, keep the place
+		const e = mem.p[id];
+		const eo = e && !res.grids.has(e[0]) ? ownerOf(e[0]) : null;
+		if (eo && S.recent && S.recent.get(eo) > now - 3000) {
+			res.overflow.push({ it, members: res.heads.get(id) || [] });
+			res.where.set(id, { kind: 'over', waiting: true });
+			continue;
+		}
 		const key = sk.get(id);
 		// join a stack of the same items that has room (on a grid)
 		if (key) {
@@ -316,7 +344,7 @@ export function solve(S) {
 			}
 			if (joined) continue;
 		}
-		const order = cfg.autoplace[it.cat] || cfg.autoplace.default || ['backpack', 'rig', 'pockets'];
+		const order = S.order ? S.order(it) : (cfg.autoplace[it.cat] || cfg.autoplace.default || ['backpack', 'rig', 'pockets']);
 		let done = false;
 		for (const name of order) {
 			for (const gk of gridsOf(name)) {
@@ -328,7 +356,7 @@ export function solve(S) {
 			if (done) break;
 		}
 		if (!done) {
-			if (mem.p[id] && S.live && !res.grids.has(mem.p[id][0])) { delete mem.p[id]; res.changed = true; }
+
 			res.overflow.push({ it, members: res.heads.get(id) || [] });
 			res.where.set(id, { kind: 'over' });
 		}
@@ -345,7 +373,7 @@ export function solve(S) {
 		for (const id of Object.keys(mem.b)) if (!res.byId.has(id)) { delete mem.b[id]; res.changed = true; }
 		for (const id of Object.keys(mem.p)) {
 			const it = res.byId.get(id);
-			if (it && (it.slot != null || it.belt)) { delete mem.p[id]; res.changed = true; }
+			if (equip && it && (it.slot != null || it.belt)) { delete mem.p[id]; res.changed = true; }
 		}
 		const o = mem.o.filter((id) => res.containers.has(`pack:${id}`) || res.containers.has(`rig:${id}`));
 		if (o.length !== mem.o.length) { mem.o = o; res.changed = true; }
@@ -391,12 +419,24 @@ export function contentsOf(res, ownerId) {
 }
 
 // the stored form of mem (compact) and back
-export function packMem(mem) { return { v: 1, p: mem.p, s: mem.s, b: mem.b, o: mem.o }; }
+// v2: a place carries the section of its item ([grid, x, y, turn, section]): an id the game gave to another object
+// since (ids of released objects are reused) does not inherit it. byId: the items now (their sections)
+export function packMem(mem, byId) {
+	const p = {};
+	for (const [k, e] of Object.entries(mem.p)) {
+		const sec = byId?.get(k)?.sec || e[4];
+		p[k] = sec ? [e[0], e[1], e[2], e[3] ? 1 : 0, sec] : [e[0], e[1], e[2], e[3] ? 1 : 0];
+	}
+	return { v: 2, p, s: mem.s, b: mem.b, o: mem.o };
+}
 export function unpackMem(v) {
 	const m = emptyMem();
-	if (!v || typeof v !== 'object' || v.v !== 1) return m;
+	if (!v || typeof v !== 'object' || (v.v !== 1 && v.v !== 2)) return m;
 	if (v.p && typeof v.p === 'object') for (const [k, a] of Object.entries(v.p)) {
-		if (Array.isArray(a) && typeof a[0] === 'string' && Number.isInteger(a[1]) && Number.isInteger(a[2])) m.p[k] = [a[0], a[1], a[2], a[3] ? 1 : 0];
+		if (Array.isArray(a) && typeof a[0] === 'string' && Number.isInteger(a[1]) && Number.isInteger(a[2])) {
+			m.p[k] = [a[0], a[1], a[2], a[3] ? 1 : 0];
+			if (typeof a[4] === 'string' && a[4]) m.p[k].push(a[4]);
+		}
 	}
 	if (v.s && typeof v.s === 'object') for (const [k, h] of Object.entries(v.s)) if (k !== String(h)) m.s[k] = String(h);
 	if (v.b && typeof v.b === 'object') for (const [k, i] of Object.entries(v.b)) if (Number.isInteger(i)) m.b[k] = i;

@@ -1,0 +1,19 @@
+; [ext:webui] tutorial: the lessons of the game's web interfaces - a BUILT-IN addon (it ships with the webui build).
+; The engine of the lessons is the kit's (kit/js/tutorial.js, attached by kit.boot in every page); this addon is only
+; the content: lessons as JSON, declared in [tutorial] below - the same format any addon uses for its own lessons
+; (docs\webui\addon_api.md, «Обучение»). Switched off (the addons manager, webui_addon tutorial off): no lessons of the
+; game at all; the lessons of other addons still show. See README.md.
+
+[addon]
+name        = Обучение
+version     = 1.0
+author      = webui
+priority    = 0
+requires    = 2
+builtin     = 1
+description = Уроки новых интерфейсов: вступление при первом запуске, инвентарь, КПК, HUD, менеджер аддонов, сравнение предметов, бартер. F1 в окне — уроки этого окна.
+; no permissions: the lessons only read the page (reading needs nothing); progress goes through the kit's own Lua
+permissions =
+
+[tutorial]
+lessons = lessons/intro.json, lessons/inventory.json, lessons/pda.json, lessons/hud.json, lessons/addons.json, lessons/compare.json, lessons/barter.json

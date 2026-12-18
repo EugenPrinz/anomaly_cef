@@ -6,6 +6,10 @@
 
 #define STENCIL_CULL 0
 
+// [ext:webui] Layers\xrRenderDX10\webui_preview.cpp
+bool webui_displace_active();
+void webui_displace_draw(ref_geom& quad);
+
 void CRenderTarget::DoAsyncScreenshot()
 {
 	//	Igor: screenshot will not have postprocess applied.
@@ -459,7 +463,7 @@ void CRenderTarget::phase_combine()
 	BOOL bDistort = RImplementation.o.distortion_enabled; // This can be modified
 	{
 		u32 count = RImplementation.mapDistort.size() + RImplementation.mapHUDDistort.size();
-		if ((count < 1 && !_menu_pp))
+		if ((count < 1 && !_menu_pp && !webui_displace_active())) // [ext:webui] a page's displacement map
 		{
 			bDistort = FALSE;
 		}
@@ -484,6 +488,7 @@ void CRenderTarget::phase_combine()
 			//CHK_DX(HW.pDevice->Clear	( 0L, NULL, D3DCLEAR_TARGET, color_rgba(127,127,0,127), 1.0f, 0L));
 			RImplementation.r_dsgraph_render_distort();
 			if (g_pGamePersistent) g_pGamePersistent->OnRenderPPUI_PP(); // PP-UI
+			webui_displace_draw(g_combine); // [ext:webui] a page's displacement map
 		}
 	}
 

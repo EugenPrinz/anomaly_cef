@@ -46,11 +46,13 @@ crlf(path("webui", "kit", "js", "api_catalog.js"))
 
 -- game.d.ts ----------------------------------------------------------------------------------------------------------
 local ARG = { int = "number", number = "number", bool = "boolean", string = "string", section = "string", key = "string",
-	window = "string", object = "ObjectRef", own_item = "ObjectRef", item = "ObjectRef", container = "ContainerRef", json = "unknown" }
+	window = "string", object = "ObjectRef", own_item = "ObjectRef", item = "ObjectRef", container = "ContainerRef", json = "unknown",
+	names = "string[]", fx = "ScreenFx" }
 local RET = {
 	["{x, y, z}"] = "Vec3", ["{year, month, day, hour, min, sec}"] = "GameTime", ["{name, perm, kind, allowed}[]"] = "ApiEntry[]",
 	["{id, page}[]"] = "{ id: string; page: string }[]", ["ActorState"] = "ActorState", ["Item"] = "Item", ["Item[]"] = "Item[]",
-	["any"] = "unknown", ["true"] = "true",
+	["any"] = "unknown", ["true"] = "true", ["ItemStats"] = "ItemStats", ["TalkState"] = "TalkState",
+	["{[key]: number|string|null}"] = "Record<string, number | string | null>",
 }
 local function ret_type(r)
 	if RET[r] then return RET[r] end
@@ -128,6 +130,20 @@ export type ContainerRef = 'actor' | number | GameObject | string;
 export interface Item { id: number; sec: string; name: string; short?: string; cat: string; w: number; h: number; weight?: number; cost?: number;
 	cond?: number; count?: number; uses?: number; max_uses?: number; mag?: { n: number; max: number }; upg?: number; slot?: number; belt?: boolean;
 	quest?: boolean; desc?: string; upgrades?: { sec: string; name: string }[]; }
+/** screen.fx_set: the engine's parametric post-process (numbers clamped: -1..1, noise fps 1..60, blur/gray 0..1). */
+export interface ScreenFx { duality?: { h?: number; v?: number }; noise?: { intensity?: number; grain?: number; fps?: number }; blur?: number; gray?: number;
+	color_base?: { r?: number; g?: number; b?: number }; color_gray?: { r?: number; g?: number; b?: number }; color_add?: { r?: number; g?: number; b?: number }; }
+/** talk.state: the talk as the native talk window has it (the engine's mirror). log: only entries with n > from_n. */
+export interface TalkState { open: boolean; npc?: number; actor?: number; mode?: 'topics' | 'dialog'; trade?: boolean; upgrade?: boolean;
+	can_break?: boolean; osoznanie?: boolean; covered?: boolean; seq?: number;
+	log?: { n: number; who: 'actor' | 'npc' | 'icon'; name: string; text: string; caption?: string; texture?: string; templ?: string }[];
+	questions?: { id: string; text: string; num: number; final: boolean }[]; }
+/** item.stats: what the native item tooltip shows (utils_ui.UIInfoItem), the same numbers. */
+export interface ItemStatRow { key: string; index: number; name: string; track: boolean; value: number; bar?: number; num?: number;
+	text: string; neg: boolean; sign_inverse: boolean; magnitude: number; unit: string; sign: boolean; sign_inverse_txt: boolean; }
+export interface ItemStats { group: 'weapon' | 'outfit' | 'artefact' | 'booster' | 'backpack' | null; slot?: number; rows: ItemStatRow[];
+	ammo?: { sec: string; name: string; k_hit: number; k_ap: number; buck_shot: number }[];
+	addons?: Record<'scope' | 'silencer' | 'gl', { status: 0 | 1 | 2; on: boolean; name?: string }>; }
 export interface ActorState { name: string; community: string; community_name: string; rank: string; reputation: number; hp: number; stamina: number;
 	radiation: number; bleeding: number; psy: number; satiety: number; thirst: number; sleep: number; money: number; weight: number; max_weight: number;
 	overweight: boolean; level: string; level_id: string; time: string; alive: boolean; }
@@ -182,6 +198,7 @@ export interface Game {
 	/** Storage of this addon in the save game. */
 	storage: Ns_storage;
 	level: Ns_level; ini: Ns_ini; alife: Ns_alife; news: Ns_news; ui: Ns_ui; api: Ns_api;
+	screen: Ns_screen; camera: Ns_camera; sound: Ns_sound; container: Ns_container; talk: Ns_talk;
 	translate_string: Ns_game['translate_string']; get_game_time: Ns_game['get_game_time']; time: Ns_game['time'];
 	/** The kit's inventory action ('use' | 'drop' | 'move' | 'equip' | 'unequip' | 'unload'). */
 	act(action: string, id: number, extra?: object): Promise<{ ok: boolean; error?: string }>;

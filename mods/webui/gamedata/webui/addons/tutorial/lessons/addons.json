@@ -1,0 +1,76 @@
+{
+	"lessons": [
+		{
+			"id": "addons.manager",
+			"page": "kit.addons",
+			"order": 10,
+			"title": {
+				"ru": "Аддоны WebUI",
+				"en": "WebUI addons"
+			},
+			"steps": [
+				{
+					"target": [
+						"@addons.list",
+						".am-list"
+					],
+					"title": {
+						"ru": "Аддоны интерфейса",
+						"en": "Interface addons"
+					},
+					"text": {
+						"ru": "Каждое новое окно и виджет HUD — аддон. Здесь видно, что он добавляет и что ему разрешено.",
+						"en": "Each new window and HUD widget is an addon. Here you see what it adds and what it may do."
+					}
+				},
+				{
+					"target": [
+						"@addons.toggle",
+						".am-head .kit-check",
+						".am-head"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Включить и выключить",
+						"en": "On and off"
+					},
+					"text": {
+						"ru": "Переключатель выключает аддон целиком: его окна станут родными, виджеты пропадут. Ничего из игры не теряется.",
+						"en": "The switch turns the whole addon off: its windows become the native ones, its widgets go. Nothing of the game is lost."
+					}
+				},
+				{
+					"target": [
+						"@addons.perms",
+						".am-perms"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Разрешения",
+						"en": "Permissions"
+					},
+					"text": {
+						"ru": "Опасные действия (менять инвентарь, деньги, создавать предметы): **спрашивать** — игра спросит при первом использовании, **разрешено**, **запрещено**. Меняются сразу.",
+						"en": "Risky actions (change the inventory, money, spawn items): **ask** - the game asks the first time, **allowed**, **denied**. They change at once."
+					}
+				},
+				{
+					"target": [
+						"@addons.apply",
+						".am-pending",
+						".am-note"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Применить",
+						"en": "Apply"
+					},
+					"text": {
+						"ru": "Включение и выключение копятся и применяются кнопкой «Применить» — одной перезагрузкой всех окон.",
+						"en": "Switching on and off waits for Apply - all windows reload once."
+					}
+				}
+			]
+		}
+	]
+}

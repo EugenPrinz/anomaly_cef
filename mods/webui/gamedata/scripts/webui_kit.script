@@ -219,6 +219,22 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- inventories
 
+-- what may hold items (and, the persons, money): the actor, a stalker (traders too, alive or dead), an inventory box.
+-- Decided by the TYPE, never by pcall: some engine methods (money()) dereference an inventory owner without a check,
+-- an access violation no pcall catches. Anything else (monsters, plain objects) holds nothing here.
+-- a person: a stalker or a trader (traders - Sidorovich, Barman... - have a class of their own, not IsStalker)
+function is_person(o)
+	return o ~= nil and (IsStalker(o) or (IsTrader and IsTrader(o))) and true or false
+end
+
+function holder_kind(o)
+	if not o then return nil end
+	if o:id() == AC_ID then return "actor" end
+	if IsInvbox(o) then return "box" end
+	if is_person(o) then return "stalker" end
+	return nil
+end
+
 local function kind_of(owner)
 	if owner:id() == AC_ID then return "actor" end
 	if IsInvbox(owner) then return "box" end
@@ -232,8 +248,10 @@ local function owner_info(owner)
 	local name
 	if kind == "box" then
 		name = tr(SYS_GetParam(0, owner:section(), "inv_name") or "st_stash")
-	else
+	elseif holder_kind(owner) then
 		name = safe(function() return owner:character_name() end) or owner:name()
+	else
+		name = owner:name()
 	end
 	return { id = owner:id(), name = name, kind = kind }
 end
@@ -245,7 +263,7 @@ function inventory(owner, opts)
 	-- what the actor or a stalker wears: { [id] = slot, active = id of the item in hands } -> item.slot, item.active
 	-- (a page hides an NPC's worn outfit / weapon in hand from a trade, shows the actor's slots)
 	local equipped
-	local person = owner:id() == AC_ID or IsStalker(owner)
+	local person = owner:id() == AC_ID or is_person(owner)
 	if person then
 		equipped = { actor = owner:id() == AC_ID }
 		for i = 1, 13 do
@@ -261,17 +279,19 @@ function inventory(owner, opts)
 		local ok, t = pcall(item, obj, opts, equipped)
 		if ok and t then items[#items + 1] = t end
 	end
-	if IsInvbox(owner) then
+	local hk = holder_kind(owner)
+	if hk == "box" then
 		owner:iterate_inventory_box(add, owner)
-	else
+	elseif hk then
 		owner:iterate_inventory(add, owner)
-	end
+	end -- (anything else holds nothing: no engine call on it)
 	local t = { owner = owner_info(owner), items = items }
-	if owner:id() == AC_ID then
+	if hk == "actor" then
 		t.money = db.actor:money()
 		t.weight, t.max_weight = weights()
 	else
-		t.money = safe(function() return owner:money() end) or 0
+		-- money() only on a person: on a box or a monster the engine dereferences a null inventory owner
+		t.money = (hk == "stalker") and (safe(function() return owner:money() end) or 0) or 0
 		local w = 0
 		for _, it in ipairs(items) do w = w + (it.weight or 0) end
 		t.weight = round(w, 2)
@@ -351,6 +371,8 @@ function act(view, a, trusted)
 		if to_id == parent:id() then return true end
 		local to = obj_by_id(to_id)
 		if not to then return false, "no such target" end
+		-- both sides must be able to hold items (a trade event to anything else is not safe)
+		if not holder_kind(parent) or not holder_kind(to) then return false, "not a container" end
 		parent:transfer_item(obj, to)
 	elseif what == "equip" then
 		if parent:id() ~= AC_ID then return false, "not the actor's" end
@@ -809,7 +831,7 @@ function open_showcase()
 	-- the box (or the body) under the crosshair is "box" for the page
 	forbid(VIEW_SHOWCASE)
 	local target = safe(level.get_target_obj)
-	if target and (IsInvbox(target) or (IsStalker(target) and not target:alive())) then
+	if target and (IsInvbox(target) or (is_person(target) and not target:alive())) then
 		allow(VIEW_SHOWCASE, target:id(), "box")
 	end
 	-- the models of the items are drawn in the HUD pass, with the hands: the hands go away while it is open

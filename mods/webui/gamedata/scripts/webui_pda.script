@@ -1,0 +1,1318 @@
+-- [ext:webui] The PDA of the game as a web page: the built-in addon webui\addons\pda\ (its addon.ltx: [windows] pda).
+--
+-- The native PDA (CUIPdaWnd, pda.script, ui_pda_*_tab) is not touched: this script only decides, where the game opens
+-- the PDA, whether the web page or the native window opens (webui_bridge.open_window / webui_bridge.route("pda")), and
+-- gives the page its data. `webui_window pda native`, `webui_mode native`, no CEF or a broken page -> the native PDA.
+--
+-- Open points (all the ways the game opens the PDA):
+--   the PDA key (kACTIVE_JOBS) and the map key (kCUSTOM20)  on_before_key_press: the engine does not see the key when
+--                                                           the web PDA takes it (2D; 3D with an engine before
+--                                                           webui.pda_screen: the device is put away, the PDA is flat)
+--   the 3D PDA (g_3d_pda on, webui.pda_screen)              the device comes into the hands as usual; when its window
+--                                                           shows, the page becomes its screen (webui.pda_screen); it
+--                                                           closes the native way, the close button puts it away
+--   anything else (scripts: ShowDialog, activate_slot(8))   a check each update: the native PDA (or the PDA device in
+--                                                           the hands) while the window is routed to the web is put
+--                                                           away and the web PDA opens on its tab
+--   a tab the page does not have (eptEncyclopedia, eptRadio, the tabs of mods) opens in the native PDA on purpose
+--   (pda.native): it stays native until it closes
+--
+-- Messages (only the page of the game, webui_bridge.source(view) == "core", may change anything):
+--   page -> Lua  pda.hello                      -> pda.state, pda.tasks, pda.map, pda.marks (+ pda.decl/pda.spots when the map is on)
+--                pda.map_on {on}                the map is seen: spots and the actor are pushed (1 s / 0.2 s)
+--                pda.tab {id}                   remembered for the next open
+--                pda.task_active {id}           the active task
+--                pda.spot_click {id, lvl, type} like a left click on a native spot
+--                pda.menu {rid, id, lvl, x, z, hint}  the right-click menu of the map: the items of the mods
+--                                             (map_spot_menu_add_property, on_map_right_click) -> pda.menu {rid, items}
+--                pda.menu_click {rid, n}        map_spot_menu_property_clicked of that item
+--                pda.mark_add {lvl, x, z, text} / pda.mark_del {id} / pda.mark_rename {id, text}   user marks
+--                pda.native {tab}               this tab in the native PDA
+--                pda.typing {on}                a text field has the keyboard: the PDA key types, does not close
+--                pda.get {what}                 -> pda.data {what, data}: relations, contacts, ranking, logs
+--                pda.close
+--   Lua -> page  pda.state {tab, tabs, battery, time, date, level, dbg}, pda.clock {time, date, battery}
+--                pda.tasks {active, list, finished}, pda.map {global, levels, level}, pda.decl {types},
+--                pda.spots {full?, set, del}, pda.actor {lvl, x, z, h}, pda.marks {list}, pda.show {tab}
+
+local VIEW = "pda"
+local WINDOW = "pda"
+local PAGE = "addons/pda/index.html"  -- registered by its addon.ltx; registered here only if the registry has none
+local ADDON = "pda"                    -- the folder of the built-in addon: the sender of its pages
+
+local shown = false          -- the web PDA is on the screen
+local screen3d = false       -- ... on the screen of the 3D PDA in the hands (webui.pda_screen)
+local screen_failed = false  -- the page could not go on the 3D PDA this time: native until its window goes
+local loaded_page = nil      -- the page in the view (kept loaded, hidden, between opens)
+local last_tab = "eptTasks"
+local map_on = false         -- the map of the page is seen
+local typing = false
+local native_pass = false    -- a native PDA opened on purpose (a tab the page does not have)
+local native_seen = false
+local native_until = 0       -- native_pass ends by itself if the native PDA never showed by then
+
+local sent_spots = {}        -- key -> "x z hint" of the last pushed spots
+local sent_decl = {}         -- spot type -> true (the page knows it)
+local last_actor = ""
+local last_tasks = ""
+local next_spots, next_actor, next_tasks, next_clock, next_check, next_guard = 0, 0, 0, 0, 0, 0
+
+local marks = {}             -- user marks: { id, lvl, x, z, text }
+local mark_seq = 0
+local finished = {}          -- the last finished tasks: { id, title, state = "completed"|"fail", time }
+local FINISHED_MAX = 60
+local news_log = {}          -- news seen since this script runs (until the engine gives the registry)
+local NEWS_MAX = 300
+
+local menus = {}             -- rid -> { proxy, items, id, lvl }
+local pinned = {}            -- ids of the pinned tasks (shown on the HUD by an addon), in the save
+local PIN_MAX = 3
+local pin_flash = {}         -- pinned tasks that just ended: { id, title, state, till }
+local decl                   -- spot type -> its look (below)
+
+local function dbg() return webui and webui.debug and webui.debug() end
+local function log(fmt, ...) if dbg() then printf("%s", string.format(fmt, ...)) end end
+
+local function safe(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if ok then return v end
+	log("! webui_pda: %s", tostring(v))
+end
+
+local function tr(s)
+	if type(s) ~= "string" or s == "" then return "" end
+	return game.translate_string(s)
+end
+
+local function r1(v) return math.floor((tonumber(v) or 0) * 10 + 0.5) / 10 end
+
+local function send(t)
+	if webui.is_open(VIEW) then webui_bridge.send(VIEW, t) end
+end
+
+local function time_str(ct)
+	if not ct then return "" end
+	return safe(function() return ct:dateToString(game.CTime.DateToDay) .. " " .. ct:timeToString(game.CTime.TimeToMinutes) end) or ""
+end
+
+-- a server object by a numeric id only (a native crash is not caught by a pcall, so no odd ids reach the engine)
+local function se_obj(id)
+	if type(id) ~= "number" or id < 0 or id >= 65535 then return nil end
+	local sim = alife()
+	return sim and sim:object(id)
+end
+
+local function level_of(id)
+	local se = se_obj(id)
+	if not se then return nil end
+	local gg, vid = game_graph(), se.m_game_vertex_id
+	if not (gg and vid and gg:valid_vertex_id(vid)) then return nil end
+	return safe(function() return alife():level_name(gg:vertex(vid):level_id()) end)
+end
+
+local function name_of(id)
+	local se = se_obj(id)
+	if not se then return "" end
+	local n = safe(function() return se:character_name() end)
+	if n and n ~= "" then return n end
+	return tr(se:name())
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- tasks
+
+local function task_list()
+	local list = {}
+	local tm = task_manager and task_manager.get_task_manager and task_manager.get_task_manager()
+	local active
+	if not (tm and tm.task_info and db.actor) then return list, nil end
+	for id, tsk in pairs(tm.task_info) do
+		local t = db.actor:get_task(id, true)
+		if t then
+			local target = tsk.current_target
+			local se = se_obj(target)
+			local e = {
+				id = id,
+				title = tr(t:get_title() or tsk.current_title or ""),
+				descr = tr(tsk.current_descr or ""),
+				icon = t:get_icon_name() or tsk.icon or "",
+				story = t:get_type() == task.storyline,
+				prior = t:get_priority() or 0,
+				time = time_str(tsk.inited_time),
+				giver = tsk.task_giver_id and name_of(tsk.task_giver_id) or "",
+			}
+			if tsk.wait_time and tsk.wait_time > 0 and tsk.inited_time then
+				local left = tsk.wait_time - (safe(function() return game.get_game_time():diffSec(tsk.inited_time) end) or 0)
+				if left > 0 then e.left = math.floor(left) end
+			end
+			for _, pid in ipairs(pinned) do if pid == id then e.pinned = true end end
+			if se then
+				e.target = target
+				e.lvl = level_of(target)
+				e.x, e.z = r1(se.position.x), r1(se.position.z)
+			end
+			if db.actor:is_active_task(t) then
+				e.active = true
+				active = id
+			end
+			list[#list + 1] = e
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.story ~= b.story then return a.story end
+		if a.prior ~= b.prior then return a.prior > b.prior end
+		return a.id < b.id
+	end)
+	return list, active
+end
+
+local function push_tasks(force)
+	local list, active = task_list()
+	local parts = { tostring(active) }
+	for _, e in ipairs(list) do
+		parts[#parts + 1] = table.concat({ e.id, e.title, e.descr, tostring(e.target), tostring(e.x), tostring(e.z) }, "|")
+	end
+	local key = table.concat(parts, "\n") .. "#" .. #finished .. "#" .. table.concat(pinned, ",")
+	if not force and key == last_tasks then return end
+	last_tasks = key
+	send({ type = "pda.tasks", active = active, list = list, finished = finished })
+end
+
+local function set_active_task(id)
+	if type(id) ~= "string" or not db.actor then return end
+	local t = db.actor:get_task(id, true)
+	if t then db.actor:set_active_task(t) end
+	push_tasks(true)
+end
+
+-- the SDK event tasks_changed { reason: pin|update|completed|fail, id } (webui_kit_api.register_event, kit 1b)
+local function tasks_changed(reason, id)
+	if webui_kit_api and webui_kit_api.emit_event and (not webui_kit_api.has_listeners or webui_kit_api.has_listeners("tasks_changed")) then
+		safe(webui_kit_api.emit_event, "tasks_changed", { reason = reason, id = id })
+	end
+end
+
+local function on_task(tsk, state)
+	local id = safe(function() return tsk:get_id() end)
+	if state ~= task.completed and state ~= task.fail then
+		next_tasks = 0
+		tasks_changed("update", id)
+		return
+	end
+	if not id then return end
+	table.insert(finished, 1, { id = id, title = tr(tsk:get_title() or id), state = state == task.completed and "completed" or "fail",
+		time = time_str(game.get_game_time()) })
+	while #finished > FINISHED_MAX do table.remove(finished) end
+	for i, pid in ipairs(pinned) do
+		if pid == id then
+			table.remove(pinned, i)
+			pin_flash[#pin_flash + 1] = { id = id, title = finished[1].title, state = finished[1].state, till = time_global() + 6000 }
+			break
+		end
+	end
+	next_tasks = 0
+	tasks_changed(finished[1].state, id)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- pinned tasks (the HUD addon task_tracker reads them through the SDK: tasks.pinned)
+
+local function pin(id, on)
+	if type(id) ~= "string" or not db.actor or not db.actor:get_task(id, true) then return false, "no such task" end
+	for i, pid in ipairs(pinned) do if pid == id then table.remove(pinned, i) break end end
+	if on then
+		if #pinned >= PIN_MAX then return false, "at most " .. PIN_MAX .. " pinned tasks" end
+		pinned[#pinned + 1] = id
+	end
+	next_tasks = 0
+	tasks_changed("pin", id)
+	return true
+end
+
+-- the camera heading -> the angle to a point, degrees: 0 ahead, 90 right, -90 left
+local function rel_dir(dx, dz)
+	local cam = safe(function() return device().cam_dir end)
+	if not cam then return nil end
+	local atan2 = math.atan2 or math.atan
+	local a = math.deg(atan2(dx, dz) - atan2(cam.x, cam.z))
+	a = (a + 540) % 360 - 180
+	return math.floor(a + 0.5)
+end
+
+local function pinned_tasks()
+	local list, active = task_list()
+	local by = {}
+	for _, e in ipairs(list) do by[e.id] = e end
+	local out = {}
+	local here = level.name()
+	local p = db.actor:position()
+	for i = #pinned, 1, -1 do if not by[pinned[i]] then table.remove(pinned, i) end end
+	for _, id in ipairs(pinned) do
+		local e = by[id]
+		local stage = e.descr:gsub("%%c%[[^%]]*%]", ""):gsub("\\n", "\n"):match("^%s*([^\n]*)") or ""
+		local t = { id = id, title = e.title, stage = stage, story = e.story, active = e.id == active or nil, left = e.left,
+			lvl = e.lvl, lvl_name = e.lvl and tr(e.lvl) or nil }
+		if e.target and e.lvl == here then
+			local o = level.object_by_id(e.target)
+			local tp = o and o:position()
+			local x, z = tp and tp.x or e.x, tp and tp.z or e.z
+			if x then
+				t.dist = math.floor(math.sqrt((x - p.x) ^ 2 + (z - p.z) ^ 2) + 0.5)
+				t.dir = rel_dir(x - p.x, z - p.z)
+			end
+		end
+		out[#out + 1] = t
+	end
+	local now, ended = time_global(), {}
+	for i = #pin_flash, 1, -1 do
+		if pin_flash[i].till < now then table.remove(pin_flash, i)
+		else ended[#ended + 1] = { id = pin_flash[i].id, title = pin_flash[i].title, state = pin_flash[i].state } end
+	end
+	return { list = out, ended = ended, max = PIN_MAX }
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the maps: game_maps_single.ltx and [level_map] of each levels\<level>\level.ltx (read once)
+
+local map_data
+
+local function vec4(s)
+	if type(s) ~= "string" then return nil end
+	local t = {}
+	for n in s:gmatch("[%-%d%.]+") do t[#t + 1] = tonumber(n) end
+	if #t >= 4 then return { t[1], t[2], t[3], t[4] } end
+end
+
+local function tex_path(s) return type(s) == "string" and s:gsub("\\", "/"):lower() or nil end
+
+-- a text file of the game file system (loose or in the archives); nil when it is not there
+local function read_text(root, name)
+	local fs = getFS()
+	if not fs:exist(root, name) then return nil end
+	local path = fs:update_path(root, name)
+	local f = path and io.open(path, "rb")
+	if f then
+		local s = f:read("*a")
+		f:close()
+		return s
+	end
+	local r = fs:r_open(root, name)
+	if not r then return nil end
+	-- in an archive: 4 bytes a call (a call of the engine per byte made the first PDA open take seconds)
+	local t, chr, floor = {}, string.char, math.floor
+	local n = r:r_elapsed()
+	for i = 1, floor(n / 4) do
+		local v = r:r_u32()
+		t[i] = chr(v % 256, floor(v / 256) % 256, floor(v / 65536) % 256, floor(v / 16777216) % 256)
+	end
+	while not r:r_eof() do t[#t + 1] = chr(r:r_u8()) end
+	return table.concat(t)
+end
+
+-- one section of an ltx text as { key = value } (no engine ini object: an ini_file on a level.ltx
+-- crashed in section_exist - an access violation that a pcall does not catch)
+local function ltx_section(text, sect)
+	if type(text) ~= "string" then return nil end
+	local out
+	for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+		line = line:gsub("\r", ""):gsub(";.*$", "")
+		local s = line:match("^%s*%[([^%]]+)%]")
+		if s then
+			if out then break end
+			if s:lower() == sect then out = {} end
+		elseif out then
+			local k, v = line:match("^%s*([^=%s]+)%s*=%s*(.-)%s*$")
+			if k then out[k:lower()] = v:gsub('^"(.*)"$', "%1") end
+		end
+	end
+	return out
+end
+
+local function level_map_of(name)
+	if type(name) ~= "string" or not name:match("^[%w_%-]+$") then return nil end
+	return ltx_section(read_text("$game_levels$", name .. "\\level.ltx"), "level_map")
+end
+
+local function build_map()
+	local g, levels = {}, {}
+	if not getFS():exist("$game_config$", "game_maps_single.ltx") then return { global = g, levels = levels } end
+	local gi = ini_file("game_maps_single.ltx")
+	if not gi then return { global = g, levels = levels } end
+	if gi:section_exist("global_map") then
+		g.tex = tex_path(gi:r_string_ex("global_map", "texture"))
+		g.bound = vec4(gi:r_string_ex("global_map", "bound_rect"))
+		g.max_zoom = gi:r_float_ex("global_map", "max_zoom") or 6
+	end
+	if not gi:section_exist("level_maps_single") then return { global = g, levels = levels } end
+	local n = gi:line_count("level_maps_single")
+	for i = 0, n - 1 do
+		local _, name = gi:r_line("level_maps_single", i, "", "")
+		if name and name ~= "" and gi:section_exist(name) then
+			local rect = vec4(gi:r_string_ex(name, "global_rect"))
+			local lm = rect and level_map_of(name)
+			if lm then
+				local bound = vec4(lm.bound_rect)
+				local tex = tex_path(lm.texture)
+				if bound and tex then
+					levels[#levels + 1] = { id = name, name = tr(name), tex = tex, bound = bound, rect = rect }
+				end
+			end
+		end
+	end
+	return { global = g, levels = levels }
+end
+
+local function push_map()
+	if not map_data then
+		local t0 = os.clock()
+		map_data = safe(build_map) or { global = {}, levels = {} }
+		log("~ webui_pda: %d level maps (%.0f ms)", #map_data.levels, (os.clock() - t0) * 1000)
+	end
+	send({ type = "pda.map", global = map_data.global, levels = map_data.levels, level = level.name(),
+		actor_decl = decl("actor_location_p") or decl("actor_location") or nil })
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- spot declarations: configs\ui\map_spots(_16).xml (+ its includes), with the DXML changes of the mods
+
+local decl_xml        -- name -> { attr = {}, kids = { node }, text }
+
+local function read_config(name)
+	return read_text("$game_config$", name)
+end
+
+-- the DXML edits of the mods (as the engine gets them when it reads the file)
+local function with_dxml(name, s)
+	if not (dxml_core and slaxml and dxml_core.xml_object) then return s end
+	local out = safe(function()
+		local parser = slaxml.SLAXML()
+		local dom = parser:simple_dom(s, { stripWhitespace = true })
+		local obj = dxml_core.xml_object(name, s, dom)
+		SendScriptCallback("on_xml_read", name, obj, {})
+		return parser:simple_xml(dom)
+	end)
+	return out or s
+end
+
+-- a small XML reader: top-level elements by name (the spot files have no namespaces, CDATA or entities to speak of)
+local function parse_xml(s, into)
+	s = s:gsub("<!%-%-.-%-%->", "")
+	local root = { kids = {} }
+	local stack = { root }
+	for close, tag, attrs, self_close, text in s:gmatch("<(/?)([%w_%.:]+)([^>]-)(/?)>([^<]*)") do
+		local top = stack[#stack]
+		if close == "/" then
+			if #stack > 1 then table.remove(stack) end
+			top = stack[#stack]
+			if text:find("%S") then top.tail = text end
+		else
+			local node = { name = tag, attr = {}, kids = {} }
+			for k, v in attrs:gmatch("([%w_]+)%s*=%s*[\"']([^\"']*)[\"']") do node.attr[k] = v end
+			top.kids[#top.kids + 1] = node
+			if self_close ~= "/" then
+				stack[#stack + 1] = node
+				local tt = text:match("^%s*(.-)%s*$")
+				if tt ~= "" then node.text = tt end
+			end
+		end
+	end
+	local base = root.kids[1] and root.kids[1].name == "map_spots" and root.kids[1].kids or root.kids
+	for _, node in ipairs(base) do into[node.name] = node end
+end
+
+local function load_decl_xml()
+	decl_xml = {}
+	local t0 = os.clock()
+	local main = "ui\\map_spots_16.xml"
+	local s = read_config(main)
+	if not s then main = "ui\\map_spots.xml"; s = read_config(main) end
+	if not s then return end
+	local files = { { main, s } }
+	for inc in s:gmatch('#include%s+"([^"]+)"') do
+		local x = read_config(inc)
+		if x then files[#files + 1] = { inc, x } end
+	end
+	local t1 = os.clock()
+	for i = #files, 1, -1 do
+		safe(parse_xml, with_dxml(files[i][1], files[i][2]), decl_xml)
+	end
+	log("~ webui_pda: map spot declarations: %d files, read %.0f ms, DXML + parse %.0f ms", #files, (t1 - t0) * 1000,
+		(os.clock() - t1) * 1000)
+end
+
+local function kid(node, name)
+	for _, k in ipairs(node.kids) do if k.name == name then return k end end
+end
+
+local function num(v) return tonumber(v) end
+
+-- a <texture> node -> { tex = region id | file, rect = {x,y,w,h} (file), color = {r,g,b,a} }
+local function texture_of(node)
+	local t = node and kid(node, "texture")
+	if not (t and t.text) then return nil end
+	local out = { tex = t.text:gsub("\\", "/") }
+	local a = t.attr
+	if a.width and a.height then out.rect = { num(a.x) or 0, num(a.y) or 0, num(a.width), num(a.height) } end
+	if a.r or a.g or a.b or a.a then
+		out.color = { num(a.r) or 255, num(a.g) or 255, num(a.b) or 255, num(a.a) or 255 }
+	end
+	return out
+end
+
+local function box_of(n)
+	local a = n.attr
+	return { num(a.x) or 0, num(a.y) or 0, num(a.width) or 0, num(a.height) or 0 }
+end
+
+local function decl_of(spot_type)
+	if not decl_xml then load_decl_xml() end
+	local node = decl_xml[spot_type]
+	if not node then return false end
+	local lm = kid(node, "level_map")
+	local cx = kid(node, "complex_spot")
+	local ref = lm or cx
+	if not (ref and ref.attr.spot) then return false end
+	local sn = decl_xml[ref.attr.spot]
+	if not sn then return false end
+	local a = sn.attr
+	local d = { w = num(a.width) or 0, h = num(a.height) or 0, heading = a.heading == "1" or nil,
+		hint = node.attr.hint, level = num(a.location_level) }
+	local t = texture_of(sn)
+	if t then d.tex, d.rect, d.color = t.tex, t.rect, t.color end
+	if cx then
+		local ti = kid(sn, "top_icon")
+		local tt = ti and texture_of(ti)
+		if tt then d.icon = { box = box_of(ti), tex = tt.tex, rect = tt.rect, color = tt.color } end
+	end
+	local sb = kid(sn, "static_border")
+	local bt = sb and texture_of(sb)
+	if bt then d.border = { box = box_of(sb), tex = bt.tex, rect = bt.rect, color = bt.color, blink = sb.attr.light_anim ~= nil or nil } end
+	if not d.tex and not d.icon then return false end
+	return d
+end
+
+local decl_cache = {}
+decl = function(spot_type)
+	local d = decl_cache[spot_type]
+	if d == nil then
+		d = safe(decl_of, spot_type) or false
+		decl_cache[spot_type] = d
+	end
+	return d
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- spots
+
+local function current_spots()
+	local out = {}
+	local all = level.map_get_all_object_spots and level.map_get_all_object_spots() or {}
+	for _, s in ipairs(all) do
+		local st = s.spot_type
+		-- the actor: pda.actor (more often, with the heading)
+		if st and s.id ~= AC_ID and decl(st) then
+			local key = s.id .. ":" .. st
+			out[key] = { k = key, id = s.id, type = st, lvl = s.level_name, x = r1(s.x), z = r1(s.z),
+				hint = (s.hint and s.hint ~= "" and s.hint ~= "disable_hint") and tr(s.hint) or nil }
+		end
+	end
+	return out
+end
+
+local function push_spots(full)
+	local now = current_spots()
+	local set, del, types = {}, {}, {}
+	for key, s in pairs(now) do
+		local sig = s.x .. " " .. s.z .. " " .. tostring(s.hint) .. " " .. tostring(s.lvl)
+		if full or sent_spots[key] ~= sig then
+			set[#set + 1] = s
+			sent_spots[key] = sig
+			if not sent_decl[s.type] then
+				sent_decl[s.type] = true
+				types[s.type] = decl(s.type)
+			end
+		end
+	end
+	for key in pairs(sent_spots) do
+		if not now[key] then
+			del[#del + 1] = key
+			sent_spots[key] = nil
+		end
+	end
+	if next(types) then send({ type = "pda.decl", types = types }) end
+	if full or #set > 0 or #del > 0 then send({ type = "pda.spots", full = full or nil, set = set, del = del }) end
+end
+
+local function push_actor(force)
+	local p = db.actor:position()
+	local d = db.actor:direction()
+	local h = math.floor(math.deg((math.atan2 or math.atan)(d.x, d.z)) + 0.5)
+	local lvl = level.name()
+	local key = lvl .. r1(p.x) .. " " .. r1(p.z) .. " " .. h
+	if not force and key == last_actor then return end
+	last_actor = key
+	send({ type = "pda.actor", lvl = lvl, x = r1(p.x), z = r1(p.z), h = h })
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- user marks (in the save)
+
+local function push_marks() send({ type = "pda.marks", list = marks }) end
+
+local function clean_text(s)
+	if type(s) ~= "string" then return nil end
+	s = s:gsub("[%c]", " "):gsub("%%c%[", "%%c ["):sub(1, 80)
+	return s
+end
+
+local function mark_add(m)
+	local x, z = tonumber(m.x), tonumber(m.z)
+	if not (x and z and type(m.lvl) == "string" and #m.lvl <= 64 and m.lvl:find("^[%w_]+$")) then return end
+	if #marks >= 200 then return end
+	mark_seq = mark_seq + 1
+	marks[#marks + 1] = { id = mark_seq, lvl = m.lvl, x = r1(x), z = r1(z), text = clean_text(m.text) or "" }
+	push_marks()
+end
+
+local function mark_find(id)
+	id = tonumber(id)
+	for i, m in ipairs(marks) do if m.id == id then return m, i end end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the right-click menu of the map: the same callbacks the native map calls, with a stand-in for CUIPropertiesBox
+
+local menu_seq = 0
+
+local function item_proxy(item)
+	local text = { GetText = function() return item.label end }
+	return { GetTextItem = function() return text end, GetTAG = function() return item.tag or 0 end }
+end
+
+local function new_proxy(menu)
+	local p = {}
+	function p:AddItem(text, tag) menu.items[#menu.items + 1] = { label = tostring(text or ""), tag = tonumber(tag) } return item_proxy(menu.items[#menu.items]) end
+	function p:AddHeader(text) return self:AddItem(text) end
+	function p:RemoveAll() menu.items = {} end
+	function p:GetItemsCount() return #menu.items end
+	function p:GetSelectedItem() return menu.selected and item_proxy(menu.selected) or nil end
+	function p:Show() end
+	function p:Hide() end
+	function p:AutoUpdateSize() end
+	return p
+end
+
+local function menu_open(view, m)
+	local rid = tonumber(m.rid)
+	local lvl = type(m.lvl) == "string" and m.lvl or level.name()
+	local id = tonumber(m.id)
+	if id and (id < 0 or id > 65535) then id = nil end
+	local x, z = tonumber(m.x) or 0, tonumber(m.z) or 0
+	if x ~= x or z ~= z or math.abs(x) > 1e5 or math.abs(z) > 1e5 then x, z = 0, 0 end
+	menu_seq = menu_seq + 1
+	local menu = { items = {}, id = id or 65535, lvl = lvl }
+	menu.proxy = new_proxy(menu)
+	local prop = pda and pda.map_spot_property
+	if id and id ~= 65535 then
+		if prop then prop.id, prop.level_name = id, lvl end
+		safe(SendScriptCallback, "map_spot_menu_add_property", menu.proxy, id, lvl, m.hint or "")
+	end
+	-- a click anywhere on the map (callbacks_gameobject: on_map_right_click)
+	local y = 0
+	local lvid, gvid = 4294967295, 65535 -- no script call maps a level vertex to a game vertex
+	if lvl == level.name() then
+		local pos = vector():set(x, db.actor:position().y, z)
+		lvid = level.vertex_id(pos)
+		if lvid and lvid < 4294967295 then y = level.vertex_position(lvid).y end
+	end
+	local map_table = { level_name = lvl, pos = vector():set(x, y, z), global_map_pos = vector():set(0, 0, 0),
+		object_id = id or 65535, hint = m.hint, lvid = lvid, gvid = gvid }
+	if prop then prop.id, prop.level_name = id or 65535, lvl end
+	safe(SendScriptCallback, "on_map_right_click", menu.proxy, map_table)
+	menus[rid or menu_seq] = menu
+	local items = {}
+	for i, it in ipairs(menu.items) do items[i] = { n = i, label = it.label } end
+	send({ type = "pda.menu", rid = rid, items = items })
+end
+
+local function menu_click(m)
+	local menu = menus[tonumber(m.rid)]
+	menus = {}
+	local item = menu and menu.items[tonumber(m.n)]
+	if not item then return end
+	menu.selected = item
+	local prop = pda and pda.map_spot_property
+	if prop then prop.id, prop.level_name = menu.id, menu.lvl end
+	safe(SendScriptCallback, "map_spot_menu_property_clicked", menu.proxy, menu.id, menu.lvl, item.label, item.tag)
+	next_spots = 0
+end
+
+local function spot_click(m)
+	local id = tonumber(m.id)
+	if not id then return end
+	-- a task target: that task becomes active (as CUIMapWnd::SpotSelected does)
+	local tm = task_manager.get_task_manager()
+	for tid, tsk in pairs(tm.task_info or {}) do
+		if tsk.current_target == id then set_active_task(tid) break end
+	end
+	if pda and pda.map_spot_selected then safe(pda.map_spot_selected, id, m.lvl, m.type)
+	else safe(SendScriptCallback, "on_map_spot_selected", id, m.lvl, m.type) end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the other tabs (step 3)
+
+local TABS = {
+	{ id = "eptTasks", caption = "pda_btn_quests", web = true },
+	{ id = "eptRanking", caption = "pda_btn_ranking", web = true },
+	{ id = "eptRelations", caption = "pda_btn_relations", web = true },
+	{ id = "eptContacts", caption = "pda_btn_contacts", web = true },
+	{ id = "eptEncyclopedia", caption = "pda_btn_encyclopedia" },
+	{ id = "eptRadio", caption = "pda_btn_radio" },
+	{ id = "eptLogs", caption = "pda_btn_logs", web = true },
+}
+
+local function tab_list()
+	local out = {}
+	for _, t in ipairs(TABS) do out[#out + 1] = { id = t.id, label = tr(t.caption), web = t.web or nil } end
+	-- the tabs of mods (pda_dynamic_tabs): native
+	if pda_dynamic_tabs and pda_dynamic_tabs.build_extra_tabs then
+		local fake = {}
+		function fake:AddTab(id, caption, after)
+			local e = { id = id, label = caption, after = after ~= "" and after or nil }
+			local pos = #out + 1
+			if e.after then for i, t in ipairs(out) do if t.id == e.after then pos = i + 1 end end end
+			table.insert(out, pos, e)
+		end
+		function fake:SetTabIcon() end
+		safe(pda_dynamic_tabs.build_extra_tabs, fake)
+	end
+	return out
+end
+
+local function battery()
+	local p = db.actor:item_in_slot(8)
+	return p and r1(p:condition() * 100) / 100 or 0
+end
+
+local function clock()
+	local t = game.get_game_time()
+	return string.format("%02d:%02d", level.get_time_hours(), level.get_time_minutes()),
+		safe(function() return t:dateToString(game.CTime.DateToDay) end) or ""
+end
+
+local function push_state(tab)
+	local time, date = clock()
+	send({ type = "pda.state", tab = tab or last_tab, tabs = tab_list(), battery = battery(), time = time, date = date,
+		level = level.name(), level_name = tr(level.name()), dbg = dbg() or nil })
+end
+
+local function push_clock()
+	local time, date = clock()
+	send({ type = "pda.clock", time = time, date = date, battery = battery() })
+end
+
+local GET = {}
+
+local function icon_of(s)
+	if type(s) ~= "string" or s == "" then return "ui\\ui_noise" end
+	return s
+end
+
+local function good(v, hi, lo) if v >= hi then return "good" elseif v <= lo then return "bad" end return "mid" end
+
+-- the ranking tab: the actor, the statistics (pda_ranking_16.xml stat_info, values pda.get_stat), the achievements
+-- (achievements.ltx, unlocked ones), the top of the stalkers (pda.coc_rankings_*)
+local stat_captions
+local function stat_list()
+	if not stat_captions then
+		stat_captions = {}
+		local s = read_config("ui\\pda_ranking_16.xml") or read_config("ui\\pda_ranking.xml")
+		local tree = {}
+		if s then safe(parse_xml, s, tree) end
+		local info = tree.w and kid(tree.w, "stat_info") or tree.stat_info
+		if not info and tree.w == nil then
+			-- the root <w> is not map_spots: parse_xml keeps the top level
+			for _, n in pairs(tree) do if n.name == "w" then info = kid(n, "stat_info") end end
+		end
+		for _, n in ipairs(info and info.kids or {}) do
+			if n.name == "stat" then
+				local t = kid(n, "text")
+				stat_captions[#stat_captions + 1] = t and t.text or ""
+			end
+		end
+	end
+	local out = {}
+	for i, cap in ipairs(stat_captions) do
+		out[i] = { caption = tr(cap), value = tostring(safe(pda.get_stat, i - 1) or "") }
+	end
+	return out
+end
+
+GET.ranking = function()
+	local a = db.actor
+	local actor = {
+		name = a:character_name(), icon = icon_of(safe(pda.coc_rankings_set_icon, 0) or a:character_icon()),
+		comm = tr(get_actor_true_community and get_actor_true_community() or a:character_community()),
+		rank = a:character_rank(), rank_name = tr("st_rank_" .. (safe(ranks.get_obj_rank_name, a) or "")),
+		rep = a:character_reputation(), rep_name = tr(safe(utils_obj.get_reputation_name, a:character_reputation()) or ""),
+	}
+	local ach = {}
+	local n = ini_sys:section_exist("achievements") and ini_sys:line_count("achievements") or 0
+	for i = 0, n - 1 do
+		local _, sec = ini_sys:r_line("achievements", i, "", "")
+		if sec and ini_sys:section_exist(sec) and not ini_sys:r_bool_ex(sec, "ignore", false) then
+			ach[#ach + 1] = { id = sec, name = tr(ini_sys:r_string_ex(sec, "name")), desc = tr(ini_sys:r_string_ex(sec, "desc")),
+				hint = tr(ini_sys:r_string_ex(sec, "hint")), icon = ini_sys:r_string_ex(sec, "icon") or "",
+				on = safe(game_achievements.has_achievement, sec) and true or false }
+		end
+	end
+	local top = {}
+	local size = safe(pda.get_rankings_array_size) or 100
+	for i = 1, size + 1 do
+		if safe(pda.coc_rankings_can_show, i) then
+			top[#top + 1] = { name = safe(pda.coc_rankings_set_name, i) or "", descr = safe(pda.coc_rankings_set_description, i) or "",
+				hint = safe(pda.coc_rankings_set_hint, i) or "", icon = icon_of(safe(pda.coc_rankings_set_icon, i)),
+				actor = safe(pda.coc_rankings_show_border, i) and true or nil }
+		end
+	end
+	return { actor = actor, stats = stat_list(), achievements = ach, top = top }
+end
+
+-- the relations tab: the factions of ui_pda_relations_tab (with the actor's own swapped in), goodwill to the actor,
+-- the relations between them, the squad of the actor
+GET.relations = function()
+	local list = { "stalker", "dolg", "freedom", "csky", "ecolog", "killer", "army", "bandit", "monolith" }
+	local comm = get_actor_true_community and get_actor_true_community() or db.actor:character_community()
+	if comm == "renegade" then list[9] = "renegade" elseif comm == "greh" then list[8] = "greh" elseif comm == "isg" then list[9] = "isg" end
+	local FR, EN = game_relations.FRIENDS or 1000, game_relations.ENEMIES or -1000
+	local factions, matrix, goodwill = {}, {}, {}
+	for i, f in ipairs(list) do
+		factions[i] = { id = f, name = tr(f) }
+		local gw = relation_registry.community_goodwill(f, AC_ID) or 0
+		local lvl = gw >= 2000 and 5 or gw >= 1500 and 4 or gw >= 1000 and 3 or gw >= 500 and 2 or 1
+		goodwill[i] = { value = gw, text = tr("st_ui_goodwill_" .. lvl), c = lvl == 5 and "good" or lvl == 1 and "bad" or "mid" }
+		matrix[i] = {}
+		for k, g in ipairs(list) do
+			local r = relation_registry.community_relation(g, f) or 0
+			matrix[i][k] = { value = r, c = good(r, FR, EN),
+				text = tr(r >= FR and "st_goodwill_friendly" or r <= EN and "st_goodwill_enemy" or "st_goodwill_indifferent") }
+		end
+	end
+	local squad = {}
+	local ids = axr_companions and axr_companions.list_actor_squad_by_id and safe(axr_companions.list_actor_squad_by_id) or {}
+	for _, id in ipairs(ids) do
+		local se = alife_object(id)
+		if se and IsStalker(nil, se:clsid()) and se:alive() then
+			local npc = level.object_by_id(id)
+			squad[#squad + 1] = { id = id, name = se:character_name(), icon = icon_of(npc and npc:character_icon() or se:character_icon()),
+				comm = tr(se:community()), rank = tr("st_rank_" .. (safe(ranks.get_se_obj_rank_name, se) or "")),
+				dist = r1(se.position:distance_to(db.actor:position())), hp = npc and math.floor(npc.health * 100) or nil,
+				lvl = level_of(id) }
+		end
+	end
+	return { factions = factions, goodwill = goodwill, matrix = matrix, squad = squad, actor_comm = tr(comm), labels = {
+		goodwill = tr("st_ui_goodwill_name") } }
+end
+
+-- the contacts tab: the stalkers in the radius of the PDA who are not enemies (as ui_pda_contacts_tab); known = talked to
+GET.contacts = function()
+	local radius = (ini_sys:r_float_ex("device_pda", "radius") or 68) ^ 2
+	local m_data = alife_storage_manager.get_state()
+	local known = m_data.actor_contacts or {}
+	local out, seen = {}, {}
+	local my = character_community and character_community(db.actor) or db.actor:character_community()
+	local function add(npc)
+		if not npc or seen[npc:id()] then return end
+		seen[npc:id()] = true
+		local c = npc:character_community()
+		local rel = (xr_conditions.is_factions_friends(nil, nil, { c, my }) and "good") or (xr_conditions.is_factions_enemies(nil, nil, { c, my }) and "bad") or "mid"
+		local rep = npc:character_reputation()
+		local se = alife_object(npc:id())
+		local st = se and alife_storage_manager.get_se_obj_state(se)
+		out[#out + 1] = { id = npc:id(), name = npc:character_name(), icon = icon_of(npc:character_icon()), comm = tr(c), rel = rel,
+			rank = tr("st_rank_" .. (safe(ranks.get_obj_rank_name, npc) or "")), rep = tr(safe(utils_obj.get_reputation_name, rep) or ""),
+			rep_c = good(rep, 500, -500), known = known[npc:id()] and true or nil,
+			dist = r1(math.sqrt(db.actor:position():distance_to_sqr(npc:position()))),
+			stats = st and { st.killed_stalkers or 0, st.killed_monsters or 0, st.artefacts_found or 0, st.wounded_helped or 0,
+				st.corpse_looted or 0, st.items_sold or 0 } or nil }
+	end
+	for i = 1, #db.OnlineStalkers do
+		local id = db.OnlineStalkers[i]
+		local npc = db.storage[id] and db.storage[id].object or level.object_by_id(id)
+		if npc and IsStalker(npc) and npc:alive() and db.actor:position():distance_to_sqr(npc:position()) <= radius
+			and npc:relation(db.actor) ~= game_object.enemy then add(npc) end
+	end
+	for _, sid in ipairs({ "esc_m_trader", "red_tech_forester" }) do
+		local id = story_objects.object_id_by_story_id[sid]
+		local npc = id and db.storage[id] and db.storage[id].object
+		if npc and db.actor:position():distance_to_sqr(npc:position()) <= radius then add(npc) end
+	end
+	table.sort(out, function(a, b) return a.dist < b.dist end)
+	return { list = out, radius = r1(math.sqrt(radius)), labels = { tr("st_mm_pda_stalkers_killed"), tr("st_mm_pda_mutants_killed"),
+		tr("st_mm_pda_artes_found"), tr("st_mm_pda_wounded_helped"), tr("st_mm_pda_corpse_looted"), tr("st_mm_pda_items_sold") } }
+end
+
+-- the logs tab: the news registry of the engine (webui.game_news(from) -> JSON [{ i, type, caption, text, texture, time }],
+-- at most 500 a call), read by deltas from the last index; older engine: the news seen since this script runs
+local news_cache, news_next, news_dirty = {}, 0, true
+local LOGS_SEND = 400
+
+local function news_read(from)
+	local out = {}
+	while true do
+		local raw = webui.game_news(from)
+		local t = type(raw) == "string" and webui_bridge.json_decode(raw) or nil
+		if type(t) ~= "table" or #t == 0 then break end
+		for _, e in ipairs(t) do out[#out + 1] = e end
+		from = (tonumber(t[#t].i) or from) + 1
+		if #t < 500 then break end
+	end
+	return out
+end
+
+GET.logs = function()
+	if not (webui.game_news and webui_bridge.json_decode) then return { list = news_log } end
+	-- read from the last known entry: it must still be there with the same text, else the registry dropped old ones
+	-- (the indices moved) or another game is loaded: read everything again
+	local last = news_cache[#news_cache]
+	local fresh = news_read(last and news_next - 1 or 0)
+	if last then
+		local f = fresh[1]
+		if f and tonumber(f.i) == news_next - 1 and f.caption == last.caption and f.text == last.text then
+			table.remove(fresh, 1)
+		else
+			news_cache, news_next = {}, 0
+			fresh = news_read(0)
+		end
+	end
+	news_dirty = false
+	for _, e in ipairs(fresh) do
+		news_cache[#news_cache + 1] = e
+		news_next = (tonumber(e.i) or news_next) + 1
+	end
+	local list = {}
+	for i = #news_cache, math.max(1, #news_cache - LOGS_SEND + 1), -1 do list[#list + 1] = news_cache[i] end
+	return { list = list, engine = true, total = #news_cache }
+end
+
+local function on_get(m)
+	local fn = GET[m.what]
+	if not fn then return end
+	local data = safe(fn)
+	send({ type = "pda.data", what = m.what, data = data })
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- open / close
+
+local function give_info(name) if db.actor and not db.actor:has_info(name) then db.actor:give_info_portion(name) end end
+local function drop_info(name) if db.actor and db.actor:has_info(name) then db.actor:disable_info_portion(name) end end
+
+local function load_page(page, hidden)
+	if webui.is_open(VIEW) and loaded_page == page then return end
+	if webui.is_open(VIEW) then webui.close(VIEW) end
+	webui.open(VIEW, page)
+	loaded_page = page
+	sent_spots, sent_decl, last_actor, last_tasks = {}, {}, "", ""
+	webui.hud(VIEW, not hidden)
+	if hidden and webui.hidden then webui.hidden(VIEW, true) end
+end
+
+local function pda_3d() return get_console_cmd(1, "g_3d_pda") end
+
+-- the 3D PDA with an engine that draws a page on its screen (webui.pda_screen): the device comes into the hands as
+-- usual and the page is its screen; an older engine: the device is put away and the flat web PDA opens
+local function screen_mode() return pda_3d() and webui and webui.pda_screen ~= nil end
+
+-- put_away = false: the native PDA closed by itself (or the level changes), the device is not touched
+local function close(put_away)
+	if not shown then return end
+	local was3d = screen3d
+	if typing and webui.typing then safe(webui.typing, VIEW, false) end
+	shown, map_on, typing, screen3d = false, false, false, false
+	if webui.is_open(VIEW) then
+		if was3d then
+			safe(webui.pda_screen, VIEW, false)
+		else
+			webui.focus(VIEW, false)
+			webui.hud(VIEW, false)
+		end
+		webui_bridge.send(VIEW, { type = "kit.visible", on = false })
+		if webui.hidden then webui.hidden(VIEW, true) end
+	end
+	-- the close button of the page on the 3D PDA: the device goes away, as the PDA key does
+	if was3d and put_away ~= false and db.actor and db.actor:active_slot() == 8 then db.actor:activate_slot(0) end
+	drop_info("ui_pda")
+	give_info("ui_pda_hide")
+	menus = {}
+end
+
+local function after_show()
+	webui_bridge.send(VIEW, { type = "kit.visible", on = true })
+	push_state(last_tab)
+	send({ type = "pda.show", tab = last_tab })
+	push_tasks(true)
+	drop_info("ui_pda_hide")
+	give_info("ui_pda")
+	next_spots, next_actor, next_clock = 0, 0, 0
+end
+
+local function open_web(page, tab)
+	if not webui.available() then error(webui.last_error()) end
+	if tab and tab ~= "" then last_tab = tab end
+	load_page(page, false)
+	if webui.hidden then webui.hidden(VIEW, false) end
+	webui.hud(VIEW, true)
+	webui.focus(VIEW, true)
+	shown = true
+	-- the inventory goes away, as the native PDA does (HideActorMenu)
+	local am = ActorMenu.get_actor_menu and ActorMenu.get_actor_menu()
+	if am and am:IsShown() and hide_hud_inventory then safe(hide_hud_inventory) end
+	after_show()
+end
+
+-- the page on the screen of the 3D PDA in the hands (the native window is shown, the engine draws the page instead;
+-- the mouse and the keys go to the page, the PDA closes the native way)
+local function open_web3d(page, tab)
+	if not webui.available() then error(webui.last_error()) end
+	if tab and tab ~= "" then last_tab = tab end
+	load_page(page, true)
+	if webui.hidden then webui.hidden(VIEW, false) end
+	webui.hud(VIEW, false)
+	webui.pda_screen(VIEW, true)
+	shown, screen3d = true, true
+	after_show()
+end
+
+-- -> true when the web PDA opened
+local function open(tab)
+	if shown then return true end
+	if not (db.actor and db.actor:alive()) then return false end
+	if not (item_device and item_device.is_pda_charged(true)) then return false end
+	local web = screen_mode() and open_web3d or open_web
+	-- one line each open (always, not only with -dbg): which path and why
+	printf("~ webui_pda: open %s (tab %s; g_3d_pda %s, g_simple_pda %s, webui.pda_screen %s, slot %s)",
+		web == open_web3d and "3d" or "flat", tostring(tab or last_tab), tostring(pda_3d()),
+		tostring(get_console_cmd(1, "g_simple_pda")), tostring(webui.pda_screen ~= nil), tostring(db.actor:active_slot()))
+	return webui_bridge.open_window(WINDOW, { web = function(page) web(page, tab) end }) == "web"
+end
+
+-- a tab of the native PDA (one the page does not have)
+local function open_native(tab)
+	local was3d = screen3d
+	close(false)
+	native_pass, native_seen, native_until = true, false, time_global() + 4000
+	local pm = ActorMenu.get_pda_menu()
+	if pda_3d() then
+		if not (was3d and db.actor:active_slot() == 8) then db.actor:activate_slot(8) end
+	else
+		pm:ShowDialog(true)
+	end
+	if tab and tab ~= "" then pm:SetActiveSubdialog(tab) end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- messages of the page
+
+-- the built-in permissions of the kit the PDA declares (addon.ltx): which message needs which. The kit's permitted()
+-- also checks the addon is built-in. A kit that does not know a permission: the sender check is all.
+local NEEDS = {
+	task_active = "tasks.write", pin = "tasks.write",
+	mark_add = "map.write", mark_del = "map.write", mark_rename = "map.write",
+	menu = "map.actions", menu_click = "map.actions",
+	native = "ui.windows",
+}
+-- does the engine's registry say which addons are built-in ([addon] builtin)? An engine before the trust list of 1a
+-- does not: then the kit could never grant a built-in permission and the sender check stays the lock (read once a
+-- minute: the registry is JSON)
+local builtin_known, builtin_known_at = nil, -1e9
+local function engine_knows_builtin()
+	local t = time_global()
+	if builtin_known == nil or t - builtin_known_at > 60000 then
+		builtin_known_at = t
+		-- the kit's own answer first (it treats the shipped folders as built-in until the engine's flag lands)
+		builtin_known = webui_kit_api and webui_kit_api.is_builtin and (safe(webui_kit_api.is_builtin, ADDON) and true) or false
+		if not builtin_known then
+			for _, a in ipairs(safe(webui_bridge.addons) or {}) do
+				if a.folder == ADDON and a.builtin ~= nil then builtin_known = true end
+			end
+		end
+	end
+	return builtin_known
+end
+
+local function may(kind)
+	local perm = NEEDS[kind]
+	if not perm then return true end
+	if not (webui_kit_api and webui_kit_api.PERMISSIONS and webui_kit_api.PERMISSIONS[perm] and webui_kit_api.permitted) then return true end
+	if not engine_knows_builtin() then return true end
+	if webui_kit_api.permitted(VIEW, perm) then return true end
+	log("! webui_pda: %s refused: the PDA addon has no %s", kind, perm)
+	return false
+end
+
+local function on_message(m)
+	if type(m) ~= "table" or type(m.type) ~= "string" then return end
+	local kind = m.type:match("^pda%.(.+)$")
+	if not kind or not db.actor then return end
+	-- only the PDA page in this view (the built-in addon; "core" - an older layout of the files)
+	if webui_bridge.source then
+		local src = webui_bridge.source(VIEW)
+		if src ~= ADDON and src ~= "core" then return end
+	end
+	if kind == "hello" then
+		push_state(last_tab)
+		push_tasks(true)
+		push_map()
+		push_marks()
+		if map_on then push_spots(true) push_actor(true) end
+	elseif kind == "map_on" then
+		map_on = m.on and true or false
+		if map_on then
+			if not map_data then push_map() end
+			push_spots(true)
+			push_actor(true)
+		end
+	elseif kind == "tab" then
+		if type(m.id) == "string" and #m.id <= 64 then last_tab = m.id end
+	elseif not may(kind) then
+		return
+	elseif kind == "task_active" then
+		set_active_task(m.id)
+	elseif kind == "pin" then
+		local ok, why = pin(m.id, m.on and true or false)
+		if not ok then send({ type = "pda.pin_failed", id = m.id, error = why }) end
+		push_tasks(true)
+	elseif kind == "spot_click" then
+		spot_click(m)
+	elseif kind == "menu" then
+		menu_open(VIEW, m)
+	elseif kind == "menu_click" then
+		menu_click(m)
+	elseif kind == "mark_add" then
+		mark_add(m)
+	elseif kind == "mark_del" then
+		local _, i = mark_find(m.id)
+		if i then table.remove(marks, i) push_marks() end
+	elseif kind == "mark_rename" then
+		local mk = mark_find(m.id)
+		if mk then mk.text = clean_text(m.text) or mk.text push_marks() end
+	elseif kind == "native" then
+		if type(m.tab) == "string" then open_native(m.tab) end
+	elseif kind == "typing" then
+		typing = m.on and true or false
+		if webui.typing then safe(webui.typing, VIEW, typing) end -- for the fields CEF does not report itself
+	elseif kind == "get" then
+		on_get(m)
+	elseif kind == "close" then
+		close()
+	end
+end
+
+local function on_webui_event(name, kind)
+	if name ~= VIEW then return end
+	if kind == "blur" then
+		close() -- Esc gave the input back: the PDA closes, as the native one does on Esc
+	elseif kind == "closed" then
+		shown, map_on, loaded_page, screen3d = false, false, nil, false -- the engine gave the PDA its screen back
+	elseif kind == "loaded" or kind == "reloaded" then
+		sent_spots, sent_decl, last_actor, last_tasks = {}, {}, "", ""
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- callbacks of the game
+
+local function on_before_key_press(dik, bind, dis, flags)
+	if bind == key_bindings.kACTIVE_JOBS or bind == key_bindings.kCUSTOM20 then
+		if screen3d then
+			-- the device closes the native way. A letter in a text field of the page: an engine with webui.is_typing gives
+			-- it to the page only (the PDA stays), so it passes; an older one would close the PDA: blocked (the letter is lost)
+			if typing and bind == key_bindings.kACTIVE_JOBS and not webui.is_typing then flags.ret_value = false end
+			return
+		end
+		if shown then
+			if typing and bind == key_bindings.kACTIVE_JOBS then return end -- a letter in a text field
+			close()
+			flags.ret_value = false
+			return
+		end
+		if not webui or not webui_bridge.route(WINDOW) then return end   -- native: the engine and the scripts as always
+		if native_pass then return end
+		if screen_mode() then return end -- the device comes into the hands; check_native puts the page on its screen
+		if open(bind == key_bindings.kCUSTOM20 and "eptTasks" or nil) then flags.ret_value = false end
+	elseif shown and not screen3d and bind == key_bindings.kINVENTORY then
+		close() -- the inventory opens as usual
+	end
+end
+
+-- the native PDA (or the 3D device in the hands) while the window is routed to the web: someone else opened it
+local function check_native()
+	local pm = ActorMenu.get_pda_menu()
+	local in_hands = pda_3d() and db.actor:active_slot() == 8
+	local native_open = pm:IsShown() or in_hands
+	if not pm:IsShown() then screen_failed = false end
+	if screen3d then
+		-- the page is the screen of the device: it goes when the native PDA window goes
+		if not pm:IsShown() then close(false) end
+		return
+	end
+	if native_pass then
+		if native_open then native_seen = true
+		elseif native_seen or time_global() > native_until then native_pass = false end
+		return
+	end
+	if not native_open or not webui_bridge.route(WINDOW) then return end
+	local sec = pm:GetActiveSection()
+	if sec == "eptNPC" then return end -- the PDA of a dead stalker (ui_pda_npc_tab): native
+	if screen_mode() then
+		-- the 3D PDA: once its window shows, the page becomes its screen
+		-- (a failed open - no charge, a broken page - leaves the native screen until the window goes)
+		if not pm:IsShown() then return end
+		if not screen_failed and not open(sec ~= "" and sec or nil) then screen_failed = true end
+		return
+	end
+	if in_hands then db.actor:activate_slot(0) end
+	if pm:IsShown() then pm:HideDialog() end
+	open(sec ~= "" and sec or nil)
+end
+
+local function actor_on_update()
+	if not webui then return end
+	local t = time_global()
+	-- every frame while the 3D device is coming into the hands: the native screen should not be seen
+	if t >= next_check or (not shown and db.actor and db.actor:active_slot() == 8 and screen_mode()) then
+		next_check = t + 100
+		safe(check_native)
+	end
+	if not shown then return end
+	-- on the 3D PDA the view is never also a flat one (over the screen, or the focused dialog): taken back if so
+	if screen3d and t >= next_guard then
+		next_guard = t + 250
+		webui.hud(VIEW, false)
+		if webui.is_focused and webui.is_focused(VIEW) then
+			log("! webui_pda: the view got the focus while on the 3D PDA - taken back")
+			webui.focus(VIEW, false)
+			safe(webui.pda_screen, VIEW, true)
+		end
+	end
+	if not (item_device and item_device.is_pda_charged(true)) or not db.actor:alive() then
+		close()
+		return
+	end
+	if t >= next_tasks then next_tasks = t + 1000; safe(push_tasks) end
+	if t >= next_clock then next_clock = t + 2000; safe(push_clock) end
+	if map_on then
+		if t >= next_spots then next_spots = t + 1000; safe(push_spots) end
+		if t >= next_actor then next_actor = t + 200; safe(push_actor) end
+	end
+end
+
+local function on_news_received(view, time_t, caption_t, msg_t)
+	news_dirty = true
+	local function txt(w) return w and safe(function() return w:GetText() end) or "" end
+	table.insert(news_log, 1, { time = txt(time_t), caption = txt(caption_t), text = txt(msg_t), at = time_str(game.get_game_time()) })
+	while #news_log > NEWS_MAX do table.remove(news_log) end
+end
+
+local function save_state(m_data)
+	m_data.webui_pda = { marks = marks, seq = mark_seq, finished = finished, news = news_log, tab = last_tab, pinned = pinned }
+end
+
+local function load_state(m_data)
+	news_cache, news_next, news_dirty = {}, 0, true -- another game: the registry of the engine starts again
+	local d = m_data.webui_pda
+	if type(d) ~= "table" then return end
+	marks = type(d.marks) == "table" and d.marks or {}
+	mark_seq = tonumber(d.seq) or #marks
+	finished = type(d.finished) == "table" and d.finished or {}
+	news_log = type(d.news) == "table" and d.news or {}
+	if type(d.tab) == "string" then last_tab = d.tab end
+	pinned = type(d.pinned) == "table" and d.pinned or {}
+end
+
+local function on_before_level_changing()
+	close(false)
+	map_data = map_data -- the maps of the game do not change
+end
+
+-- the page loads hidden a few seconds after the level, so the first PDA key only shows it
+local function preload()
+	if shown or not webui.available() or not webui.hidden then return end
+	local page = webui_bridge.route(WINDOW)
+	if page then load_page(page, true) end
+end
+
+local function on_first_update()
+	CreateTimeEvent("webui_pda", "preload", 5, function() safe(preload) return true end)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- reads for every page (the JS SDK): game.call('pda.tasks') ...
+
+local function register_api()
+	if not (webui_kit_api and webui_kit_api.register) then return end
+	if webui_kit_api.register_event then
+		webui_kit_api.register_event("tasks_changed", "game.read",
+			"Задания изменились: { reason: pin|update|completed|fail, id } - закрепили/открепили, выдано или обновлено, выполнено, провалено")
+	end
+	webui_kit_api.register{ name = "pda.tasks", perm = "game.read", kind = "read", args = {}, ret = "{active, list, finished}",
+		doc = "Задания КПК: активное, список в процессе (id, title, descr, icon, story, target, lvl, x, z, time, giver), завершённые",
+		fn = function() local list, active = task_list() return { active = active, list = list, finished = finished } end }
+	webui_kit_api.register{ name = "pda.maps", perm = "game.read", kind = "read", args = {}, ret = "{global, levels}",
+		doc = "Карты КПК: глобальная (tex, bound, max_zoom) и уровней (id, name, tex, bound метры, rect на глобальной)",
+		fn = function() if not map_data then map_data = build_map() end return map_data end }
+	webui_kit_api.register{ name = "pda.spots", perm = "world.read", kind = "read", args = {}, ret = "{k, id, type, lvl, x, z, hint}[]",
+		doc = "Метки карты КПК (те, что видны на карте уровня)",
+		fn = function() local t = {} for _, s in pairs(current_spots()) do t[#t + 1] = s end return t end }
+	webui_kit_api.register{ name = "pda.spot_decl", perm = "game.read", kind = "read", args = { { "string", max = 96, pattern = "^[%w_]+$", name = "spot_type" } },
+		ret = "{w, h, tex, rect, color, icon, border}|false", doc = "Вид метки по её типу (map_spots.xml, level_map/complex_spot)",
+		fn = function(ctx, st) return decl(st) end }
+	webui_kit_api.register{ name = "tasks.list", perm = "game.read", kind = "read", args = {}, ret = "{active, list, finished}",
+		doc = "Задания: активное, в процессе (id, title, descr, icon, story, target, lvl, x, z, time, giver, left - секунд до конца, pinned), завершённые",
+		fn = function() local list, active = task_list() return { active = active, list = list, finished = finished } end }
+	webui_kit_api.register{ name = "tasks.pinned", perm = "game.read", kind = "read", args = {}, ret = "{list, ended, max}",
+		doc = "Закреплённые задания для HUD: list [{id, title, stage (первая строка описания), story, active, lvl, lvl_name, dist м | null (цель на другом уровне или нет), dir градусы от взгляда (0 впереди, 90 справа), left сек}], ended [{id, title, state: completed|fail}] - закреплённые, что только что закончились (6 с)",
+		fn = function() return pinned_tasks() end }
+	-- tasks.write: a built-in permission (the kit); an older kit without it: the pages of the game only
+	local tw = webui_kit_api.PERMISSIONS and webui_kit_api.PERMISSIONS["tasks.write"] and "tasks.write"
+	webui_kit_api.register{ name = "tasks.pin", perm = tw or "api", kind = "write", args = { { "string", max = 128, name = "id" }, { "bool", name = "on" } },
+		ret = "boolean", doc = "Закрепить/открепить задание (право tasks.write - встроенные аддоны)",
+		fn = function(ctx, id, on)
+			if not tw and not ctx.core then return { __err = true, code = "E_PERMISSION", message = "only the pages of the game" } end
+			local ok, why = pin(id, on)
+			if not ok then return { __err = true, code = "E_ARGS", message = why } end
+			return true
+		end }
+	webui_kit_api.register{ name = "pda.marks", perm = "game.read", kind = "read", args = {}, ret = "{id, lvl, x, z, text}[]",
+		doc = "Метки игрока на карте КПК", fn = function() return marks end }
+end
+
+function on_game_start()
+	if not webui or not webui_bridge then return end
+	-- the page of the window "pda" is the built-in addon's ([windows] pda in its addon.ltx); an engine that did not
+	-- read it (an older registry): register it from here, low, so any addon's page wins
+	-- (a known addon that the player switched off is NOT registered here: then the native PDA opens)
+	if webui.window_page and webui.window_page(WINDOW) == "" then
+		local known = false
+		for _, a in ipairs(webui_bridge.addons() or {}) do if a.folder == ADDON then known = true end end
+		if not known then webui.register_window(WINDOW, PAGE, -100, ADDON) end
+	end
+	webui_bridge.ensure_callbacks()
+	webui_bridge.on(VIEW, on_message)
+	RegisterScriptCallback("on_webui_event", on_webui_event)
+	RegisterScriptCallback("on_before_key_press", on_before_key_press)
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("actor_on_first_update", on_first_update)
+	RegisterScriptCallback("actor_on_task_callback", on_task)
+	RegisterScriptCallback("on_news_received", on_news_received)
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+	RegisterScriptCallback("on_before_level_changing", on_before_level_changing)
+	register_api()
+end
+
+-- for the tabs of step 3 (webui_pda_tabs.script adds to GET)
+function get_handlers() return GET end
+function news() return news_log end

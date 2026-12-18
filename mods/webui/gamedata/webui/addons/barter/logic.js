@@ -3,18 +3,22 @@
 // game; this file only decides. The numbers come from barter.json (README.md, "The config").
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// a list from the config or the game: Lua sends an empty table as {} and a hand-edited barter.json may have a string
+// where a list belongs - anything that is not an array is an empty list
+export const A = (v) => (Array.isArray(v) ? v : []);
+const O = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
 // ------------------------------------------------------------------------------------------------- the rules
 export function compile(cfg) {
 	const groups = {};
-	for (const [id, g] of Object.entries(cfg.groups || {})) {
+	for (const [id, g] of Object.entries(O(cfg.groups))) {
 		groups[id] = {
 			id, name: g.name || id,
-			cats: new Set(g.cats || []),
-			res: (g.sections || []).map((s) => new RegExp(s, 'i')),
+			cats: new Set(A(g?.cats)),
+			res: A(g?.sections).filter((x) => typeof x === 'string').map((x) => new RegExp(x, 'i')),
 		};
 	}
-	return { cfg, t: cfg.tuning || {}, groups };
+	return { cfg, t: O(cfg.tuning), groups };
 }
 
 export function groupsOf(rules, item) {
@@ -27,10 +31,10 @@ export function groupsOf(rules, item) {
 
 // npc (barter.npc from Lua): { profile, obj, trader, community, general, ... } -> the role entry of the config
 export function roleOf(rules, npc) {
-	const roles = rules.cfg.roles || [];
+	const roles = A(rules.cfg.roles).filter((r) => r && typeof r === 'object');
 	const hay = `${npc.profile || ''} ${npc.obj || ''}`.toLowerCase();
 	for (const r of roles) {
-		if ((r.match || []).some((m) => hay.includes(m.toLowerCase())) || (r.trader && npc.trader)) return r;
+		if (A(r.match).some((m) => typeof m === 'string' && hay.includes(m.toLowerCase())) || (r.trader && npc.trader)) return r;
 	}
 	return roles[roles.length - 1] || { id: 'stalker', name: 'сталкер', wants: {} };
 }
@@ -38,7 +42,8 @@ export function roleOf(rules, npc) {
 // the NPC as the mechanic sees him
 export function makeNpc(rules, info) {
 	const role = roleOf(rules, info);
-	const faction = (rules.cfg.factions || {})[info.community] || { wants: {}, refuses: [] };
+	const f = O(O(rules.cfg.factions)[info.community]);
+	const faction = { ...f, wants: O(f.wants), refuses: A(f.refuses) };
 	const t = rules.t;
 	const gw = Number(info.general ?? info.goodwill ?? 0);
 	const bonus = clamp(gw / 1000 * (t.goodwill_per_1000 ?? 0.08), -(t.goodwill_bonus_max ?? 0.15), t.goodwill_bonus_max ?? 0.15);
@@ -69,7 +74,7 @@ export function refusalOf(rules, npc, item) {
 	if (item.quest || item.cat === 'quest') return 'квестовый предмет';
 	if (!(item.cost > 0)) return 'ничего не стоит';
 	const gs = groupsOf(rules, item);
-	for (const r of npc.faction.refuses || []) if (gs.includes(r)) return rules.groups[r]?.name || r;
+	for (const r of A(npc.faction.refuses)) if (gs.includes(r)) return rules.groups[r]?.name || r;
 	return null;
 }
 
@@ -183,8 +188,8 @@ function rng(seedText) {
 
 // the lines of the role's stock for this NPC and day: [{ sec, count, value }] - the same every time that day
 export function stockLines(rules, npc, day) {
-	const st = (rules.cfg.stock || {})[npc.role.stock || npc.role.id];
-	if (!st || !Array.isArray(st.items)) return [];
+	const st = O(O(rules.cfg.stock)[npc.role.stock || npc.role.id]);
+	if (!Array.isArray(st.items)) return [];
 	const r = rng(`${npc.info.id}|${npc.info.profile}|${day}`);
 	const pool = st.items.filter((x) => x && x.sec).map((x) => ({ ...x }));
 	const out = [];
@@ -211,6 +216,6 @@ export function catOfSection(sec) {
 }
 
 export function pickLine(cfg, kind, r = Math.random) {
-	const l = (cfg.lines || {})[kind];
+	const l = O(cfg.lines)[kind];
 	return Array.isArray(l) && l.length ? l[Math.floor(r() * l.length)] : '';
 }

@@ -1,0 +1,625 @@
+-- [ext:webui] webui_menu: the main menu, the options and the save/load windows as pages of the game (webui/menu/*),
+-- and the first-start choice between the new (web) and the old (native) interfaces.
+--
+-- Surgical: ui_main_menu.script, ui_options.script, ui_load_dialog.script and ui_save_dialog.script are not changed.
+-- The native main menu is always created by the engine as before (CMainMenu::ReloadUI -> ui_main_menu.main_menu); this
+-- script puts a page over it when the window "main_menu" routes to the web (webui.route: the mode of the window is web,
+-- a page is registered for it, the browser works) and gives the page the input. Everything else falls back to the
+-- native window at once: webui_mode native, webui_window <id> native, no CEF, a page that failed to load (for the rest
+-- of the run).
+--
+-- Windows (ids for webui_window / addons [windows]); the pages are the built-in addon webui/addons/menu (addon.ltx):
+--   main_menu  main.html     over the native menu, view "webui-mm"
+--   options    options.html  view "webui-mm-options" (over the main menu, web or native)
+--   load, save saves.html    view "webui-mm-saves" (the page gets { type = "menu.open", id, mode = "load" | "save" })
+-- The views stay loaded (hidden when not shown); options and saves are preloaded once the main menu page is ready.
+-- Timing lines in the log: "[view] page loaded in N ms", "painted N ms after the request", "input N ms after".
+-- An addon with a higher priority replaces a page with [windows] main_menu = my_menu.html (it gets the same messages;
+-- the protocol: webui/addons/menu/README.md). The addon switched off -> the native windows. The first-start choice
+-- below is NOT part of the addon: it must work with every addon off and without the browser.
+-- What a page may change is checked by the permissions of its addon (PERM below: builtin-only permissions).
+--
+-- Hooks (class methods of ui_main_menu.main_menu, wrapped once when the first main menu is made):
+--   Update   -> tick(): opens / closes / focuses the pages, the first-start choice, the save screenshot
+--   Show(f)  -> a native window of the menu (options, load, save, new game) hides the menu: the page goes away too
+--               and comes back when that window returns (it calls owner:Show(true))
+--   OnButton_options_clicked / OnButton_load_clicked / OnButton_save_clicked -> the web window when it routes there
+-- The first hook point is main_menu_on_init (registered from modxml_webui_menu.script, before the first menu).
+--
+-- Esc: the pages are opened with webui.keep_esc (Esc goes to the page only, the focus stays; the page goes back /
+-- returns to the game itself). An engine without it gives the input back on Esc: tick() then focuses the top page
+-- again, unless another view took it (the addons manager, a question).
+
+VIEW = "webui-mm"
+VIEW_OPT = "webui-mm-options"
+VIEW_SAVES = "webui-mm-saves"
+-- each window has a view of its own, so a page is loaded once and only shown / hidden afterwards: the main menu opens
+-- its page when the browser is up, the others are preloaded hidden right after it (preload()), and showing one is
+-- webui.hidden(view, false) + a message - no load, no first paint of a new page
+local VIEW_OF = { main_menu = VIEW, options = VIEW_OPT, load = VIEW_SAVES, save = VIEW_SAVES }
+local VIEWS = { VIEW, VIEW_OPT, VIEW_SAVES }
+local CHOICE_SEC, CHOICE_KEY = "webui", "ui_choice"
+
+local inited = false
+local patched = false
+local menu = nil            -- the native main menu now (ui_main_menu.main_menu)
+local native_child = false  -- a native window of the menu is open (the menu hid itself)
+local main_on = false       -- the web main menu is up
+local sub = nil             -- { id = "options" | "load" | "save", mode = "load" | "save" | nil, view }
+local loaded = {}           -- view -> the page finished loading
+local loaded_page = {}      -- view -> the page in it
+local broken = {}           -- window id -> its page failed in this run: native
+local choice_dlg = nil
+local choice_checked = false
+local orig = {}             -- the native methods of ui_main_menu.main_menu
+
+local function dbg() return webui and webui.debug and webui.debug() end
+local function log(fmt, ...) if dbg() then printf("~ webui_menu: " .. fmt, ...) end end
+local function tr(s) return game.translate_string(s) end
+local function safe(fn, ...)
+	local ok, r = pcall(fn, ...)
+	if not ok then printf("! webui_menu: %s", tostring(r)) return nil end
+	return r
+end
+local function send(view, t) if webui.is_open(view) then webui_bridge.send(view, t) end end
+
+---------------------------------------------------------------------------------------------------------------------
+-- routing
+
+-- the page of a web window, or nil for the native one. Only when the browser is up (webui.route says native while it
+-- starts): until then, and for the rest of the run when it is not up within WAIT_MS of the first main menu that wanted
+-- the web, the native windows work as always. A page takes the input only once it said menu.ready (loaded and
+-- painted); a page not ready within WAIT_MS gives its window back to the native one for the run.
+local WAIT_MS = 5000
+local want_since = nil      -- the first moment the main menu wanted the web while the browser was not up
+local ready = {}            -- view -> the page said menu.ready (it is loaded and painted)
+local opened_at = {}        -- view -> when its page was opened / navigated (or shown while not ready)
+local asked_at = {}         -- view -> when it was asked to show (the timing lines of the log)
+local painted_at = {}       -- view -> it said menu.shown since that request
+
+local function now() return device():time_continual() end
+
+function window_page(id)
+	if not webui or broken[id] then return nil end
+	local page = webui.route(id)
+	if page and page ~= "" then return page end
+	return nil
+end
+
+-- the main menu wants the web but the browser is not up yet: wait at most WAIT_MS, then native for the run
+local function wait_browser()
+	if broken.main_menu then return end
+	local m = webui.window_mode and webui.window_mode("main_menu") or ""
+	if m == "" then m = webui.mode() end
+	if m ~= "web" or (webui.window_page and webui.window_page("main_menu") or "") == "" then want_since = nil return end
+	want_since = want_since or now()
+	if now() - want_since > WAIT_MS then
+		broken.main_menu = true
+		printf("~ webui_menu: the browser is not up after %d ms (%s): the native menu for this run", WAIT_MS,
+			tostring(webui.last_error and webui.last_error() or ""))
+	end
+end
+
+-- the permissions of the writes: built-in-only (only an addon marked builtin = 1 may declare them; the kit checks both)
+PERM = { options = "options.write", saves = "saves.write", control = "game.control" }
+
+-- the page of a view may do what needs perm (its addon is built-in, declared it, the player did not switch it off)
+function allowed(view, perm)
+	if webui_kit_api and webui_kit_api.permitted then return webui_kit_api.permitted(view, perm) == true end
+	if webui_bridge.permitted and webui.permission then return webui_bridge.permitted(view, perm) == true end
+	return webui_bridge.source == nil or webui_bridge.source(view) == "core"
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- views
+
+-- the page in its view; hidden = true: loaded but not shown (a preload)
+local function load_view(view, page, hidden)
+	if webui.is_open(view) then
+		if loaded_page[view] ~= page then
+			webui.navigate(view, page)
+			loaded[view], ready[view], opened_at[view] = false, false, now()
+		end
+	else
+		webui.open(view, page)
+		loaded[view], ready[view], opened_at[view] = false, false, now()
+		if webui.keep_esc then webui.keep_esc(view, true) end
+	end
+	loaded_page[view] = page
+	webui.menu(view, not hidden)
+	if webui.hidden then webui.hidden(view, hidden and true or false) end
+	if not hidden then
+		asked_at[view], painted_at[view] = now(), nil
+		-- a preloaded page paints (and says it is ready) only once shown: its time to be ready counts from now
+		if not ready[view] then opened_at[view] = now() end
+	end
+end
+
+-- the other windows loaded hidden while the menu is up (one a frame, after the main menu page is ready)
+local function preload()
+	if main_on and not ready[VIEW] then return end
+	for _, id in ipairs({ "options", "load" }) do
+		local view = VIEW_OF[id]
+		if not webui.is_open(view) and not (sub and sub.view == view) then
+			local page = window_page(id)
+			if page then
+				load_view(view, page, true)
+				log("preload %s (%s)", view, page)
+				return
+			end
+		end
+	end
+end
+
+local function hide_view(view)
+	if not webui.is_open(view) then return end
+	if webui.is_focused(view) then webui.focus(view, false) end
+	webui.menu(view, false)
+	if webui.hidden then webui.hidden(view, true) end
+	send(view, { type = "kit.visible", on = false })
+end
+
+local function any_focused()
+	for _, v in ipairs(webui_bridge.json_decode(webui.views()) or {}) do
+		if webui.is_focused(v) then return true end
+	end
+	return false
+end
+
+local function top_view()
+	if sub then return sub.view end
+	if main_on then return VIEW end
+	return nil
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the state of the menu for the pages
+
+local function newest_save()
+	local fl = getFS():file_list_open_ex("$game_saves$", bit_or(FS.FS_ListFiles, FS.FS_RootOnly), "*.scop")
+	if not fl or fl:Size() == 0 then return nil end
+	fl:Sort(FS.FS_sort_by_modif_down)
+	local n = fl:GetAt(0):NameFull()
+	return n:sub(1, #n - 5)
+end
+
+local function lang()
+	local l = tr("ui_st_webui_menu_lang")
+	return (l == "en" or l == "ru") and l or "ru"
+end
+
+function state()
+	local in_level = level.present() and true or false
+	local alive = in_level and db.actor ~= nil and db.actor:alive() or false
+	local last = newest_save()
+	local flavor = ""
+	if anomaly_flavor and anomaly_flavor.get_flavor then flavor = " - " .. tostring(safe(anomaly_flavor.get_flavor) or "") end
+	local b = {}
+	local function add(id, caption) b[#b + 1] = { id = id, label = tr(caption) } end
+	if not in_level then
+		add("new_game", "ui_mm_newgame")
+		if last then add("last_save", "ui_mm_last_save") end
+		add("load", "ui_mm_load_game")
+		add("options", "ui_mm_options_n")
+		add("addons", "ui_st_webui_menu_addons")
+		add("credits", "ui_st_webui_menu_credits")
+		add("quit", "ui_mm_quit2windows")
+	else
+		if alive then add("return", "ui_mm_return_game") end
+		if last then add("last_save", "ui_mm_last_save") end
+		add("load", "ui_mm_load_game")
+		if alive then add("save", "ui_mm_save_game") end
+		add("options", "ui_mm_options_n")
+		add("addons", "ui_st_webui_menu_addons")
+		add("disconnect", "ui_mm_quit_game")
+		add("quit", "ui_mm_quit2windows")
+	end
+	local function keyname(bind)
+		local dik = bind_to_dik(bind)
+		return dik and dik > 0 and dik_to_keyname(dik) or ""
+	end
+	return {
+		in_level = in_level, alive = alive, last_save = last or "", has_last_save = last ~= nil,
+		version = tr("ui_st_game_version") .. flavor .. (DEV_DEBUG and " (debug)" or ""),
+		disclaimer = tr("ui_mm_disclaimer"), lang = lang(), debug = dbg() or false,
+		mode = webui.mode(), buttons = b, character = alive and db.actor:character_name() or "",
+		level = in_level and tr(level.name()) or "",
+		keys = { quick_save = keyname(key_bindings.kQUICK_SAVE), quick_load = keyname(key_bindings.kQUICK_LOAD) },
+		addons = webui_kit_addons ~= nil,
+		windows = { options = window_page("options") ~= nil, load = window_page("load") ~= nil, save = window_page("save") ~= nil },
+	}
+end
+
+function push_state()
+	local s = state()
+	send(VIEW, { type = "menu.state", state = s })
+	if sub then send(sub.view, { type = "menu.state", state = s }) end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the main menu page
+
+local function open_main(page)
+	load_view(VIEW, page)
+	main_on = true
+	if loaded[VIEW] then
+		send(VIEW, { type = "kit.visible", on = true })
+		push_state()
+	end
+	log("main menu page %s", page)
+end
+
+local function close_main()
+	main_on = false
+	hide_view(VIEW)
+end
+
+-- a sub window (options, load, save) over the menu -> true when the web one opened
+function open_sub(id)
+	local mode = (id == "load" or id == "save") and id or nil
+	local page = window_page(id)
+	if not page then return false end
+	local view = VIEW_OF[id]
+	local ok, err = pcall(function()
+		if sub and sub.view ~= view then hide_view(sub.view) end
+		sub = { id = id, mode = mode, view = view }
+		load_view(view, page)
+		if main_on and webui.is_focused(VIEW) then webui.focus(VIEW, false) end
+		if loaded[view] then
+			send(view, { type = "kit.visible", on = true })
+			send(view, { type = "menu.open", id = id, mode = mode, state = state() })
+		end
+	end)
+	if not ok then
+		printf("! webui_menu: the page of [%s] failed (%s): the native window", id, tostring(err))
+		sub = nil
+		return false
+	end
+	return true
+end
+
+function close_sub()
+	if not sub then return end
+	local view = sub.view
+	sub = nil
+	hide_view(view)
+	if main_on and webui.is_open(VIEW) then push_state() end
+end
+
+-- the native window of a sub page (its page is gone)
+local function open_native(id)
+	if not menu then return end
+	if id == "options" then orig.OnButton_options_clicked(menu)
+	elseif id == "save" then orig.OnButton_save_clicked(menu)
+	elseif id == "load" then orig.OnButton_load_clicked(menu) end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- after a save: back to the menu, as the native save window does. The frame the engine draws for the thumbnail of the
+-- save has no web view in it (the core skips them while the main menu renders the level for the screenshot)
+
+function after_save()
+	close_sub()
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the first-start choice: a native window (works without the browser), once
+
+class "UIWebuiChoice" (CUIScriptWnd)
+
+function UIWebuiChoice:__init(cb) super()
+	self.cb = cb
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	local xml = CScriptXmlInit()
+	xml:ParseFile("ui_webui_menu.xml")
+	local box = xml:InitStatic("choice", self)
+	local title = xml:InitTextWnd("choice:title", box)
+	local text = xml:InitTextWnd("choice:body", box)
+	local web = xml:Init3tButton("choice:btn_web", box)
+	local native = xml:Init3tButton("choice:btn_native", box)
+	self:Register(web, "btn_web")
+	self:Register(native, "btn_native")
+	self:AddCallback("btn_web", ui_events.BUTTON_CLICKED, function() self:Pick("web") end, self)
+	self:AddCallback("btn_native", ui_events.BUTTON_CLICKED, function() self:Pick("native") end, self)
+	-- widescreen: the 1024x768 layout squeezed horizontally, as the _16 files of the game are
+	if utils_xml and utils_xml.is_widescreen and utils_xml.is_widescreen() then
+		local f = 0.75
+		local function squeeze(w, center)
+			local p, s = w:GetWndPos(), vector2():set(w:GetWidth() * f, w:GetHeight())
+			w:SetWndSize(s)
+			w:SetWndPos(vector2():set(center and (1024 - s.x) / 2 or p.x * f, p.y))
+		end
+		squeeze(box, true)
+		for _, w in ipairs({ title, text, web, native }) do squeeze(w) end
+	end
+end
+
+function UIWebuiChoice:Pick(mode)
+	if self.picked then return end
+	self.picked = true
+	self:HideDialog()
+	if self.cb then self.cb(mode) end
+end
+
+function UIWebuiChoice:OnKeyboard(dik, action)
+	CUIScriptWnd.OnKeyboard(self, dik, action)
+	if action == ui_events.WINDOW_KEY_PRESSED then
+		if dik == DIK_keys.DIK_RETURN or dik == DIK_keys.DIK_NUMPADENTER then self:Pick("web") end
+		-- Esc and the rest: a choice is needed (the console key is the engine's, before the UI)
+	end
+	return true
+end
+
+function choice_made()
+	return (axr_main.config:r_value(CHOICE_SEC, CHOICE_KEY, 0) or "") ~= ""
+end
+
+local function set_choice(mode)
+	if webui.set_mode then webui.set_mode(mode) else exec_console_cmd("webui_mode " .. mode) end
+	exec_console_cmd("cfg_save")
+	axr_main.config:w_value(CHOICE_SEC, CHOICE_KEY, mode)
+	axr_main.config:save()
+	printf("* webui_menu: the player chose the %s interfaces", mode)
+	if webui_menu_options and webui_menu_options.sync_axr then safe(webui_menu_options.sync_axr) end
+	if webui_tutorial and webui_tutorial.on_ui_choice then safe(webui_tutorial.on_ui_choice, mode) end
+end
+
+local function check_choice()
+	if choice_checked then return end
+	choice_checked = true
+	if choice_made() then return end
+	choice_dlg = safe(function() return UIWebuiChoice(function(mode) set_choice(mode) choice_dlg = nil end) end)
+	if choice_dlg then choice_dlg:ShowDialog(true) end
+end
+
+-- the console / another script: ask again at the next main menu
+function ask_choice_again()
+	axr_main.config:w_value(CHOICE_SEC, CHOICE_KEY, "")
+	axr_main.config:save()
+	choice_checked = false
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the frame of the native menu (main_menu:Update while it is shown)
+
+function tick(m)
+	menu = m
+	if not choice_checked then check_choice() end
+	if choice_dlg then return end
+	if not native_child then
+		local page = window_page("main_menu")
+		if page then
+			want_since = nil
+			if not main_on or loaded_page[VIEW] ~= page or not webui.is_open(VIEW) then open_main(page) end
+		else
+			if main_on then close_main() end
+			wait_browser()
+		end
+	end
+	-- a page that is not ready in time: its window is native for the run
+	if main_on and not ready[VIEW] and opened_at[VIEW] and now() - opened_at[VIEW] > WAIT_MS then
+		printf("! webui_menu: the main menu page is not ready in %d ms: the native menu for this run", WAIT_MS)
+		broken.main_menu = true
+		close_main()
+	end
+	if sub and not ready[sub.view] and opened_at[sub.view] and now() - opened_at[sub.view] > WAIT_MS then
+		local id = sub.id
+		printf("! webui_menu: the page of [%s] is not ready in %d ms: the native window for this run", id, WAIT_MS)
+		broken[id] = true
+		close_sub()
+		open_native(id)
+	end
+	-- the input: the top page once it is loaded and painted, unless another view has it (the addons manager, a question)
+	local t = top_view()
+	if t and loaded[t] and ready[t] and webui.is_open(t) and not webui.is_focused(t) and not any_focused() then
+		webui.focus(t, true)
+		if asked_at[t] then printf("~ webui_menu: [%s] input %d ms after the request", t, now() - asked_at[t]) asked_at[t] = nil end
+	end
+	if not sub then preload() end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the actions of the menu
+
+local function save_refused()
+	if not level.present() then return false end
+	local flags = { ret = false }
+	SendScriptCallback("on_before_save_input", flags, 1, tr("st_ui_save"))
+	return flags.ret == true
+end
+
+local function last_save()
+	if alife() == nil then
+		local name = newest_save()
+		if not name then return false end
+		exec_console_cmd("main_menu off")
+		exec_console_cmd("start server(" .. name .. "/single/alife/load) client(localhost)")
+		return true
+	end
+	exec_console_cmd("main_menu off")
+	exec_console_cmd("load_last_save")
+	return true
+end
+
+-- the window of a sub page: the web one, else the native one of the menu
+local function open_window(id)
+	if open_sub(id) then return true end
+	open_native(id)
+	return true
+end
+
+local ACTIONS = {
+	new_game = function() if menu then menu:OnButton_new_game() end end,
+	last_save = function() return last_save() end,
+	load = function() return open_window("load") end,
+	save = function()
+		if not (level.present() and db.actor and db.actor:alive()) then return false end
+		if save_refused() then return false end
+		return open_window("save")
+	end,
+	options = function() return open_window("options") end,
+	["return"] = function() if menu then menu:OnButton_return_game() end end,
+	disconnect = function() exec_console_cmd("disconnect") end,
+	quit = function() exec_console_cmd("quit") end,
+	addons = function() return webui_kit_addons and webui_kit_addons.open() or false end,
+	originals = function() if game.open_originals_link then game.open_originals_link() end end,
+	quick_save = function() if level.present() and level_input then level_input.action_quick_save() end end,
+	quick_load = function()
+		if level.present() and level_input then level_input.action_quick_load() else last_save() end
+	end,
+	native_ui = function() set_choice("native") end,
+}
+-- the actions that change the game: the permission they need (opening a window, back to the game: none)
+local ACTION_PERM = {
+	new_game = "control", disconnect = "control", quit = "control",
+	last_save = "saves", quick_save = "saves", quick_load = "saves", native_ui = "options",
+}
+
+---------------------------------------------------------------------------------------------------------------------
+-- messages of the pages (replies are kit.res: the pages use kit.bridge.rpc)
+
+local function reply(view, rid, ok, data)
+	if not rid then return end
+	if ok then send(view, { type = "kit.res", rid = rid, ok = true, data = data })
+	else send(view, { type = "kit.res", rid = rid, ok = false, error = { code = "E_FAILED", message = tostring(data) } }) end
+end
+
+local function on_message(view, m)
+	if type(m) ~= "table" or type(m.type) ~= "string" then return end
+	local t = m.type
+	local function rep(ok, data) reply(view, m.rid, ok, data) end
+	if t == "menu.ready" or t == "menu.shown" then
+		-- the page is loaded and painted (it says so after its first frames): now it may take the input
+		ready[view] = true
+		if t == "menu.shown" and asked_at[view] and not painted_at[view] then
+			painted_at[view] = true
+			printf("~ webui_menu: [%s] painted %d ms after the request%s", view, now() - asked_at[view],
+				tonumber(m.data_ms) and string.format(" (its data %d ms)", m.data_ms) or "")
+		end
+		rep(true, {})
+	elseif t == "menu.state" then
+		local ok, s = pcall(state)
+		rep(ok, s)
+	elseif t == "menu.action" then
+		local fn = ACTIONS[m.id]
+		if not fn then return rep(false, "unknown action") end
+		local need = ACTION_PERM[m.id] and PERM[ACTION_PERM[m.id]]
+		if need and not allowed(view, need) then return rep(false, "no permission " .. need) end
+		log("action %s", tostring(m.id))
+		local ok, r = pcall(fn)
+		if not ok then printf("! webui_menu: action %s: %s", tostring(m.id), tostring(r)) end
+		rep(ok, ok and { done = r ~= false } or r)
+	elseif t == "menu.close" then
+		if sub and view == sub.view then close_sub() end
+		rep(true, {})
+	elseif t:sub(1, 6) == "saves." then
+		webui_menu_saves.on_message(view, m, rep, allowed(view, PERM.saves))
+	elseif t:sub(1, 8) == "options." then
+		webui_menu_options.on_message(view, m, rep, allowed(view, PERM.options))
+	end
+end
+
+local function on_event(view, kind)
+	if kind == "loaded" or kind == "reloaded" then
+		loaded[view] = true
+		if opened_at[view] then printf("~ webui_menu: [%s] page loaded in %d ms", view, now() - opened_at[view]) end
+		if view == VIEW then
+			push_state()
+		elseif sub and view == sub.view then
+			send(view, { type = "menu.open", id = sub.id, mode = sub.mode, state = state() })
+		end
+	elseif kind == "load_error" then
+		loaded[view], ready[view] = false, false
+		if view == VIEW then
+			printf("! webui_menu: the main menu page failed to load: the native menu")
+			broken.main_menu = true
+			close_main()
+		else
+			for id, v in pairs(VIEW_OF) do if v == view then broken[id] = true end end
+			printf("! webui_menu: the page of [%s] failed to load: its windows are native", view)
+			if sub and sub.view == view then
+				local id = sub.id
+				close_sub()
+				open_native(id)
+			end
+		end
+	elseif kind == "closed" then
+		loaded[view], ready[view], loaded_page[view], opened_at[view] = false, false, nil, nil
+		if view == VIEW then main_on = false elseif sub and view == sub.view then sub = nil end
+	elseif kind == "blur" then
+		-- the menu went away (a game started / loaded, back to the game): the pages sleep until it is back
+		if not webui.in_menu() then
+			for _, v in ipairs(VIEWS) do hide_view(v) end
+			sub = nil
+		end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the hooks into the native menu
+
+local function patch()
+	if patched or not (ui_main_menu and ui_main_menu.main_menu) then return end
+	patched = true
+	local C = ui_main_menu.main_menu
+	for _, n in ipairs({ "Update", "Show", "OnButton_options_clicked", "OnButton_load_clicked", "OnButton_save_clicked" }) do
+		orig[n] = C[n]
+	end
+	C.Update = function(self)
+		orig.Update(self)
+		local ok, err = pcall(tick, self)
+		if not ok then printf("! webui_menu: tick: %s", tostring(err)) end
+	end
+	C.Show = function(self, f)
+		orig.Show(self, f)
+		menu = self
+		native_child = not f
+		if not f and main_on then close_main() end
+	end
+	C.OnButton_options_clicked = function(self)
+		menu = self
+		if not open_sub("options") then orig.OnButton_options_clicked(self) end
+	end
+	C.OnButton_load_clicked = function(self)
+		menu = self
+		if not open_sub("load") then orig.OnButton_load_clicked(self) end
+	end
+	C.OnButton_save_clicked = function(self)
+		menu = self
+		if window_page("save") then
+			if save_refused() then return end
+			if open_sub("save") then return end
+		end
+		orig.OnButton_save_clicked(self)
+	end
+end
+
+local function on_main_menu(m)
+	menu = m
+	native_child = false
+	patch()
+	if main_on or sub then
+		-- a new native menu (the menu opened again): the pages come back on its first frame
+		main_on, sub = false, nil
+	end
+end
+
+function early_init()
+	if inited or not webui then return end
+	inited = true
+	webui_bridge.ensure_callbacks()
+	for _, v in ipairs(VIEWS) do
+		webui_bridge.on(v, function(m) on_message(v, m) end)
+		webui_bridge.on_events(v, function(kind) on_event(v, kind) end)
+	end
+	RegisterScriptCallback("main_menu_on_init", on_main_menu)
+	-- the Lua of the kit answers the pages (texts, the addons of a page) and the addons manager: their on_game_start
+	-- runs only when a game starts, the first main menu comes before it (RegisterScriptCallback keeps one of each)
+	if webui_kit and webui_kit.on_game_start then safe(webui_kit.on_game_start) end
+	if webui_kit_addons and webui_kit_addons.on_game_start then safe(webui_kit_addons.on_game_start) end
+end
+
+function on_game_start()
+	early_init()
+	RegisterScriptCallback("on_localization_change", function() push_state() end)
+end

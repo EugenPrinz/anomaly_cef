@@ -43,6 +43,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <thread>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -78,7 +79,15 @@ namespace
 	// the versions of the frames, unique for all the views of the run (a view made again starts no old number)
 	std::atomic<unsigned> g_version{0};
 
-	bool			g_ready = false;
+	std::atomic<bool>	g_ready{false};
+	// the thread of CEF: CefInitialize, then it waits for the end, then CefShutdown (the same thread, as CEF wants);
+	// the game's thread never waits for the start
+	std::thread				g_cef_thread;
+	std::atomic<int>		g_start_state{0};	// 0 - not started, 1 - starting, 2 - ready, 3 - failed
+	std::string				g_start_error;		// with g_start_state 3 (written before it)
+	std::mutex				g_quit_mx;
+	std::condition_variable	g_quit_cv;
+	bool					g_quit = false;
 	std::string		g_init_report;
 	int				g_frame_rate = 60;
 	std::wstring	g_content_dir;
@@ -681,6 +690,13 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		}
 
 		// --- CefRenderHandler
+		// an editable element of the page has the focus (CEF asks for a keyboard) or not
+		void OnVirtualKeyboardRequested(CefRefPtr<CefBrowser>, TextInputMode mode) override
+		{
+			m_text_input = mode != CEF_TEXT_INPUT_MODE_NONE;
+		}
+		std::atomic<bool> m_text_input{false};
+
 		void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override
 		{
 			std::lock_guard<std::mutex> lock(m_mx);
@@ -874,7 +890,10 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			}
 			if (closing) // destroyed before it was made
 				browser->GetHost()->CloseBrowser(true);
+			else if (const int fps = m_fps.load()) // set while it was being made
+				browser->GetHost()->SetWindowlessFrameRate(fps);
 		}
+		std::atomic<int>		m_fps{0};	// the frame rate asked for (0 - the default)
 
 		void OnBeforeClose(CefRefPtr<CefBrowser>) override
 		{
@@ -1684,6 +1703,9 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			cl->AppendSwitchWithValue("force-webrtc-ip-handling-policy", "disable_non_proxied_udp");
 			cl->AppendSwitchWithValue("webrtc-ip-handling-policy", "disable_non_proxied_udp");
 			cl->AppendSwitch("dns-prefetch-disable");
+			// no proxy auto-detection (WPAD): on Windows it can hold the start of the network service for tens of
+			// seconds; the pages are local, an addon with the network permission goes direct
+			cl->AppendSwitch("no-proxy-server");
 			// CEF reads the command line of the game: a --remote-debugging-port there would open the pages (and the
 			// bridge to the game) to anything on the machine. Never
 			if (cl->HasSwitch("remote-debugging-port") || cl->HasSwitch("remote-debugging-pipe") ||
@@ -1715,16 +1737,19 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 	}
 } // namespace
 
-bool init(const config& cfg, std::string& error)
+namespace
 {
-	if (g_ready)
-		return true;
+bool init_on_thread(const config& cfg, std::string& error)
+{
 	const std::wstring helper = cfg.cef_dir + L"\\webui_helper.exe";
-	if (!file_exists(helper))
+	// libcef.dll here, not on the game's thread: on a cold machine the scanner reads all of it first
+	const double tl = now_ms();
+	if (!LoadLibraryExW((cfg.cef_dir + L"\\libcef.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH))
 	{
-		error = "no webui_helper.exe in the cef folder";
+		error = "bin\\cef\\libcef.dll does not load (error " + std::to_string(GetLastError()) + ")";
 		return false;
 	}
+	const double load_ms = now_ms() - tl;
 	g_content_dir = cfg.content_dir;
 	g_frame_rate = std::clamp(cfg.frame_rate, 1, 240);
 
@@ -1740,6 +1765,14 @@ bool init(const config& cfg, std::string& error)
 	CefString(&s.cache_path).FromWString(cfg.cache_dir);
 	CefString(&s.log_file).FromWString(cfg.log_file);
 	s.log_severity = LOGSEVERITY_WARNING;
+	// the last start was slow (over 5 s): this one logs what CEF does (webui_cef.log), to see where it waits
+	const std::wstring slow_mark = cfg.cache_dir + L"\\webui_slow_start";
+	const bool verbose = file_exists(slow_mark);
+	if (verbose)
+	{
+		s.log_severity = LOGSEVERITY_INFO;
+		DeleteFileW(slow_mark.c_str());
+	}
 	s.remote_debugging_port = 0; // never a debugging port
 	s.background_color = CefColorSetARGB(0, 0, 0, 0);
 
@@ -1785,10 +1818,54 @@ bool init(const config& cfg, std::string& error)
 		g_has_device = create_device(cfg);
 	else
 		g_gpu_error = "the renderer is not DX11";
-	g_init_report = "CefInitialize " + std::to_string(int(t1 - t0)) + " ms, the D3D11 device " +
-					std::to_string(int(now_ms() - t1)) + " ms";
+	if (t1 - t0 > 5000.0)
+	{
+		HANDLE m = CreateFileW(slow_mark.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+		if (m != INVALID_HANDLE_VALUE)
+			CloseHandle(m);
+	}
+	g_init_report = std::string(verbose ? "a verbose start (the last one was slow; see webui_cef.log), " : "") +
+					std::string(t1 - t0 > 5000.0 ? "SLOW: the next start logs CEF verbosely, " : "") +
+					"libcef.dll loaded in " + std::to_string(int(load_ms)) + " ms, CefInitialize " +
+					std::to_string(int(t1 - t0)) + " ms, the D3D11 device " + std::to_string(int(now_ms() - t1)) +
+					" ms, on a thread of its own";
 	return true;
 }
+
+void cef_thread_main(config cfg)
+{
+	std::string error;
+	if (!init_on_thread(cfg, error))
+	{
+		g_start_error = error;
+		g_start_state = 3;
+		return;
+	}
+	g_start_state = 2;
+	{
+		std::unique_lock<std::mutex> lock(g_quit_mx);
+		g_quit_cv.wait(lock, [] { return g_quit; });
+	}
+	CefShutdown(); // the thread of CefInitialize
+}
+} // namespace
+
+bool start(const config& cfg, std::string& error)
+{
+	if (g_start_state != 0)
+		return g_start_state != 3;
+	if (!file_exists(cfg.cef_dir + L"\\webui_helper.exe"))
+	{
+		error = "no webui_helper.exe in the cef folder";
+		return false;
+	}
+	g_start_state = 1;
+	g_cef_thread = std::thread(cef_thread_main, cfg);
+	return true;
+}
+
+int start_state() { return g_start_state; }
+const char* start_error() { return g_start_error.c_str(); }
 
 paint_mode supported_mode(paint_mode wanted)
 {
@@ -1801,8 +1878,14 @@ paint_mode supported_mode(paint_mode wanted)
 
 bool shutdown()
 {
+	while (g_start_state == 1) // quitting while CEF starts: its start ends first
+		Sleep(10);
 	if (!g_ready)
+	{
+		if (g_cef_thread.joinable())
+			g_cef_thread.join(); // it failed and ended
 		return true;
+	}
 	for (auto& it : g_views)
 		it.second->close();
 	g_views.clear();
@@ -1826,7 +1909,13 @@ bool shutdown()
 			h->complete(503, "text/plain", "webui: the game is quitting");
 	}
 	g_context = nullptr;
-	CefShutdown();
+	{
+		std::lock_guard<std::mutex> lock(g_quit_mx);
+		g_quit = true;
+	}
+	g_quit_cv.notify_all();
+	if (g_cef_thread.joinable())
+		g_cef_thread.join(); // CefShutdown on the thread of CefInitialize
 	g_ready = false;
 	g_gpu.cb.Reset();
 	g_gpu.ps.Reset();
@@ -1839,7 +1928,7 @@ bool shutdown()
 	return true;
 }
 
-bool create(const std::string& view, const std::string& url, int w, int h, float scale, paint_mode mode)
+bool create(const std::string& view, const std::string& url, int w, int h, float scale, paint_mode mode, int fps)
 {
 	if (!g_ready)
 		return false;
@@ -1851,7 +1940,9 @@ bool create(const std::string& view, const std::string& url, int w, int h, float
 	wi.SetAsWindowless(nullptr); // no parent: CEF makes no windows over the game (menus, dialogs are off anyway)
 	wi.shared_texture_enabled = (mode == paint_gpu) ? 1 : 0;
 	CefBrowserSettings bs;
-	bs.windowless_frame_rate = g_frame_rate;
+	fps = fps > 0 ? std::clamp(fps, 1, 240) : 0;
+	v->m_fps = fps;
+	bs.windowless_frame_rate = fps ? fps : g_frame_rate;
 	bs.background_color = CefColorSetARGB(0, 0, 0, 0);
 
 	{
@@ -1865,6 +1956,23 @@ bool create(const std::string& view, const std::string& url, int w, int h, float
 	}
 	g_views[view] = v;
 	return true;
+}
+
+bool text_input(const std::string& view)
+{
+	CefRefPtr<View> v = find(view);
+	return v && v->m_text_input.load();
+}
+
+void set_frame_rate(const std::string& view, int fps)
+{
+	CefRefPtr<View> v = find(view);
+	if (!v)
+		return;
+	fps = fps > 0 ? std::clamp(fps, 1, 240) : 0;
+	v->m_fps = fps;
+	if (CefRefPtr<CefBrowserHost> host = host_of(view))
+		host->SetWindowlessFrameRate(fps ? fps : g_frame_rate);
 }
 
 void destroy(const std::string& view)

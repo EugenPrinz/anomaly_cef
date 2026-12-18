@@ -15,6 +15,19 @@ const PERM_DOC = {
 	'ui.notify': 'сообщения и новости КПК',
 	'ui.window': 'открывать свои окна',
 	storage: 'своё хранилище в сохранении',
+	'screen.fx': 'эффекты экрана: двоение, шум, размытие, цвет',
+	'camera.fx': 'анимации и тряска камеры',
+	'sound.play': 'звуки игры',
+	'relations.write': 'менять отношение NPC к вам',
+	'addons.manage': 'список аддонов, включение, права',
+	'addons.host': 'принимать модули и дополнения других аддонов',
+	'ui.windows': 'открывать и закрывать любые окна игры',
+	'tasks.write': 'задания: закрепить, выбрать активное',
+	'map.write': 'свои метки на карте',
+	'map.actions': 'действия модов в меню точки на карте',
+	'options.write': 'настройки игры',
+	'saves.write': 'сохранить, загрузить, удалить сохранение',
+	'game.control': 'новая игра, выход',
 };
 // Lua sends an empty list as {}: lists are arrays here
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -44,17 +57,20 @@ function chips(a) {
 	return out;
 }
 
+// the lessons (kit/js/tutorial.js): anchors data-tut="addons.*" and the events the steps wait for
+const tut = (what) => document.dispatchEvent(new CustomEvent('kit:tut', { detail: what }));
+
 function permRow(a, p, canPerm) {
 	const state = signal(p.state);
 	const set = async (st) => {
 		if (st === state.peek()) return;
 		const was = state.peek();
 		state.value = st; // at once; back on an error
-		try { const r = await call('addons.perm', { folder: a.folder, perm: p.name, state: st }); if (r?.state) state.value = r.state; }
+		try { const r = await call('addons.perm', { folder: a.folder, perm: p.name, state: st }); if (r?.state) state.value = r.state; tut('addons.perm'); }
 		catch (e) { state.value = was; toast({ kind: 'bad', title: p.name, text: e.message }); }
 	};
 	const seg = h('div', { class: 'am-seg', role: 'radiogroup', 'aria-label': p.name },
-		...['ask', 'on', 'off'].map((st) => ui.button({ label: STATE_LABEL[st], size: 'sm', disabled: !canPerm,
+		...(p.toggled ? ['on', 'off'] : ['ask', 'on', 'off']).map((st) => ui.button({ label: STATE_LABEL[st], size: 'sm', disabled: !canPerm,
 			active: computed(() => state.value === st), onClick: () => set(st) })));
 	return h('div', { class: 'am-perm' },
 		h('span', { class: 'am-perm__name', text: p.name }),
@@ -71,24 +87,37 @@ function card(a, info) {
 			// kept here till "Apply": every switch would otherwise reload every page of the game
 			if (on === a.enabled) pending.delete(a.folder); else pending.set(a.folder, on);
 			dirty.value = pending.size > 0;
+			tut('addons.toggle');
 		} });
-	const danger = arr(a.permissions).filter((p) => p.dangerous);
-	const other = arr(a.permissions).filter((p) => !p.dangerous).map((p) => p.name);
+	const danger = arr(a.permissions).filter((p) => p.dangerous && !p.builtin);
+	toggle.dataset.tutToggle = '';
+	const toggled = arr(a.permissions).filter((p) => p.toggled && !p.dangerous && !p.builtin);
+	const other = arr(a.permissions).filter((p) => !p.dangerous && !p.toggled && !p.builtin).map((p) => p.name);
+	// the permissions of the built-in addons: given with the addon, the player does not decide them
+	const own = arr(a.permissions).filter((p) => p.builtin).map((p) => p.name);
 	// (native append would print false / '' of the conditional parts as text)
 	cardEl.append(...[
 		h('div', { class: 'am-head' },
 			h('span', { class: 'am-name', text: a.name }),
+			a.builtin && h('span', { class: 'am-badge', title: 'Часть WebUI: можно выключить, удалить нельзя', text: 'встроенный' }),
 			a.version && h('span', { class: 'am-meta', text: `v${a.version}` }),
 			a.author && h('span', { class: 'am-meta', text: a.author }),
 			h('span', { class: 'am-folder', text: `addons\\${a.folder}` })),
-		toggle,
+		a.settings ? h('div', { class: 'am-row' }, toggle, h('span', { class: 'kit-grow' }),
+			ui.button({ label: 'Настроить', size: 'sm', disabled: computed(() => !enabled.value || pending.has(a.folder)),
+				tip: 'Настройки аддона', onClick: () => call('addons.settings', { folder: a.folder }).catch((e) => toast({ kind: 'bad', title: a.name, text: e.message })) })) : toggle,
+		a.builtin && h('div', { class: 'am-note-off', hidden: computed(() => enabled.value), text: 'Выключен: откроется родное окно игры.' }),
 		a.description && h('div', { class: 'am-desc' }, kit.gameText(a.description)),
-		h('div', { class: 'am-what' }, ...chips(a), other.length > 0 && h('span', { class: 'am-chip', title: other.join(', ') }, 'права: ', h('b', { text: other.join(', ') }))),
+		h('div', { class: 'am-what' }, ...chips(a), other.length > 0 && h('span', { class: 'am-chip', title: other.join(', ') }, 'права: ', h('b', { text: other.join(', ') })),
+			own.length > 0 && h('span', { class: ['am-chip', 'am-chip--builtin'], title: own.map((p) => `${p} — ${PERM_DOC[p] || ''}`).join('\n') }, 'права встроенного: ', h('b', { text: own.join(', ') }))),
 		a.error && h('div', { class: 'am-error', text: `Ошибка: ${a.error}` }),
 		...arr(a.conflicts).map((c) => h('div', { class: 'am-warn', text: `Конфликт: ${c}` })),
 		danger.length > 0 && h('div', { class: 'am-perms' },
 			h('div', { class: 'kit-section-title', text: 'Опасные права' }),
 			...danger.map((p) => permRow(a, p, info.can_perm))),
+		toggled.length > 0 && h('div', { class: 'am-perms' },
+			h('div', { class: 'kit-section-title', text: 'Эффекты' }),
+			...toggled.map((p) => permRow(a, p, info.can_perm))),
 	].filter((x) => x instanceof Node));
 	return cardEl;
 }
@@ -101,7 +130,17 @@ effect(() => {
 	const shown = arr(info.addons).filter((a) => !s || `${a.name} ${a.folder} ${a.author}`.toLowerCase().includes(s));
 	list.replaceChildren(...(shown.length ? shown.map((a) => card(a, info))
 		: [h('div', { class: 'am-empty', text: info.error ? `Нет ответа игры: ${info.error}` : (arr(info.addons).length ? 'Ничего не найдено' : 'Аддонов нет: папка gamedata\\webui\\addons\\ пуста') })]));
+	// anchors of the lessons: the first row, its switch, the permission controls of the first row that has any
+	const first = list.querySelector('.am-card');
+	if (first) {
+		first.dataset.tut = 'addons.item';
+		const sw = first.querySelector('[data-tut-toggle]');
+		if (sw) sw.dataset.tut = 'addons.toggle';
+	}
+	const perms = list.querySelector('.am-perms');
+	if (perms) perms.dataset.tut = 'addons.perms';
 });
+list.dataset.tut = 'addons.list';
 
 const note = computed(() => {
 	const info = data.value;
@@ -119,11 +158,14 @@ async function apply() {
 		await call('addons.apply', { enabled: Object.fromEntries(pending) });
 		pending.clear();
 		dirty.value = false;
+		tut('addons.apply');
 		toast({ kind: 'good', text: 'Применяется…' }); // the engine reloads the pages (this one too) at its next update
 		if (!kit.bridge.inGame) load();
 	} catch (e) { toast({ kind: 'bad', title: 'Применить', text: e.message }); }
 }
 
+const applyBtn = ui.button({ label: 'Применить', variant: 'primary', disabled: computed(() => !dirty.value), onClick: apply });
+applyBtn.dataset.tut = 'addons.apply';
 const win = ui.window({
 	title: 'Аддоны WebUI', sub: computed(() => (data.value ? `${arr(data.value.addons).length} шт.` : '')), class: 'am-win',
 	body: h('div', { class: 'am-body' },
@@ -134,10 +176,13 @@ const win = ui.window({
 	footer: [
 		h('span', { class: 'am-pending', text: computed(() => (dirty.value ? 'Есть изменения' : '')) }),
 		h('span', { class: 'kit-grow' }),
+		ui.button({ label: 'Обучение', variant: 'ghost', tip: 'Все уроки и «показать всё заново»', onClick: () => kit.tutorial?.help({ all: true }) }),
 		ui.button({ label: 'Обновить', onClick: load }),
-		ui.button({ label: 'Применить', variant: 'primary', disabled: computed(() => !dirty.value), onClick: apply }),
+		applyBtn,
 	],
 	onClose: () => { kit.bridge.send({ type: 'addons.close' }); return false; },
 });
 document.body.append(win);
+const closeBtn = win.querySelector('.kit-close');
+if (closeBtn) closeBtn.dataset.tut = 'addons.close';
 load();

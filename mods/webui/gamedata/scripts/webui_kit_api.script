@@ -62,7 +62,24 @@ PERMISSIONS = {
 	["ui.notify"] = "сообщения и новости КПК",
 	["ui.window"] = "открывать окна своего аддона",
 	["storage"] = "своё хранилище в сохранении",
+	["screen.fx"] = "эффекты экрана: постобработка игры (двоение, шум, размытие, цвет), искажение",
+	["camera.fx"] = "эффекты камеры: анимации камеры игры, тряска",
+	["sound.play"] = "звуки игры (2D, громкость не выше игровой)",
+	-- of the built-in addons only (addon.ltx [addon] builtin = 1, trusted by the engine's own list): what the pages of
+	-- the game did before they became addons. Another addon may not declare them; the player is never asked about them
+	["addons.manage"] = "встроенный: список аддонов, включение, права",
+	["addons.host"] = "встроенный: принимать модули и дополнения других аддонов в своих страницах",
+	["ui.windows"] = "встроенный: открывать и закрывать любые окна игры",
+	["tasks.write"] = "встроенный: задания — закрепить, выбрать активное",
+	["map.write"] = "встроенный: свои метки на карте — поставить, переименовать, удалить",
+	["map.actions"] = "встроенный: меню точки на карте — действия других модов (переход, вызов вертолёта...)",
+	["options.write"] = "встроенный: настройки игры и консольные переменные (только из дерева настроек)",
+	["saves.write"] = "встроенный: сохранить, загрузить, удалить сохранение",
+	["game.control"] = "встроенный: новая игра, выход в меню, выход из игры",
 }
+BUILTIN_PERMS = { ["addons.manage"] = true, ["addons.host"] = true, ["ui.windows"] = true, ["tasks.write"] = true,
+	["map.write"] = true, ["map.actions"] = true,
+	["options.write"] = true, ["saves.write"] = true, ["game.control"] = true }
 
 local catalog = {}        -- name -> entry
 local order = {}          -- names in the order of registration
@@ -83,6 +100,17 @@ local function now_ms() return time_global and time_global() or 0 end
 
 local function err(code, message) return { __err = true, code = code, message = message } end
 
+-- has the caller this permission now: a page of the game has all; a permission of the built-in addons only for a
+-- built-in addon (whatever the engine's answer says: the second lock)
+local is_builtin_fn
+function may(ctx, perm)
+	if ctx.core then return true end
+	if perm == "ui.window" and ctx.perms[perm] ~= true then return may(ctx, "ui.windows") end -- any window covers its own
+	if ctx.perms[perm] ~= true then return false end
+	if BUILTIN_PERMS[perm] then return is_builtin_fn(ctx.via or ctx.addon) end
+	return true
+end
+
 local function is_err(v) return type(v) == "table" and v.__err == true end
 
 local function safe(fn, ...)
@@ -99,7 +127,8 @@ end
 local function obj_kind(o)
 	if o:id() == AC_ID then return "actor" end
 	if IsInvbox and IsInvbox(o) then return "box" end
-	if IsStalker and IsStalker(o) then return "stalker" end
+	-- a person: stalkers and traders (traders have a class of their own)
+	if (IsStalker and IsStalker(o)) or (IsTrader and IsTrader(o)) then return "stalker" end
 	if IsMonster and IsMonster(o) then return "monster" end
 	if o:parent() or (SYS_GetParam(2, o:section(), "inv_grid_width", 0) or 0) > 0 then return "item" end
 	return "object"
@@ -108,12 +137,14 @@ end
 -- a game object -> a handle for the page: { $obj = id, sec, name, kind } (game.js makes it game.object(id))
 local function handle(o)
 	if not o then return nil end
-	local name = safe(function() return o:character_name() end)
+	local kind = obj_kind(o)
+	-- a name of a person only: character_name of anything else logs an engine error (even inside pcall)
+	local name = (kind == "actor" or kind == "stalker") and safe(function() return o:character_name() end) or nil
 	if not name or name == "" then
 		local inv = SYS_GetParam(0, o:section(), "inv_name")
 		name = inv and game.translate_string(inv) or o:name()
 	end
-	return { ["$obj"] = o:id(), sec = o:section(), name = name, kind = obj_kind(o) }
+	return { ["$obj"] = o:id(), sec = o:section(), name = name, kind = kind }
 end
 
 local function vec(v) return v and { x = round(v.x, 2), y = round(v.y, 2), z = round(v.z, 2) } or nil end
@@ -144,7 +175,8 @@ local function container_ok(ctx, o)
 	if o:id() == AC_ID then return true end
 	if webui_kit and webui_kit.may and webui_kit.may(ctx.view, o:id()) then return true end
 	local kind = obj_kind(o)
-	if (kind == "box" and box_open(o)) or ((kind == "stalker" or kind == "monster") and not o:alive()) then
+	-- an open box or a dead STALKER: a monster holds no inventory (engine calls on it as one are not safe)
+	if (kind == "box" and box_open(o)) or (kind == "stalker" and not o:alive()) then
 		local d = safe(function() return o:position():distance_to(db.actor:position()) end)
 		return d and d <= REACH
 	end
@@ -216,6 +248,55 @@ function checkers.container(v, s, ctx)
 	if not container_ok(ctx, o) then return nil, "the container is out of reach" end
 	return o
 end
+-- the parameters of the engine's post-process (screen.fx_set): only these fields, each clamped to the engine's range
+-- (webui.pp_set): blur, gray 0..1; duality h, v 0..0.2; noise intensity 0..1, grain 0.1..2, fps 1..60; color_base,
+-- color_gray r, g, b 0..1; color_add r, g, b -1..1
+local FX_RANGE = {
+	duality = { h = { 0, 0.2 }, v = { 0, 0.2 } },
+	noise = { intensity = { 0, 1 }, grain = { 0.1, 2 }, fps = { 1, 60 } },
+	color_base = { r = { 0, 1 }, g = { 0, 1 }, b = { 0, 1 } },
+	color_gray = { r = { 0, 1 }, g = { 0, 1 }, b = { 0, 1 } },
+	color_add = { r = { -1, 1 }, g = { -1, 1 }, b = { -1, 1 } },
+}
+local FX_ORDER = { duality = { "h", "v" }, noise = { "intensity", "grain", "fps" }, color_base = { "r", "g", "b" },
+	color_gray = { "r", "g", "b" }, color_add = { "r", "g", "b" } }
+function checkers.fx(v)
+	if type(v) ~= "table" then return nil, "an object of effect parameters expected" end
+	local out = {}
+	for k, val in pairs(v) do
+		if k == "blur" or k == "gray" then
+			if type(val) ~= "number" or val ~= val then return nil, k .. ": a number expected" end
+			out[k] = math.max(0, math.min(1, val))
+		elseif FX_RANGE[k] then
+			if type(val) ~= "table" then return nil, k .. ": an object expected" end
+			local t = {}
+			for idx, f in ipairs(FX_ORDER[k]) do
+				local n = val[f]
+				if n == nil then n = val[idx] end -- {a, b, c} works too
+				if n ~= nil then
+					if type(n) ~= "number" or n ~= n then return nil, k .. "." .. f .. ": a number expected" end
+					local lo, hi = FX_RANGE[k][f][1], FX_RANGE[k][f][2]
+					t[f] = math.max(lo, math.min(hi, n))
+				end
+			end
+			out[k] = t
+		else
+			return nil, "unknown effect parameter " .. tostring(k)
+		end
+	end
+	return out
+end
+-- a list of parameter names: { "names", max = 24 } -> up to max strings [A-Za-z0-9_]{1,48}
+function checkers.names(v, s)
+	if type(v) ~= "table" then return nil, "a list of names expected" end
+	local max, out = s.max or 24, {}
+	for i, n in ipairs(v) do
+		if i > max then return nil, "at most " .. max .. " names" end
+		if type(n) ~= "string" or #n > 48 or not n:find("^[%w_]+$") then return nil, "a name [A-Za-z0-9_]{1,48} expected" end
+		out[i] = n
+	end
+	return out
+end
 function checkers.key(v)
 	if type(v) ~= "string" or #v < 1 or #v > 64 or not v:find("^[%w_%.%-]+$") then return nil, "a key [A-Za-z0-9_.-]{1,64} expected" end
 	return v
@@ -245,7 +326,7 @@ local function window_owner(id)
 end
 function checkers.window(v, s, ctx)
 	if type(v) ~= "string" or #v > 64 or not v:find("^[a-z0-9_.:-]+$") then return nil, "a window id expected" end
-	if ctx.core then return v end -- a page of the game: any window
+	if ctx.core or may(ctx, "ui.windows") then return v end -- a page of the game, a built-in addon: any window
 	local owner, page = window_owner(v)
 	if not page then return nil, "no such window " .. v end
 	if not ctx.ns or owner ~= ctx.ns then return nil, "not a window of this addon (" .. tostring(ctx.ns) .. ")" end
@@ -388,7 +469,7 @@ def("level.get_target_obj", "world.read", "read", {}, "GameObject|null", "Объ
 	function() return handle(level.get_target_obj and level.get_target_obj()) end)
 def("actor.nearby", "world.read", "read", { { "number", 1, 100, name = "radius" },
 		{ "string", max = 16, pattern = "^%a+$", name = "kind", opt = true }, { "int", 1, 50, name = "limit", opt = true } },
-	"GameObject[]", "Объекты рядом с игроком (kind: stalker|monster|item|box|any), ближние первыми",
+	"GameObject[]", "Объекты рядом с игроком (kind: stalker|monster|item|box|any), ближние первыми; у существ alive, у ящиков open, lootable - можно ли обыскать (открытый ящик или труп)",
 	function(ctx, radius, kind, limit)
 		kind = kind or "any"
 		limit = limit or 20
@@ -402,11 +483,45 @@ def("actor.nearby", "world.read", "read", { { "number", 1, 100, name = "radius" 
 		table.sort(found, function(a, b) return a.d < b.d end)
 		local out = {}
 		for i = 1, math.min(limit, #found) do
-			local h = handle(found[i].o)
+			local o = found[i].o
+			local h = handle(o)
 			h.dist = round(found[i].d, 1)
+			local k = obj_kind(o)
+			if k == "stalker" or k == "monster" then h.alive = safe(function() return o:alive() end) and true or false end
+			if k == "box" then h.open = box_open(o) end
+			h.lootable = (k == "box" and h.open) or (k == "stalker" and not h.alive) or false
 			out[i] = h
 		end
 		return out
+	end)
+
+-- a container in reach, followed live: container.open(id) lets this page see it like an inventory Lua allowed
+-- (game.inventory(id) streams its deltas), until container.close(id) - or by itself when the actor goes farther than
+-- the reach (+1 m), the box gets closed/locked or the body is gone: the page gets the event container_gone first
+local opened = {}  -- view -> { [id] = true } (only what container.open opened: Lua's own allow() stays Lua's)
+def("container.open", "inventory.read", "read", { { "container", name = "container" } }, "GameObject",
+	"Следить за ящиком / трупом рядом (в 3 м, открытым): game.inventory(id) шлёт его изменения, пока не container.close или пока он не уйдёт (событие container_gone)",
+	function(ctx, o)
+		if o:id() == AC_ID then return handle(o) end
+		if not webui_kit or not webui_kit.allow then return err("E_FAILED", "no kit") end
+		opened[ctx.view] = opened[ctx.view] or {}
+		if not opened[ctx.view][o:id()] and not webui_kit.may(ctx.view, o:id()) then
+			local n = 0
+			for _ in pairs(opened[ctx.view]) do n = n + 1 end
+			if n >= 4 then return err("E_RATE", "container.open: at most 4 at once") end
+			opened[ctx.view][o:id()] = true
+			webui_kit.allow(ctx.view, o:id())
+		end
+		return handle(o)
+	end, { rate = { 30, 60000 } })
+def("container.close", "inventory.read", "read", { { "int", 1, 65535, name = "id" } }, "true", "Перестать следить за контейнером (container.open)",
+	function(ctx, id)
+		local mine = opened[ctx.view]
+		if mine and mine[id] then
+			mine[id] = nil
+			if webui_kit and webui_kit.forbid then webui_kit.forbid(ctx.view, id) end
+		end
+		return true
 	end)
 local obj = { "object", name = "object" }
 def("game_object.section", "world.read", "read", { obj }, "string", "Секция объекта", function(ctx, o) return o:section() end)
@@ -429,7 +544,9 @@ local REL = { [0] = "friend", [1] = "neutral", [2] = "enemy" }
 local function stalker_of(o) if obj_kind(o) ~= "stalker" then return nil, "not a stalker" end return o end
 local function npc_def(name, ret, doc, fn)
 	def("game_object." .. name, "world.read", "read", { obj }, ret, doc, function(ctx, o)
-		local n, why = stalker_of(o)
+		-- (reads: the actor too - the talk window shows its rank and reputation as well)
+		local n, why
+		if o:id() == AC_ID then n = o else n, why = stalker_of(o) end
 		if not n then return err("E_ARGS", "game_object." .. name .. ": " .. why) end
 		return fn(n)
 	end)
@@ -459,6 +576,45 @@ def("game_object.change_goodwill", "relations.write", "write", { obj, { "int", -
 		return safe(function() return n:goodwill(db.actor) end) or 0
 	end, { rate = { 10, 60000 } })
 
+-- talk: the talk with an NPC as the native talk window sees it (the engine keeps a mirror of it: webui.talk_*), so a
+-- web window (window id "talk") can be the talk window. Reading it: any page (it is what the player sees). Acting in it:
+-- only the view the engine opened as the talk window (view "talk") and the pages of the game - no question asked.
+local function talk_engine(fn) return webui and webui[fn] ~= nil end
+local function talk_view(ctx) return ctx.core or ctx.view == "talk" end
+def("talk.state", "world.read", "read", { { "int", 0, 1000000, name = "from_n", opt = true } }, "TalkState",
+	"Разговор как его видит родное окно: { open, npc, actor, mode, trade, upgrade, can_break, covered, seq, log: [{ n, who, name, text, ... }] (только n > from_n), questions: [{ id, text, num, final }] }",
+	function(ctx, from_n)
+		if not talk_engine("talk_state") then return err("E_FAILED", "talk.state: the engine has no talk mirror yet") end
+		-- the engine's JSON as it is: decoding it here would make its empty lists {} (the page parses it)
+		local j = webui.talk_state(from_n or 0)
+		if type(j) ~= "string" or j == "" then return { open = false } end
+		return { ["$json"] = j }
+	end, { rate = { 60, 1000 } })
+local function talk_act(name, engine_fn, doc, arg)
+	def("talk." .. name, "api", "write", arg and { arg } or {}, "true", doc .. " (только окно разговора и страницы игры)", function(ctx, a)
+		if not talk_view(ctx) then return err("E_PERMISSION", "talk." .. name .. ": only the talk window") end
+		if not talk_engine(engine_fn) then return err("E_FAILED", "talk." .. name .. ": the engine has no talk mirror yet") end
+		local ok = webui[engine_fn](a)
+		if ok == false then return err("E_FAILED", "talk." .. name .. ": refused by the talk (" .. tostring(a or "") .. ")") end
+		return true
+	end, { rate = { 10, 1000 } })
+end
+talk_act("ask", "talk_ask", "Выбрать реплику (id из questions)", { "string", max = 64, pattern = "^[%w_%.%-]+$", name = "id" })
+talk_act("trade", "talk_trade", "Перейти к торговле")
+talk_act("upgrade", "talk_upgrade", "Перейти к улучшению")
+talk_act("close", "talk_close", "Закончить разговор (если можно)")
+
+-- the person names the way the native character info shows them
+npc_def("rank_name", "string", "Ранг словами, как в окне персонажа", function(n)
+	local rn = ranks and safe(ranks.get_obj_rank_name, n)
+	return rn and game.translate_string("st_rank_" .. rn) or ""
+end)
+npc_def("reputation_name", "string", "Репутация словами, как в окне персонажа", function(n)
+	local rep = safe(function() return n:character_reputation() end)
+	local id = rep and utils_obj and safe(utils_obj.get_reputation_name, rep)
+	return id and game.translate_string(id) or ""
+end)
+
 -- inventory.write ---------------------------------------------------------------------------------------------------
 local function act(ctx, a)
 	-- the dispatcher has checked inventory.write already (and an "allow once" of the player): no second gate in webui_kit
@@ -476,6 +632,7 @@ def("actor.transfer", "inventory.write", "write", { { "item", name = "item" }, {
 		local from = o:parent()
 		if from:id() == to:id() then return true end
 		if from:id() ~= AC_ID and to:id() ~= AC_ID then return err("E_FAILED", "one side must be the actor") end
+		if not (webui_kit.holder_kind(from) and webui_kit.holder_kind(to)) then return err("E_ARGS", "actor.transfer: not a container") end
 		from:transfer_item(o, to)
 		return true
 	end, { rate = { 30, 1000 } })
@@ -483,6 +640,106 @@ def("actor.equip", "inventory.write", "write", { { "own_item", name = "item" }, 
 	"Надеть / взять в слот", function(ctx, o, slot) return act(ctx, { act = "equip", id = o:id(), slot = slot }) end, { rate = { 10, 1000 } })
 def("actor.unequip", "inventory.write", "write", { { "own_item", name = "item" } }, "true", "Снять в рюкзак",
 	function(ctx, o) db.actor:move_to_ruck(o) return true end, { rate = { 10, 1000 } })
+-- what the native item tooltip shows (utils_ui.UIInfoItem:Update without a comparison), with the same numbers:
+-- the stats of its group, the ammo and the addons of a weapon
+local function tr(id) return id and id ~= "" and game.translate_string(id) or "" end
+local function stats_group(sec)
+	if SYS_GetParam(0, sec, "ammo_class") and not (IsItem and IsItem("fake_ammo_wpn", sec)) then return "weapon" end
+	if IsItem and (IsItem("outfit", sec) or IsItem("helmet", sec)) then return "outfit" end
+	if IsItem and IsItem("artefact", sec) then return "artefact" end
+	if IsItem and IsItem("consumable", sec) then return "booster" end
+	if IsItem and IsItem("backpack", sec) then return "backpack" end
+	return nil
+end
+local function stats_rows(o, sec, group)
+	local rows = {}
+	if not group or not utils_ui then return rows end
+	pcall(utils_ui.prepare_stats_table)
+	local t = utils_ui.stats_table and utils_ui.stats_table[group]
+	if type(t) ~= "table" then return rows end
+	local keys = {}
+	for k in pairs(t) do keys[#keys + 1] = k end
+	table.sort(keys, function(a, b) return (t[a].index or 0) < (t[b].index or 0) end)
+	for _, key in ipairs(keys) do
+		local gr = t[key]
+		local val = safe(utils_ui.get_stats_value, o, sec, gr, key)
+		if val and (gr.show_always or val ~= 0) then
+			local mag = gr.magnitude or 1
+			-- (magnitude, unit, sign, sign_inverse_txt: a page that sums rows - the artefacts on the belt - formats the sum
+			-- the native way itself)
+			local row = { key = key, index = gr.index, name = tr(gr.name), track = gr.track and true or false,
+				value = val, sign_inverse = gr.sign_inverse and true or false, magnitude = mag,
+				unit = (gr.unit and gr.unit ~= "") and tr(gr.unit) or "", sign = gr.sign and true or false,
+				sign_inverse_txt = gr.sign_inverse_txt and true or false }
+			if gr.track then
+				local bar = math.max(0, math.min(1, math.abs(val) * mag))
+				row.bar = bar
+				row.text = math.ceil(bar * 100) .. "%"
+				row.neg = false
+			else
+				local v = val * mag
+				local neg = v < 0
+				v = math.ceil(v)
+				if gr.sign_inverse then neg = not (v < 0) end
+				local sign = (gr.sign and v > 0) and "+" or ""
+				local shown = v
+				if gr.sign_inverse_txt then
+					if v > 0 then sign = "-" elseif v < 0 then shown = -v sign = "+" end
+				end
+				local unit = (gr.unit and gr.unit ~= "") and tr(gr.unit) or ""
+				row.num = v
+				row.text = sign .. shown .. (unit ~= "" and (" " .. unit) or "")
+				row.neg = neg
+			end
+			rows[#rows + 1] = row
+		end
+	end
+	return rows
+end
+local function weapon_extras(o, sec)
+	local ammo = {}
+	local list = utils_item and safe(utils_item.get_ammo, sec, o:id(), nil) or {}
+	for _, a in ipairs(type(list) == "table" and list or {}) do
+		if a ~= "ammo_12x70_buck_self" then
+			ammo[#ammo + 1] = { sec = a, name = tr(SYS_GetParam(0, a, "inv_name_short") or SYS_GetParam(0, a, "inv_name")),
+				k_hit = SYS_GetParam(2, a, "k_hit", 1), k_ap = SYS_GetParam(2, a, "k_ap", 0), buck_shot = SYS_GetParam(2, a, "buck_shot", 1) }
+		end
+	end
+	local function addon(code, getter)
+		local st = utils_item and safe(utils_item.get_addon_status, o, code) or 0
+		local on = utils_item and safe(utils_item.addon_attached, o, code) or false
+		local s2 = on and utils_item and safe(utils_item[getter], o) or nil
+		return { status = st or 0, on = on and true or false, name = type(s2) == "string" and tr(SYS_GetParam(0, s2, "inv_name")) or nil }
+	end
+	return ammo, { scope = addon("sc", "get_attached_scope"), silencer = addon("sl", "get_attached_silencer"), gl = addon("gl", "get_attached_gl") }
+end
+def("item.stats", "inventory.read", "read", { { "item", name = "item" } }, "ItemStats",
+	"Характеристики предмета как в родной подсказке: группа, слот, строки (значение, полоса или текст), у оружия патроны и модули",
+	function(ctx, o)
+		local sec = o:section()
+		local group = stats_group(sec)
+		local slot = (SYS_GetParam(2, sec, "slot", -1) or -1) + 1
+		local out = { group = group, slot = slot > 0 and slot or nil, rows = stats_rows(o, sec, group) }
+		if group == "weapon" then out.ammo, out.addons = weapon_extras(o, sec) end
+		return out
+	end, { rate = { 120, 1000 } })
+def("item.params", "inventory.read", "read", { { "item", name = "item" }, { "names", max = 24, name = "keys" } }, "{[key]: number|string|null}",
+	"Параметры секции предмета С ЕГО улучшениями (оружие - через объект: hit_power, fire_dispersion_base, ...), до 24 имён",
+	function(ctx, o, keys)
+		local sec, out = o:section(), {}
+		local weapon = IsWeapon and safe(IsWeapon, o)
+		for _, k in ipairs(keys) do
+			local v = weapon and utils_item and safe(utils_item.get_wpn_param, o, sec, k) or nil
+			if v == nil and utils_item then v = safe(utils_item.get_param, sec, o:id(), k, "float", true) end
+			if v == nil or type(v) ~= "number" then
+				local str = SYS_GetParam(0, sec, k)
+				v = tonumber(str) or str
+			end
+			out[k] = v
+		end
+		return out
+	end, { rate = { 120, 1000 } })
+
 def("item.unload", "inventory.write", "write", { { "own_item", name = "weapon" } }, "true", "Разрядить оружие",
 	function(ctx, o) if not IsWeapon(o) then return err("E_ARGS", "not a weapon") end o:force_unload_magazine(true) return true end,
 	{ rate = { 10, 1000 } })
@@ -545,6 +802,177 @@ def("ui.windows", "ui.window", "read", {}, "{id, page}[]", "Окна своег�
 def("ui.open_window", "ui.window", "write", { { "window", name = "window" } }, "true", "Открыть окно своего аддона",
 	function(ctx, id) if not open_window(id) then return err("E_NOT_FOUND", "no web page for " .. id) end return true end,
 	{ rate = { 5, 10000 } })
+
+-- screen.fx / camera.fx / sound.play -------------------------------------------------------------------------------
+-- The effects of a page: the game's own post-process files (*.ppe) and camera animations (*.anm, under anims\), 2D
+-- game sounds (sounds\*.ogg) - any file of the game by its path (letters, digits, _ and \ only; it must exist), and
+-- the parametric ones of the engine (webui.pp_set / pp_clear / displace / cam_shake, when the engine has them).
+-- Limits per view: 4 post-process, 2 camera, 8 sounds at once; every one stops when the view closes, its addon is
+-- switched off or the player switches the permission off.
+local FX_PP_BASE, FX_CAM_BASE = 1520000, 1530000
+local fx_next = 0
+local fx = {}   -- view -> { who, pp = { [id] = true }, cam = { [id] = true }, snd = { [n] = sound_object } }
+local function fx_of(ctx)
+	local f = fx[ctx.view]
+	if not f then f = { who = ctx.ns or ctx.addon, pp = {}, cam = {}, snd = {} } fx[ctx.view] = f end
+	return f
+end
+local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+local function game_file(name, root, ext)
+	if type(name) ~= "string" or #name > 96 or name:find("%.%.") then return nil end
+	local p = name:gsub("/", "\\")
+	if not p:find("^[%w_][%w_\\]*$") then return nil end
+	local full = p .. ext
+	if not safe(function() return getFS():exist(root, full) end) then return nil end
+	return p, full
+end
+function fx_stop(view, kind)
+	local f = fx[view]
+	if not f then return end
+	if not kind or kind == "pp" then
+		for id in pairs(f.pp) do pcall(level.remove_pp_effector, id) end
+		f.pp = {}
+		if webui.pp_clear then pcall(webui.pp_clear, view, -1, 0) end
+		if f.map then
+			if webui.displace then pcall(webui.displace, f.map, 0) end
+			if webui.is_open(f.map) then webui.close(f.map) end
+			f.map = nil
+		end
+	end
+	if not kind or kind == "cam" then
+		for id in pairs(f.cam) do pcall(level.remove_cam_effector, id) end
+		f.cam = {}
+		if webui.cam_shake then pcall(webui.cam_shake, view, 0, 20, 50) end
+	end
+	if not kind or kind == "snd" then
+		for _, snd in pairs(f.snd) do pcall(function() snd:stop() end) end
+		f.snd = {}
+	end
+	if not kind then fx[view] = nil end
+end
+local function engine_fx(name) return webui and webui[name] and true or false end
+
+def("screen.pp_play", "screen.fx", "write", { { "string", max = 96, name = "file" }, { "bool", name = "cyclic", opt = true } }, "number",
+	"Постобработка игры из файла anims\\<file>.ppe (как у выброса, контузии). Возвращает id для pp_factor / pp_stop",
+	function(ctx, file, cyclic)
+		local p = game_file(file, "$game_anims$", ".ppe")
+		if not p then return err("E_NOT_FOUND", "screen.pp_play: no anims\\" .. tostring(file) .. ".ppe") end
+		local f = fx_of(ctx)
+		if count(f.pp) >= 4 then return err("E_RATE", "screen.pp_play: at most 4 at once") end
+		fx_next = fx_next + 1
+		local id = FX_PP_BASE + fx_next % 10000
+		level.add_pp_effector(p .. ".ppe", id, cyclic and true or false)
+		f.pp[id] = true
+		return id
+	end, { rate = { 20, 10000 } })
+def("screen.pp_factor", "screen.fx", "write", { { "int", FX_PP_BASE, FX_PP_BASE + 9999, name = "id" }, { "number", 0, 1, name = "factor" } }, "true",
+	"Сила постобработки 0..1", function(ctx, id, k)
+		local f = fx[ctx.view]
+		if not f or not f.pp[id] then return err("E_NOT_FOUND", "screen.pp_factor: not an effect of this page") end
+		level.set_pp_effector_factor(id, k)
+		return true
+	end, { rate = { 60, 1000 } })
+def("screen.pp_stop", "screen.fx", "write", { { "int", FX_PP_BASE, FX_PP_BASE + 9999, name = "id" } }, "true", "Убрать постобработку",
+	function(ctx, id)
+		local f = fx[ctx.view]
+		if f and f.pp[id] then pcall(level.remove_pp_effector, id) f.pp[id] = nil end
+		return true
+	end)
+def("screen.fx_set", "screen.fx", "write", { { "fx", name = "params" }, { "int", 0, 3, name = "slot", opt = true }, { "int", 0, 5000, name = "fade_ms", opt = true } }, "true",
+	"Параметрическая постобработка движка (только на уровне): { duality: {h, v} 0..0.2, noise: {intensity 0..1, grain 0.1..2, fps 1..60}, blur, gray 0..1, color_base/color_gray: {r,g,b} 0..1, color_add: {r,g,b} -1..1 }; слоты 0..3 складываются",
+	function(ctx, params, slot, fade)
+		if not engine_fx("pp_set") then return err("E_FAILED", "screen.fx_set: the engine has no parametric post-process yet") end
+		fx_of(ctx)
+		webui.pp_set(ctx.view, slot or 0, params, fade or 0)
+		return true
+	end, { rate = { 30, 1000 } })
+def("screen.fx_clear", "screen.fx", "write", { { "int", -1, 3, name = "slot", opt = true }, { "int", 0, 5000, name = "fade_ms", opt = true } }, "true",
+	"Убрать параметрическую постобработку слота (-1 - все)", function(ctx, slot, fade)
+		if not engine_fx("pp_clear") then return err("E_FAILED", "screen.fx_clear: the engine has no parametric post-process yet") end
+		webui.pp_clear(ctx.view, slot or 0, fade or 0)
+		return true
+	end)
+-- the map of the displacement is a page of the addon drawn in a small view of its own (480x270, not shown): R, G -
+-- the offset (0.5 none), B - blur, A - the mask; the engine feeds it into the game's distortion (heat haze, anomalies)
+local function map_page(ctx, page)
+	if type(page) ~= "string" or #page > 96 or page:find("%.%.") or not page:find("^[%w_%-/]+%.html$") then return nil end
+	if ctx.core then return page end
+	local folder = ctx.ns
+	if not folder or folder == "" then return nil end
+	return "addons/" .. folder .. "/" .. page -- an addon: only a page of its own folder
+end
+def("screen.displace", "screen.fx", "write", { { "string", max = 96, name = "map_page", opt = true }, { "number", 0, 1, name = "strength", opt = true } }, "true",
+	"Искажение экрана картой: map_page - страница аддона (в его папке), рисующая карту (R,G - сдвиг, 0.5 - нет; B - размытие; A - маска); strength 0..1, 0 - выключить. Одна карта на игру: последний вызов",
+	function(ctx, page, k)
+		if not engine_fx("displace") then return err("E_FAILED", "screen.displace: the engine has no displacement pass yet") end
+		local f = fx_of(ctx)
+		k = k or 0.5
+		if k <= 0 then
+			if f.map then pcall(webui.displace, f.map, 0) if webui.is_open(f.map) then webui.close(f.map) end f.map = nil end
+			return true
+		end
+		if page ~= nil then
+			local path = map_page(ctx, page)
+			if not path then return err("E_ARGS", "screen.displace: map_page - a page of this addon (name.html)") end
+			local mv = "fxmap-" .. (#ctx.view <= 40 and ctx.view or ctx.view:sub(1, 40))
+			if not webui.is_open(mv) or f.map_page ~= path then
+				if webui.is_open(mv) then webui.close(mv) end
+				webui.open(mv, path, 480, 270)
+			end
+			f.map, f.map_page = mv, path
+		end
+		if not f.map then return err("E_ARGS", "screen.displace: no map page yet (map_page)") end
+		webui.displace(f.map, k)
+		return true
+	end, { rate = { 10, 1000 } })
+def("camera.play", "camera.fx", "write", { { "string", max = 96, name = "file" }, { "bool", name = "cyclic", opt = true } }, "number",
+	"Анимация камеры игры anims\\<file>.anm (camera_effects\\...). Возвращает id для camera.stop",
+	function(ctx, file, cyclic)
+		local p = game_file(file, "$game_anims$", ".anm")
+		if not p then return err("E_NOT_FOUND", "camera.play: no anims\\" .. tostring(file) .. ".anm") end
+		local f = fx_of(ctx)
+		if count(f.cam) >= 2 then return err("E_RATE", "camera.play: at most 2 at once") end
+		fx_next = fx_next + 1
+		local id = FX_CAM_BASE + fx_next % 10000
+		level.add_cam_effector(p .. ".anm", id, cyclic and true or false, "")
+		f.cam[id] = true
+		return id
+	end, { rate = { 10, 10000 } })
+def("camera.stop", "camera.fx", "write", { { "int", FX_CAM_BASE, FX_CAM_BASE + 9999, name = "id" } }, "true", "Остановить анимацию камеры",
+	function(ctx, id)
+		local f = fx[ctx.view]
+		if f and f.cam[id] then pcall(level.remove_cam_effector, id) f.cam[id] = nil end
+		return true
+	end)
+def("camera.shake", "camera.fx", "write", { { "number", 0, 1, name = "amplitude" }, { "int", 20, 2000, name = "period_ms" }, { "int", 50, 5000, name = "duration_ms" } }, "true",
+	"Тряска камеры: до ±1.5° (наклоны, плавный шум), гаснет в последние 30%; одна на страницу, новая заменяет; амплитуда 0 - стоп. Прицел и ввод не трогает", function(ctx, a, period, dur)
+		if not engine_fx("cam_shake") then return err("E_FAILED", "camera.shake: the engine has no parametric shake yet") end
+		fx_of(ctx)
+		webui.cam_shake(ctx.view, a, period, dur)
+		return true
+	end, { rate = { 10, 10000 } })
+def("sound.play", "sound.play", "write", { { "string", max = 96, name = "file" }, { "number", 0, 1, name = "volume", opt = true }, { "bool", name = "looped", opt = true } }, "number",
+	"Звук игры sounds\\<file>.ogg в 2D (громкость 0..1 от игровой). Возвращает id для sound.stop",
+	function(ctx, file, vol, looped)
+		local p = game_file(file, "$game_sounds$", ".ogg")
+		if not p then return err("E_NOT_FOUND", "sound.play: no sounds\\" .. tostring(file) .. ".ogg") end
+		local f = fx_of(ctx)
+		-- the finished ones free their place
+		for n, snd in pairs(f.snd) do if not safe(function() return snd:playing() end) then f.snd[n] = nil end end
+		if count(f.snd) >= 8 then return err("E_RATE", "sound.play: at most 8 at once") end
+		local snd = sound_object(p)
+		snd.volume = vol or 1
+		snd:play(db.actor, 0, sound_object.s2d + (looped and sound_object.looped or 0))
+		fx_next = fx_next + 1
+		f.snd[fx_next] = snd
+		return fx_next
+	end, { rate = { 30, 10000 } })
+def("sound.stop", "sound.play", "write", { { "int", 1, 2147483647, name = "id" } }, "true", "Остановить звук", function(ctx, id)
+	local f = fx[ctx.view]
+	local snd = f and f.snd[id]
+	if snd then pcall(function() snd:stop() end) f.snd[id] = nil end
+	return true
+end)
 
 -- storage -----------------------------------------------------------------------------------------------------------
 local function ns_store(ctx)
@@ -612,6 +1040,8 @@ EVENTS = {
 	npc_death = { perm = "world.read", doc = "Погиб NPC: { npc: GameObject, killer: GameObject|null }" },
 	level_change = { perm = "game.read", doc = "Загружен уровень: { level }" },
 	hour_change = { perm = "game.read", doc = "Наступил новый час: { hour }" },
+	container_gone = { perm = "inventory.read", doc = "Контейнер из container.open больше не рядом: { id, why: far|closed|gone } - его инвентарь больше не приходит" },
+	talk = { perm = "world.read", doc = "Разговор: { kind: open|update|covered|uncovered|close, seq, state: изменения с прошлого события этой страницы (talk.state) }" },
 	npc_gone = { perm = "world.read", doc = "NPC окна (открытого из разговора) ушёл, погиб или стал врагом: { npc: GameObject, why: far|dead|hostile|gone } - окно закроется само через 1 с" },
 }
 
@@ -623,7 +1053,10 @@ local function emit(event, data)
 		if not webui.is_open(view) then
 			subs[view] = nil
 		else
-			if DEFAULT_PERMS[perm] or ctx_of(view).perms[perm] == true then
+			local owner = EVENTS[event].owner
+			local c = (owner or not DEFAULT_PERMS[perm]) and ctx_of(view) or nil
+			local mine = not owner or (c and (c.core or c.ns == owner))
+			if mine and (DEFAULT_PERMS[perm] or (c and may(c, perm))) then
 				webui_bridge.send(view, { type = "kit.event", event = event, data = data })
 			end
 		end
@@ -634,6 +1067,23 @@ local function any_subs(event)
 	local s = event_subs[event]
 	return s and next(s) ~= nil
 end
+
+-- events of an addon's Lua: register_event(name, perm, doc, owner) - then the pages subscribe with game.on(name) and
+-- emit_event(name, data) sends it to them (only to pages with the permission; with owner = "<addon folder>" only to
+-- that addon's pages and the pages of the game). The data is JSON-able: tables, numbers, strings, handles (handle(o))
+function register_event(name, perm, doc, owner)
+	assert(type(name) == "string" and #name <= 48 and name:find("^[%w_]+$"), "webui_kit_api.register_event: bad name " .. tostring(name))
+	assert(PERMISSIONS[perm], "webui_kit_api.register_event: bad permission " .. tostring(perm))
+	assert(owner == nil or (type(owner) == "string" and owner ~= ""), "webui_kit_api.register_event: bad owner")
+	EVENTS[name] = { perm = perm, doc = doc or "", owner = owner }
+end
+-- -> true when someone listens (send nothing costly when nobody does: check has_listeners first)
+function emit_event(name, data)
+	if not EVENTS[name] or not any_subs(name) then return false end
+	emit(name, data)
+	return true
+end
+function has_listeners(name) return EVENTS[name] ~= nil and any_subs(name) end
 
 ---------------------------------------------------------------------------------------------------------------------
 -- permissions
@@ -666,8 +1116,25 @@ local function addon_entry(addon)
 end
 
 -- may an addon (its folder) do this now: the engine's answer, else its `granted` in the registry, else the reads
+-- a built-in addon (the registry says so: [addon] builtin = 1 that the engine's own list trusts)
+function is_builtin(addon)
+	return is_builtin_fn(addon)
+end
+-- the built-in addons shipped with WebUI: used while the engine's registry does not say "builtin" itself (an engine
+-- without its trust list); once it does, its word counts
+local SHIPPED_BUILTIN = { menu = true, pda = true, tutorial = true }
+is_builtin_fn = function(addon)
+	if addon == "core" then return true end
+	local a = addon_entry(addon)
+	if not a then return false end
+	local b = a.builtin
+	if b == nil then return SHIPPED_BUILTIN[addon] == true end
+	return b == true or b == 1 or b == "1" or b == "true"
+end
+
 local function addon_may(addon, perm)
 	if DEFAULT_PERMS[perm] then return true end
+	if BUILTIN_PERMS[perm] and not is_builtin(addon) then return false end
 	if webui and webui.permission then
 		local ok, r = pcall(webui.permission, addon, perm)
 		if ok then return r == true end
@@ -691,6 +1158,7 @@ end
 -- the state of a permission of an addon: "on" | "off" | "ask" | "undeclared" (the engine; without it: on/off)
 local function perm_state(addon, perm)
 	if DEFAULT_PERMS[perm] or addon == "core" then return "on" end
+	if BUILTIN_PERMS[perm] then return (is_builtin(addon) and addon_may(addon, perm)) and "on" or "undeclared" end
 	if webui and webui.permission_state then
 		local ok, st = pcall(webui.permission_state, addon or "", perm)
 		if ok and type(st) == "string" then return st end
@@ -717,7 +1185,8 @@ ctx_of = function(view, via)
 		ctx = { view = view, addon = g and g.ns or "core", core = false, ns = g and g.ns or nil, perms = g and g.perms or DEFAULT_PERMS }
 	end
 	ctx.who = ctx.core and ("core|" .. view) or (ctx.addon ~= "" and ctx.addon or ("?|" .. view))
-	if via ~= nil and ctx.core then
+	-- via: in a page of the game, or of a built-in addon that hosts the code of others (addons.host)
+	if via ~= nil and (ctx.core or may(ctx, "addons.host")) then
 		if not valid_addon(via) or via == "core" or not addon_has_code(via) then
 			return nil, { code = "E_PERMISSION", message = "via: " .. tostring(via) .. " is not an addon with a module or [extend] code" }
 		end
@@ -737,7 +1206,7 @@ end
 function permitted(view, perm)
 	if not engine_ctx() and not grants[view] then return true end
 	local ctx = ctx_of(view)
-	return ctx ~= nil and ctx.perms[perm] == true
+	return ctx ~= nil and may(ctx, perm)
 end
 
 -- the view of a window: the window id with the characters a view name may have
@@ -803,7 +1272,14 @@ function open_window(id, params)
 	else
 		window_npcs[view] = nil
 	end
+	-- (a blur in the first half second is the window that was in front going away - the talk window, a menu - not the
+	-- player leaving this one)
+	local opened_at = now_ms()
 	webui_bridge.on_events(view, function(kind)
+		if kind == "blur" and now_ms() - opened_at < 500 then
+			if webui.is_open(view) then webui.focus(view, true) end
+			return
+		end
 		if kind == "blur" or kind == "closed" then
 			if webui.is_open(view) then webui.close(view) end
 			window_closed(view)
@@ -918,9 +1394,9 @@ local function call_async(view, name, args, via, done, on_wait, no_ask)
 			.. (why and (": " .. why) or "")))
 	end
 	local ask = false
-	if e.perm ~= "api" and ctx.perms[e.perm] ~= true then
+	if e.perm ~= "api" and not may(ctx, e.perm) then
 		local who = ctx.via or ctx.addon
-		if no_ask or ctx.core or who == "" or not (webui_bridge and webui_bridge.ask_permission) or perm_state(who, e.perm) ~= "ask" then
+		if no_ask or ctx.core or BUILTIN_PERMS[e.perm] or who == "" or not (webui_bridge and webui_bridge.ask_permission) or perm_state(who, e.perm) ~= "ask" then
 			return denied()
 		end
 		ask = true
@@ -1062,8 +1538,91 @@ end
 
 local next_poll = 0
 
+-- the containers of container.open: still in reach and open? (with the NPC watch, twice a second)
+local next_box_check = 0
+local function check_containers()
+	local t = now_ms()
+	if t < next_box_check then return end
+	next_box_check = t + 500
+	for view, ids in pairs(opened) do
+		if not webui.is_open(view) then
+			opened[view] = nil
+		else
+			for id in pairs(ids) do
+				local o = level.object_by_id(id)
+				local why
+				if not o then why = "gone"
+				else
+					local k = obj_kind(o)
+					if k == "box" and not box_open(o) then why = "closed"
+					elseif k ~= "box" and k ~= "stalker" then why = "gone"
+					elseif k == "stalker" and safe(function() return o:alive() end) then why = "gone"
+					else
+						local d = safe(function() return o:position():distance_to(db.actor:position()) end)
+						if not d or d > REACH + 1 then why = "far" end
+					end
+				end
+				if why then
+					ids[id] = nil
+					if webui_kit and webui_kit.forbid then webui_kit.forbid(view, id) end
+					local subs = event_subs.container_gone
+					if subs and subs[view] then webui_bridge.send(view, { type = "kit.event", event = "container_gone", data = { id = id, why = why } }) end
+				end
+			end
+		end
+	end
+end
+
+-- the engine says the talk changed ("<kind> <seq>", once a frame): each listening page gets the change since ITS last
+-- event (its own log position), so it needs no second call
+local talk_seen = {}   -- view -> the last log n it got
+function talk_event(data)
+	local subs = event_subs.talk
+	if not subs or next(subs) == nil then return end
+	local kind, seq = tostring(data or ""):match("^(%S+)%s*(%d*)")
+	if not kind then return end
+	if kind == "open" then talk_seen = {} end
+	for v in pairs(subs) do
+		if not webui.is_open(v) then
+			subs[v] = nil
+			talk_seen[v] = nil
+		else
+			local c = ctx_of(v)
+			if c and (c.perms["world.read"] == true or DEFAULT_PERMS["world.read"]) then
+				local ev = { kind = kind, seq = tonumber(seq) }
+				if kind ~= "close" and webui.talk_state then
+					local ok, j = pcall(webui.talk_state, talk_seen[v] or 0)
+					if ok and type(j) == "string" and j ~= "" then
+						-- decoded only to learn the last n; the page gets the engine's JSON as it is (lists stay lists)
+						local ok2, st = pcall(webui_bridge.json_decode, j)
+						if ok2 and type(st) == "table" then
+							for _, e in ipairs(type(st.log) == "table" and st.log or {}) do
+								if type(e) == "table" and tonumber(e.n) and e.n > (talk_seen[v] or 0) then talk_seen[v] = e.n end
+							end
+						end
+						ev.state = { ["$json"] = j }
+					end
+				else
+					talk_seen[v] = nil
+				end
+				webui_bridge.send(v, { type = "kit.event", event = "talk", data = ev })
+			end
+		end
+	end
+end
+
+local next_fx_check = 0
+local function check_fx()
+	local t = now_ms()
+	if t < next_fx_check then return end
+	next_fx_check = t + 1000
+	for v in pairs(fx) do if not webui.is_open(v) then fx_stop(v) end end
+end
+
 local function poll()
 	check_window_npcs()
+	check_containers()
+	check_fx()
 	local t = now_ms()
 	if t < next_poll then return end
 	next_poll = t + 250
@@ -1107,9 +1666,25 @@ function on_game_start()
 		webui_bridge.register_api(catalog_data(), call)
 	end
 	RegisterScriptCallback("on_webui_message", on_message)
-	RegisterScriptCallback("on_webui_event", function(view, kind)
+	RegisterScriptCallback("on_webui_event", function(view, kind, data)
 		if kind == "closed" or kind == "loaded" then
 			for _, s in pairs(event_subs) do s[view] = nil end
+			fx_stop(view) -- the effects of a page go with it (a new page starts clean)
+		elseif kind == "talk" and view == "" then
+			talk_event(data)
+		elseif kind == "addons" then
+			-- an addon switched off: the effects of its pages stop
+			local ok, t = pcall(webui_bridge.json_decode, data or "")
+			if ok and type(t) == "table" then
+				for v, f in pairs(fx) do if t[f.who] == false then fx_stop(v) end end
+			end
+		elseif kind == "permission" and type(data) == "string" then
+			-- "<addon> <perm> <state>": a permission switched off stops what it allowed
+			local addon, perm, state = data:match("^(%S+)%s+(%S+)%s+(%S+)")
+			local kind_of = ({ ["screen.fx"] = "pp", ["camera.fx"] = "cam", ["sound.play"] = "snd" })[perm or ""]
+			if kind_of and state == "off" then
+				for v, f in pairs(fx) do if f.who == addon then fx_stop(v, kind_of) end end
+			end
 		end
 	end)
 	RegisterScriptCallback("actor_on_update", poll)

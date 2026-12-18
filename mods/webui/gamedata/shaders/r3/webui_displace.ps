@@ -1,0 +1,16 @@
+// [ext:webui] a page's displacement map -> the distortion mask of the engine (combine_2_naa_d reads it: R,G the offset
+// around 127/255 times def_distort, B the blur). The map: R,G offset (0.5 none), B blur, A mask; x of webui_displace
+// the strength. Blended (src alpha) over the distorting objects of the frame
+#include "common.h"
+
+Texture2D s_map;
+uniform float4 webui_displace;
+
+float4 main(p_TL I) : SV_Target
+{
+	float4 m = s_map.Sample(smp_rtlinear, I.Tex0);
+	float k = saturate(m.a * webui_displace.x);
+	// the page's frame comes with straight alpha (the compose of webui unpremultiplies)
+	float2 offs = 127.0 / 255.0 + (m.rg - 0.5);
+	return float4(offs, m.b, k);
+}

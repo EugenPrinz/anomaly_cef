@@ -9,9 +9,14 @@
 --                { type = "grid_inventory.merge", tag, from, to }    ammo: rounds of box `from` into box `to` (same section)
 --                { type = "grid_inventory.split", tag, id, n }       ammo: n rounds of box `id` into a new box
 --                { type = "grid_inventory.quick", tag, i, sec }      quick slot i (0..3) = section (console slot_<i>)
+--                { type = "grid_inventory.exists", list = { {id, sec} } } -> { type = "grid_inventory.exists", gone = { ids } }
+--                                                                     (alife objects that are gone or are another section now:
+--                                                                     the page forgets the stored layouts of those containers)
 --   Lua -> page  { type = "grid_inventory.done", tag, ok, error, id } (id: the new box of a split)
 --
--- Nothing here runs unless the page asks: no callbacks of the game are taken, the native inventory is not touched.
+-- The containers in reach are the SDK's (actor.nearby, container.open/close, container_gone): an ammo box of a container
+-- may be merged/split here when the view may use that container (webui_kit.may: container.open allowed it).
+-- Nothing runs unless the page asks; the native inventory is not touched.
 
 local ADDON = "grid_inventory"
 local PREFIX = ADDON .. "."
@@ -34,13 +39,35 @@ local function valid_sec(sec)
 		and ini_sys:section_exist(sec)
 end
 
--- an item of the actor by id (a number from the page)
-local function own(id)
+-- an item of the actor, or of a container the view may use (container.open of the SDK), by id -> obj, parent
+local function own(id, view)
 	id = tonumber(id)
 	if not id or id ~= math.floor(id) or id < 1 or id > 65534 then return nil end
 	local obj = level.object_by_id(id)
 	local parent = obj and obj:parent()
-	if parent and parent:id() == AC_ID then return obj end
+	if not parent then return nil end
+	if parent:id() == AC_ID then return obj, parent end
+	if view and webui_kit and webui_kit.may and webui_kit.may(view, parent:id()) then return obj, parent end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- stored layouts
+
+-- the alife objects of stored layouts: which are gone (or are another object now: ids are reused)
+local function exists(view, list)
+	local gone = {}
+	if type(list) == "table" then
+		local sim = alife()
+		for i, e in ipairs(list) do
+			if i > 512 then break end
+			local id = type(e) == "table" and tonumber(e.id)
+			if id then
+				local se = sim:object(id)
+				if not se or (type(e.sec) == "string" and e.sec ~= "" and se:section_name() ~= e.sec) then gone[#gone + 1] = id end
+			end
+		end
+	end
+	send(view, { type = PREFIX .. "exists", gone = gone })
 end
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -102,9 +129,11 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- changes (after inventory.write)
 
-local function merge(m)
-	local from, to = own(m.from), own(m.to)
+local function merge(view, m)
+	local from, pf = own(m.from, view)
+	local to, pt = own(m.to, view)
 	if not from or not to or from:id() == to:id() then return false, "no such items" end
+	if pf:id() ~= pt:id() then return false, "not in one place" end
 	if not IsAmmo(from) or not IsAmmo(to) then return false, "not ammo" end
 	if from:section() ~= to:section() then return false, "not the same ammo" end
 	local box = SYS_GetParam(2, to:section(), "box_size", 0) or 0
@@ -120,13 +149,13 @@ local function merge(m)
 	return true
 end
 
-local function split(m)
-	local obj = own(m.id)
+local function split(view, m)
+	local obj, parent = own(m.id, view)
 	if not obj or not IsAmmo(obj) then return false, "not ammo" end
 	local n = tonumber(m.n)
 	local count = obj:ammo_get_count()
 	if not n or n ~= math.floor(n) or n < 1 or n >= count then return false, "bad amount" end
-	local se = alife_create_item(obj:section(), db.actor, { ammo = n })
+	local se = alife_create_item(obj:section(), parent, { ammo = n })
 	if not se then return false, "no new box" end
 	obj:ammo_set_count(count - n)
 	return true, nil, se.id
@@ -154,7 +183,7 @@ local function change(view, kind, m)
 	webui_bridge.ask_permission(view, ADDON, "inventory.write", function(granted)
 		if not granted then return done(false, "inventory.write is not allowed") end
 		if not db.actor or not webui.is_open(view) then return end
-		local ok, a, b, c = pcall(CHANGES[kind], kind == "quick" and view or m, m)
+		local ok, a, b, c = pcall(CHANGES[kind], view, m)
 		if not ok then
 			printf("! webui_grid_inventory %s: %s", kind, tostring(a))
 			return done(false, "failed")
@@ -174,6 +203,8 @@ local function on_webui_message(view, m)
 		state(view)
 	elseif kind == "secs" then
 		secs(view, m.secs)
+	elseif kind == "exists" then
+		exists(view, m.list)
 	elseif CHANGES[kind] then
 		change(view, kind, m)
 	end

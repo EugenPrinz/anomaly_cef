@@ -1,0 +1,19 @@
+; [ext:webui] loading_screen: the loading screen (a save loaded, a new game, a level transition) as a web page.
+; The engine keeps doing the load as before; it shows this page (window "loading") instead of the native screen,
+; pushes the real progress to it from the load stages (load.* messages) and presents it while a stage blocks.
+; Falls back to the native screen when the browser is off, the page is not ready, or the window is in native mode
+; (console: webui_window loading native). No Lua, no permissions. See README.md.
+
+[addon]
+name        = Loading screen
+version     = 0.1
+author      = webui
+priority    = 0
+requires    = 2
+; 60 frames a second at most: the page is drawn by the engine at the load pulses anyway
+fps         = 60
+
+[windows]
+loading     = index.html
+; the settings: the theme (zone, pda, terminal, map, random), the WebGL effects, the addon's tips
+loading_screen.settings = settings.html

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- [ext:webui] webui_menu: the main menu, options and saves of webui, the first-start choice -->
+<string_table>
+	<string id="ui_st_webui_menu_lang">
+		<text>en</text>
+	</string>
+	<string id="ui_st_webui_menu_addons">
+		<text>Addons</text>
+	</string>
+	<string id="ui_st_webui_menu_credits">
+		<text>About</text>
+	</string>
+	<string id="ui_st_webui_choice_title">
+		<text>Game interfaces</text>
+	</string>
+	<string id="ui_st_webui_choice_text">
+		<text>This build has two versions of the game's windows.\n\nNEW (web): the main menu, the options, the saves, the PDA, the inventory and other windows on the new system: search, sorting, keyboard and gamepad control, interface addons. They look like the original ones.\n\nOLD: the native Anomaly windows, as always.\n\nYou can change it at any time: Options - WebUI.</text>
+	</string>
+	<string id="ui_st_webui_choice_web">
+		<text>New (web)</text>
+	</string>
+	<string id="ui_st_webui_choice_native">
+		<text>Old</text>
+	</string>
+	<string id="ui_mm_menu_webui">
+		<text>WebUI</text>
+	</string>
+	<string id="ui_mm_menu_webui_main">
+		<text>General</text>
+	</string>
+	<string id="ui_mm_menu_webui_windows">
+		<text>Windows</text>
+	</string>
+	<string id="ui_mm_title_webui">
+		<text>WebUI interfaces</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_mode">
+		<text>Game interfaces</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_mode_desc">
+		<text>New (web) - the windows on the new system; old - the native windows of the game. A window that has no new version or that fails to load opens the old way.</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_paint">
+		<text>Page output</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_paint_desc">
+		<text>How the frames of the pages reach the game. GPU is the fastest (DirectX 11); CPU if you see garbage or empty windows. The open pages restart.</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_preload">
+		<text>Prepare the browser in the menu</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_preload_desc">
+		<text>The browser starts ahead, in the main menu, so the first window opens at once.</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_addons">
+		<text>Addons and permissions...</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_addons_desc">
+		<text>Turn interface addons on or off and decide what they may do.</text>
+	</string>
+	<string id="ui_mm_desc_webui_windows">
+		<text>The version of each window. "Game default" follows "Game interfaces".</text>
+	</string>
+	<string id="ui_mm_webui_window_main_menu">
+		<text>Main menu</text>
+	</string>
+	<string id="ui_mm_webui_window_options">
+		<text>Options</text>
+	</string>
+	<string id="ui_mm_webui_window_load">
+		<text>Load game</text>
+	</string>
+	<string id="ui_mm_webui_window_save">
+		<text>Save game</text>
+	</string>
+	<string id="ui_mm_webui_window_pda">
+		<text>PDA</text>
+	</string>
+	<string id="ui_mm_webui_window_inventory">
+		<text>Inventory</text>
+	</string>
+	<string id="ui_mm_webui_window_trade">
+		<text>Trade</text>
+	</string>
+	<string id="ui_mm_webui_window_loot">
+		<text>Search</text>
+	</string>
+	<string id="ui_mm_webui_window_other">
+		<text>An addon's window</text>
+	</string>
+	<string id="ui_mm_lst_webui_web">
+		<text>New (web)</text>
+	</string>
+	<string id="ui_mm_lst_webui_native">
+		<text>Old</text>
+	</string>
+	<string id="ui_mm_lst_webui_default">
+		<text>Game default</text>
+	</string>
+	<string id="ui_mm_lst_webui_gpu">
+		<text>GPU (fastest)</text>
+	</string>
+	<string id="ui_mm_lst_webui_shared">
+		<text>Shared texture</text>
+	</string>
+	<string id="ui_mm_lst_webui_cpu">
+		<text>CPU (compatible)</text>
+	</string>
+</string_table>

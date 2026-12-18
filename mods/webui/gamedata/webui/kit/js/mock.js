@@ -86,7 +86,9 @@ function invMessage(key, full = true) {
 // 'npc': the NPC a window was opened with (from a talk, webui_kit_api.open_window(id, { npc })) - here the trader
 function invOf(key) {
 	const k = String(key) === '0' ? 'actor' : String(key) === 'npc' ? 'trader' : String(key);
-	return world[k] ? k : null;
+	if (world[k]) return k;
+	// an inventory by the id of its owner (container.open(id) -> game.inventory(id))
+	return Object.keys(world).find((w) => String(world[w].owner?.id) === k) || null;
 }
 function findItem(id) {
 	for (const [k, inv] of Object.entries(world)) {
@@ -106,10 +108,11 @@ export function mock(m, emit) {
 	};
 	// the manager of the addons (pages/addons.js): sample addons
 	if (typeof m.type === 'string' && m.type.startsWith('addons.')) {
+		if (m.type === 'addons.settings') return res({ view: `${m.folder}.settings` });
 		if (m.type === 'addons.list') return res({ can_toggle: true, can_perm: true, addons: mockAddons, conflicts: [] });
 		if (m.type === 'addons.perm') {
-			const p = mockAddons.find((x) => x.folder === m.folder)?.permissions.find((x) => x.name === m.perm && x.dangerous);
-			if (!p || !['ask', 'on', 'off', 'default'].includes(m.state)) return res(null, false, 'bad permission');
+			const p = mockAddons.find((x) => x.folder === m.folder)?.permissions.find((x) => x.name === m.perm && (x.dangerous || x.toggled));
+			if (!p || !['ask', 'on', 'off', 'default'].includes(m.state) || (p.toggled && m.state === 'ask')) return res(null, false, 'bad permission');
 			p.state = m.state === 'default' ? 'ask' : m.state;
 			return res({ state: p.state });
 		}
@@ -338,6 +341,89 @@ const npcInfo = { profile_name: 'esc_m_trader', character_rank: 2400, character_
 	relation: 'neutral', community_goodwill: 0, is_trader: true };
 let mockGoodwill = npcInfo.goodwill;
 for (const [m, v] of Object.entries(npcInfo)) impl[`game_object.${m}`] = () => (m === 'goodwill' ? mockGoodwill : v);
+// item.stats / item.params: plausible numbers in the shape of the game's (utils_ui.UIInfoItem)
+{
+	const itemOf = (ref) => findItem(ref && ref.$obj != null ? ref.$obj : ref)?.it;
+	const bar = (key, index, name, v) => ({ key, index, name, track: true, value: v, bar: Math.min(1, Math.abs(v)), text: `${Math.ceil(Math.min(1, Math.abs(v)) * 100)}%`, neg: false,
+		sign_inverse: false, magnitude: 1, unit: '', sign: true, sign_inverse_txt: false });
+	// (the mock rows have magnitude 1: value is already the shown number)
+	const txt = (key, index, name, v, unit = '', sign = true, signInverse = false) => {
+		const n = Math.ceil(v);
+		return { key, index, name, track: false, value: v, num: n, text: `${sign && n > 0 ? '+' : ''}${n}${unit ? ` ${unit}` : ''}`, neg: signInverse ? !(n < 0) : v < 0,
+			sign_inverse: signInverse, magnitude: 1, unit, sign, sign_inverse_txt: false };
+	};
+	const k = (it) => (it.cond ?? 1);
+	impl['item.stats'] = (ref) => {
+		const it = itemOf(ref);
+		if (!it) return err('E_NOT_FOUND', 'item.stats: no such item');
+		const c = k(it);
+		if (it.cat === 'weapon') {
+			return { group: 'weapon', slot: 3, rows: [bar('accuracy', 1, 'Точность', 0.55 * c), bar('handling', 2, 'Удобство', 0.62), bar('damage', 3, 'Урон', 0.48), bar('fire_rate', 4, 'Скорострельность', 0.7),
+				txt('ammo_mag_size', 5, 'Магазин', it.mag?.max ?? 30, '', false)],
+				ammo: [{ sec: 'ammo_5.45x39_fmj', name: '5.45x39 ПС', k_hit: 1, k_ap: 0.05, buck_shot: 1 }, { sec: 'ammo_5.45x39_ap', name: '5.45x39 БП', k_hit: 0.95, k_ap: 0.21, buck_shot: 1 }],
+				addons: { scope: { status: 2, on: false }, silencer: { status: 2, on: true, name: 'ПБС-5' }, gl: { status: 0, on: false } } };
+		}
+		if (it.cat === 'outfit') {
+			const p = [['fire_wound_protection', 'Пулестойкость', 0.42], ['burn_protection', 'Термостойкость', 0.3], ['shock_protection', 'Электростойкость', 0.25], ['chemical_burn_protection', 'Химзащита', 0.33],
+				['radiation_protection', 'Радиозащита', 0.4], ['telepatic_protection', 'Пси-защита', 0.1], ['wound_protection', 'Защита от разрыва', 0.5], ['strike_protection', 'Защита от удара', 0.45], ['explosion_protection', 'Защита от взрыва', 0.38]];
+			return { group: 'outfit', slot: 7, rows: [...p.map(([key, name, v], i) => bar(key, i + 1, name, v * c)), txt('artefact_count', 10, 'Контейнеры для артефактов', 3, '', false), txt('additional_inventory_weight', 11, 'Доп. переносимый вес', 5, 'кг')] };
+		}
+		if (it.cat === 'artefact') {
+			return { group: 'artefact', rows: [txt('condition', 1, 'Состояние', 100 * c, '%'), txt('health_restore_speed', 2, 'Здоровье', 4), txt('radiation_restore_speed', 3, 'Радиация', 2, 'мЗв/с', true, true)] };
+		}
+		if (it.cat === 'consumable') return { group: 'booster', rows: [txt('boost_time', 1, 'Время действия', 30, 'сек.'), txt('boost_health_restore', 2, 'Здоровье', 15, '%')] };
+		return { group: null, rows: [] };
+	};
+	const P = { rpm: 600, cam_dispersion: 0.4, cam_dispersion_inc: 0.12, fire_distance: 1000, bullet_speed: 900, ammo_mag_size: 30, control_inertion_factor: 1.2,
+		hit_power: 0.55, fire_dispersion_base: 0.18, PDM_disp_base: 1, af_radius: 0, inv_weight: 1 };
+	impl['item.params'] = (ref, keys) => {
+		const it = itemOf(ref);
+		if (!it) return err('E_NOT_FOUND', 'item.params: no such item');
+		if (!Array.isArray(keys) || keys.length > 24 || keys.some((x) => typeof x !== 'string' || !/^[A-Za-z0-9_]{1,48}$/.test(x))) return err('E_ARGS', 'item.params: argument 2 (keys): a list of names expected');
+		return Object.fromEntries(keys.map((x) => [x, x === 'inv_weight' ? (it.weight ?? 1) : x === 'ammo_mag_size' ? (it.mag?.max ?? null) : (it.cat === 'weapon' ? (P[x] ?? null) : null)]));
+	};
+}
+// talk: a sample talk with the trader (talk.* and the event 'talk'), as the engine's mirror would give it
+{
+	const talk = { open: true, npc: 9001, actor: 0, mode: 'topics', trade: true, upgrade: false, can_break: true, osoznanie: false, covered: false, seq: 1,
+		log: [{ n: 1, who: 'npc', name: 'Сидорович', text: '%c[ui_gray_1]Ну, что у тебя?' }],
+		questions: [{ id: 'q_job', text: 'Есть работа?', num: 1, final: false }, { id: 'q_news', text: 'Что нового?', num: 2, final: false }, { id: 'q_bye', text: 'Бывай.', num: 3, final: true }] };
+	const answers = { q_job: 'Работа есть всегда. Сходи на элеватор.', q_news: 'Тихо пока. Военные зашевелились.' };
+	const view = (from = 0) => ({ ...talk, log: talk.log.filter((e) => e.n > from) });
+	let seen = 0;
+	const fire = (kind) => { talk.seq++; fireEvent(curEmit, 'talk', { kind, seq: talk.seq, state: kind === 'close' ? undefined : view(seen) }); seen = talk.log.length; };
+	impl['talk.state'] = (from) => view(from || 0);
+	impl['talk.ask'] = (id) => {
+		const q = talk.questions.find((x) => x.id === id);
+		if (!q) return err('E_FAILED', `talk.ask: refused by the talk (${id})`);
+		talk.log.push({ n: talk.log.length + 1, who: 'actor', name: actor.name || 'Меченый', text: q.text });
+		if (q.final) { talk.open = false; setTimeout(() => fire('close'), 0); return true; }
+		talk.log.push({ n: talk.log.length + 1, who: 'npc', name: 'Сидорович', text: answers[id] || '...' });
+		setTimeout(() => fire('update'), 0);
+		return true;
+	};
+	impl['talk.trade'] = () => (talk.covered = true, setTimeout(() => fire('covered'), 0), true);
+	impl['talk.upgrade'] = () => err('E_FAILED', 'talk.upgrade: refused by the talk ()');
+	impl['talk.close'] = () => (talk.open = false, setTimeout(() => fire('close'), 0), true);
+	impl['game_object.rank_name'] = () => 'Опытный';
+	impl['game_object.reputation_name'] = () => 'Хорошая';
+}
+// effects: ids as in the game; the engine-only ones answer as a game without them
+{
+	let fxId = 0;
+	const toast = (t) => mockToast({ kind: 'info', text: `эффект: ${t}` });
+	impl['screen.pp_play'] = (f) => (toast(`постобработка ${f}`), 1520000 + (++fxId));
+	impl['screen.pp_factor'] = () => true;
+	impl['screen.pp_stop'] = () => true;
+	impl['camera.play'] = (f) => (toast(`камера ${f}`), 1530000 + (++fxId));
+	impl['camera.stop'] = () => true;
+	impl['sound.play'] = (f) => (toast(`звук ${f}`), ++fxId);
+	impl['sound.stop'] = () => true;
+	// the engine's own (a browser has none): the same answer as a game without them
+	for (const n of ['screen.fx_set', 'screen.fx_clear', 'screen.displace', 'camera.shake']) impl[n] = () => err('E_FAILED', `${n}: the engine has no such effect yet (a browser)`);
+}
+impl['container.open'] = (ref) => { const id = ref && ref.$obj != null ? ref.$obj : ref; const o = world3d.find((x) => x.id === id && (x.kind === 'box' || x.alive === false)); return o ? handle(o) : err('E_ARGS', 'container.open: the container is out of reach'); };
+impl['container.close'] = () => true;
 impl['game_object.change_goodwill'] = (ref, d) => { mockGoodwill += d; return mockGoodwill; };
 for (const m of ['section', 'name', 'kind', 'alive', 'health', 'condition', 'position', 'distance_to_actor', 'character_name', 'character_community', 'parent', 'weight', 'cost']) {
 	impl[`game_object.${m}`] = (ref) => {
@@ -354,13 +440,17 @@ for (const m of ['section', 'name', 'kind', 'alive', 'health', 'condition', 'pos
 }
 
 const mockAddons = [
-	{ folder: 'lockpick', name: 'Взлом замка', version: '1.0', author: 'webui kit', description: '%c[ui_gray_1]Мини-игра: вскрыть замок и получить деньги.\\n', enabled: true,
+	{ folder: 'pda', name: 'КПК', version: '1.0', author: 'WebUI', description: 'КПК игры на WebUI: задания, карта, контакты.', enabled: true, builtin: true,
+		windows: ['pda.main'], hud: [], extends: [], module: false, theme: false, pages: [], conflicts: [], error: '',
+		permissions: [{ name: 'tasks.write', state: 'on', builtin: true }, { name: 'addons.host', state: 'on', builtin: true }, { name: 'ui.notify', state: 'on' }] },
+	{ folder: 'lockpick', name: 'Взлом замка', settings: 'lockpick.settings', version: '1.0', author: 'webui kit', description: '%c[ui_gray_1]Мини-игра: вскрыть замок и получить деньги.\\n', enabled: true,
 		windows: ['lockpick.main'], hud: [], extends: [], module: false, theme: false, pages: [], conflicts: [], error: '',
 		permissions: [{ name: 'money.write', state: 'ask', dangerous: true }, { name: 'ui.notify', state: 'on', dangerous: false }, { name: 'storage', state: 'on', dangerous: false }] },
 	{ folder: 'pda_dark', name: 'Тёмный КПК', version: '0.3', author: 'someone', description: 'Тема и виджет часов.', enabled: true,
 		windows: [], hud: ['clock'], extends: ['inventory.main'], module: true, pages: ['inventory'], theme: true, error: '',
 		conflicts: ['window inventory.main: pda_dark (100) over other_inv (100), the same priority: the later in the load order'],
-		permissions: [{ name: 'inventory.write', state: 'off', dangerous: true }, { name: 'spawn', state: 'ask', dangerous: true }] },
+		permissions: [{ name: 'inventory.write', state: 'off', dangerous: true }, { name: 'spawn', state: 'ask', dangerous: true },
+			{ name: 'screen.fx', state: 'on', dangerous: false, toggled: true }, { name: 'sound.play', state: 'off', dangerous: false, toggled: true }] },
 	{ folder: 'broken', name: 'broken', version: '', author: '', description: '', enabled: false, windows: [], hud: [], extends: [], module: false, theme: false,
 		pages: [], conflicts: [], error: 'addon.ltx: no [addon] section', permissions: [] },
 ];

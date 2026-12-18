@@ -1,0 +1,109 @@
+{
+	"lessons": [
+		{
+			"id": "compare.hover",
+			"page": [
+				"inventory",
+				"barter.main"
+			],
+			"addon": "item_compare",
+			"order": 50,
+			"trigger": {
+				"visible": "@compare.card",
+				"delay": 300
+			},
+			"title": {
+				"ru": "Сравнение предметов",
+				"en": "Comparing items"
+			},
+			"steps": [
+				{
+					"target": [
+						"@compare.card"
+					],
+					"find": 1500,
+					"shade": false,
+					"wait": [
+						{
+							"event": "compare.shift"
+						}
+					],
+					"title": {
+						"ru": "Сравнение с надетым",
+						"en": "Against what you wear"
+					},
+					"text": {
+						"ru": "При наведении карточка сравнивает предмет с надетым (или с тем, что на поясе). Видны только отличия; наведите на предмет и зажмите **Shift** — все строки.",
+						"en": "On hover the card compares the item with what you wear (or have on the belt). Only the differences show; hover an item and hold **Shift** for every row."
+					}
+				},
+				{
+					"shade": false,
+					"wait": [
+						{
+							"event": "compare.add"
+						},
+						{
+							"event": "compare.open"
+						}
+					],
+					"title": {
+						"ru": "Окно сравнения",
+						"en": "The compare window"
+					},
+					"text": {
+						"ru": "**ПКМ** по предмету → «Сравнить» — предмет попадёт в окно сравнения (до 4 рядом). Попробуйте.",
+						"en": "**Right-click** an item → \"Compare\" puts it into the compare window (up to 4 side by side). Try it."
+					}
+				}
+			]
+		},
+		{
+			"id": "compare.window",
+			"page": [
+				"inventory",
+				"barter.main"
+			],
+			"addon": "item_compare",
+			"order": 51,
+			"after": "compare.hover",
+			"trigger": {
+				"visible": "@compare.window",
+				"delay": 400
+			},
+			"title": {
+				"ru": "Окно сравнения",
+				"en": "The compare window"
+			},
+			"steps": [
+				{
+					"target": [
+						"@compare.slots",
+						"@compare.window"
+					],
+					"title": {
+						"ru": "Рядом",
+						"en": "Side by side"
+					},
+					"text": {
+						"ru": "Предметы колонками, ниже — их характеристики, лучшее значение отмечено. Пятый предмет вытесняет первый; «Сравнить» ещё раз — убрать.",
+						"en": "The items in columns, their stats below, the best value marked. A fifth item pushes out the first; \"Compare\" again removes one."
+					}
+				},
+				{
+					"target": [
+						"@compare.window"
+					],
+					"title": {
+						"ru": "Карточка при наведении",
+						"en": "The hover card"
+					},
+					"text": {
+						"ru": "Здесь же выбирается, когда показывать карточку при наведении: всегда, только с **Shift** или никогда.",
+						"en": "Here you also pick when the hover card shows: always, only with **Shift**, or never."
+					}
+				}
+			]
+		}
+	]
+}

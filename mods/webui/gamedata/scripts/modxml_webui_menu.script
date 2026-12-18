@@ -1,0 +1,12 @@
+-- [ext:webui] the main menu, the options and the save/load windows of webui (webui_menu.script): hooked as early as
+-- the game allows. The name starts with modxml_: dxml_core.script runs on_xml_read() of such files when it loads
+-- (before the main menu reads ui_mm_main.xml), while on_game_start() of the scripts runs only when a game starts -
+-- too late for the first main menu.
+
+function on_xml_read()
+	if not webui then return end -- an engine without webui: the native menu, nothing to do
+	local ok, err = pcall(webui_menu.early_init)
+	if not ok then printf("! webui_menu: early init: %s", tostring(err)) end
+	ok, err = pcall(webui_menu_options.early_init)
+	if not ok then printf("! webui_menu_options: early init: %s", tostring(err)) end
+end

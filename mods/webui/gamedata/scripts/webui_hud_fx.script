@@ -29,6 +29,8 @@ local last_state = ""
 local pending_hit = nil      -- from actor_on_before_hit: { kind, dir, t }
 local last_hit_at = {}       -- kind -> time_global of the last hit sent
 local bench = nil            -- the bench running (see below)
+local user_rate = 0          -- the frame rate of the view the player chose (panel: 30/20; 0 - the engine's default)
+local enabled = true         -- the addon is on (webui_addon hud_fx on|off; off: the engine closed the widget, we idle)
 
 local function enc(t) return webui_bridge.json_encode(t) end
 local function send_raw(s) if webui.is_open(VIEW) then webui.send(VIEW, s) end end
@@ -123,7 +125,7 @@ local function rel_angle(v)
 end
 
 local function on_before_hit(shit, bone_id, flags)
-	if not shit then return end
+	if not enabled or not shit then return end
 	local kind = KIND[shit.type] or "hit"
 	local src
 	local who = shit.draftsman
@@ -138,7 +140,7 @@ local function on_before_hit(shit, bone_id, flags)
 end
 
 local function on_hit(obj, amount, local_dir, who, bone)
-	if not ready or not db.actor then return end
+	if not enabled or not ready or not db.actor then return end
 	amount = tonumber(amount) or 0
 	local now = time_global()
 	local p = pending_hit
@@ -206,6 +208,12 @@ local BENCH_WARM_MS = 1500
 local BENCH_MEASURE_MS = 5000
 local BENCH_FX = { "idle", "clear", "hit", "bleed", "rad", "psy", "stamina", "emission", "rain", "cond", "all" }
 
+-- the frame rate of the view on the engine's side (webui.frame_rate: CEF makes no frames above it at all; the page
+-- also skips frames in JS, which an older engine needs). 0 - the default (the screen's rate up to 60)
+local function apply_rate(n)
+	if webui.frame_rate then pcall(webui.frame_rate, VIEW, n or 0) end
+end
+
 local function stats_now()
 	local ok, t = pcall(function() return webui_bridge.json_decode(webui.stats(VIEW)) end)
 	return ok and type(t) == "table" and t or {}
@@ -216,6 +224,8 @@ local function bench_steps()
 	for _, scale in ipairs({ 1, 0.5 }) do
 		for _, fx in ipairs(BENCH_FX) do steps[#steps + 1] = { fx = fx, scale = scale, fps = 60 } end
 		steps[#steps + 1] = { fx = "all", scale = scale, fps = 30 }
+		-- the same cap on the engine's side (the page draws every frame it gets): what CEF saves itself
+		if webui.frame_rate then steps[#steps + 1] = { fx = "all", scale = scale, fps = 60, rate = 30 } end
 	end
 	return steps
 end
@@ -231,6 +241,7 @@ local function bench_begin_step()
 		for _, l in ipairs(bench.rows) do bench_log(l) end
 		send({ type = "hud_fx.bench", on = false })
 		bench = nil
+		apply_rate(user_rate)
 		next_vis = 0
 		actor_menu.set_msg(1, "HUD FX: bench done (log: ~ hud_fx bench; 'flush')", 5)
 		return
@@ -240,6 +251,7 @@ local function bench_begin_step()
 	bench.phase = "warm"
 	bench.until_t = tc() + BENCH_WARM_MS
 	set_shown(bench.show)
+	apply_rate(st.rate or 0)
 	send({ type = "hud_fx.bench", on = true, fx = st.fx, scale = st.scale, fps = st.fps })
 end
 
@@ -270,8 +282,8 @@ local function bench_measure_end()
 	local mf = d("main_frames")
 	local main_ms = mf > 0 and (((tonumber(s1.main_ms) or 0) * (tonumber(s1.main_frames) or 0) - (tonumber(s0.main_ms) or 0) * (tonumber(s0.main_frames) or 0)) / mf) or 0
 	local st = bench.step
-	bench.result = string.format("%s | %s | %.2f | %d || %.1f | %.2f / %d / %d || %.1f | %.2f / %.2f | %.1f | %d | %.3f%s",
-		tostring(s1.mode or "?"), st.fx, st.scale, st.fps,
+	bench.result = string.format("%s | %s | %.2f | %s || %.1f | %.2f / %d / %d || %.1f | %.2f / %.2f | %.1f | %d | %.3f%s",
+		tostring(s1.mode or "?"), st.fx, st.scale, st.rate and ("engine " .. st.rate) or tostring(st.fps),
 		bench.frames / secs, n > 0 and sum / n or 0, p95, mx,
 		paints / secs, paint_ms, tonumber(s1.paint_ms_max) or 0, d("shown") / secs, d("dropped"), main_ms,
 		bench.hud_lost and " (!) the HUD was hidden during the step" or "")
@@ -322,6 +334,7 @@ function bench_stop()
 	if not bench then return end
 	send({ type = "hud_fx.bench", on = false })
 	bench = nil
+	apply_rate(user_rate)
 	next_vis = 0
 	bench_log("stopped")
 end
@@ -335,8 +348,33 @@ local function reset_level_state()
 	if bench then bench = nil end
 end
 
+-- the player's switch of the addon (webui_addon / the addons page): off - the engine closes the widget, this script
+-- stops all its work (no pushes, pings, hits, F6); on - the engine opens the widget again, the page says ready
+local function read_enabled()
+	local on = true
+	if webui.addon_enabled then
+		local ok, v = pcall(webui.addon_enabled, VIEW)
+		if ok and v == false then on = false end
+	end
+	return on
+end
+
+local function set_enabled(on)
+	if on == enabled then return end
+	if not on and panel then pcall(webui.focus, VIEW, false) end
+	if not on and bench then bench_log("stopped: the addon was switched off") end
+	enabled = on
+	reset_level_state()
+	printf("* webui_hud_fx: the addon is %s", on and "on" or "off")
+end
+
+local function on_level_start()
+	reset_level_state()
+	enabled = read_enabled()
+end
+
 local function on_update()
-	if not db.actor then return end
+	if not enabled or not db.actor then return end
 	local now = time_global()
 	if bench then bench_update() end
 	if ready then
@@ -354,7 +392,7 @@ local function on_update()
 end
 
 local function on_message(m)
-	if type(m) ~= "table" or type(m.type) ~= "string" then return end
+	if not enabled or type(m) ~= "table" or type(m.type) ~= "string" then return end
 	if webui_bridge.source and webui_bridge.source(VIEW) ~= VIEW then return end -- only the page of this addon
 	if m.type == "hud_fx.ready" then
 		ready = true
@@ -368,6 +406,10 @@ local function on_message(m)
 		idle = m.on and true or false
 		-- waking up: show at once (this frame), the page already draws
 		if not idle and ready and not bench and hud_shown() then set_shown(true) end
+	elseif m.type == "hud_fx.rate" then
+		local n = tonumber(m.fps) or 60
+		user_rate = n >= 60 and 0 or math.max(10, math.floor(n))
+		if not bench then apply_rate(user_rate) end
 	elseif m.type == "hud_fx.panel_done" then
 		set_panel(false)
 	elseif m.type == "hud_fx.bench_start" then
@@ -398,6 +440,7 @@ local function on_event(kind)
 end
 
 local function on_key_press(dik)
+	if not enabled then return end
 	if dik == DIK_keys[PANEL_KEY] and db.actor and not bench and main_hud_shown and main_hud_shown() then set_panel(not panel) end
 end
 
@@ -405,7 +448,7 @@ function on_game_start()
 	if not webui then return end -- an engine without webui
 	webui_bridge.on(VIEW, on_message)
 	webui_bridge.on_events(VIEW, on_event)
-	RegisterScriptCallback("actor_on_first_update", reset_level_state)
+	RegisterScriptCallback("actor_on_first_update", on_level_start)
 	RegisterScriptCallback("actor_on_update", on_update)
 	RegisterScriptCallback("actor_on_net_destroy", reset_level_state)
 	RegisterScriptCallback("actor_on_before_hit", on_before_hit)
@@ -413,4 +456,12 @@ function on_game_start()
 	RegisterScriptCallback("GUI_on_show", function() next_vis = 0 end)
 	RegisterScriptCallback("GUI_on_hide", function() next_vis = 0 end)
 	RegisterScriptCallback("on_key_press", on_key_press)
+	-- the registry changed (an addon switched: view "", data '{"hud_fx":false,...}'; or webui_reload)
+	if webui_bridge.ensure_callbacks then webui_bridge.ensure_callbacks() end
+	RegisterScriptCallback("on_webui_event", function(view, kind, data)
+		if view ~= "" or kind ~= "addons" then return end
+		local t = type(data) == "string" and webui_bridge.json_decode(data) or nil
+		if type(t) == "table" and t[VIEW] ~= nil then set_enabled(t[VIEW] and true or false)
+		else set_enabled(read_enabled()) end
+	end)
 end

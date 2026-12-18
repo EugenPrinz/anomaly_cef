@@ -1242,7 +1242,10 @@ void CLevel::OnRender()
 		{
 			ps_r4_hdr10_pda = 1; // !!! HACK !!!
 
-			pda->Draw();
+			if (webui::pda_draw()) // [ext:webui] the web page on the PDA's screen (webui.pda_screen)
+				pda->WebDrawn();   // the frame guard of CUIPdaWnd::Draw: the dialog holder does not draw it flat
+			else
+				pda->Draw();
 			CUICursor* cursor = &UI().GetUICursor();
 
 			if (cursor)

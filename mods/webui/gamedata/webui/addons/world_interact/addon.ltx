@@ -1,0 +1,16 @@
+; [ext:webui] world_interact: prompts anchored to things in the world (items, boxes, bodies, NPCs, usable objects) with
+; the player's real use key, a list of the things near, and an action menu (hold the use key). The page only shows; the
+; actions are run by scripts\webui_world_interact.script with the game's own handlers. Native prompt again:
+; webui_window hud:world_interact native (or webui_addon world_interact off). See README.md.
+
+[addon]
+name        = Взаимодействие с миром (тест)
+version     = 0.1
+author      = webui
+priority    = 0
+requires    = 2
+description = Подсказки над предметами, ящиками, трупами и NPC с вашей клавишей «использовать», список того, что рядом, и меню действий: удерживайте клавишу «использовать».
+; the page needs nothing but reads: its data are the events of the addon's Lua (world.read)
+
+[hud]
+world_interact = wi.html

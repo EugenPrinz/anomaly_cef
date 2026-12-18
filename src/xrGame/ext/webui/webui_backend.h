@@ -106,7 +106,11 @@ namespace webui_backend
 	};
 
 	// libcef.dll must be loaded already (delay-load: the engine loads it from cef_dir first). false - error says why
-	bool	init		(const config& cfg, std::string& error);
+	// starts CEF on a thread of its own (libcef.dll, CefInitialize, the D3D11 device): the game never waits for it.
+	// false - it cannot start (error); then start_state(): 1 starting, 2 ready, 3 failed (start_error())
+	bool	start		(const config& cfg, std::string& error);
+	int		start_state	();
+	const char* start_error();
 	// closes the views, waits for them a little, shuts the browser down; false - views did not close in 5 s, the browser
 	// is left running (the process ends without CefShutdown)
 	bool	shutdown	();
@@ -114,7 +118,12 @@ namespace webui_backend
 	paint_mode	supported_mode(paint_mode wanted);
 
 	// a view of w x h pixels; scale - pixels per CSS pixel (the page sees w/scale x h/scale)
-	bool	create		(const std::string& view, const std::string& url, int w, int h, float scale, paint_mode mode);
+	bool	create		(const std::string& view, const std::string& url, int w, int h, float scale, paint_mode mode,
+						 int fps = 0);
+	// the most frames a second of a view (1..240; 0 - the config's). CEF: above 60 only in the gpu paint mode
+	void set_frame_rate(const std::string& view, int fps);
+	// an editable element of the page has the focus (a text field: the keys are typing)
+	bool text_input(const std::string& view);
 	void	destroy		(const std::string& view);
 	bool	exists		(const std::string& view);
 	void	resize		(const std::string& view, int w, int h, float scale);

@@ -2,7 +2,7 @@
 // The game API of webui pages (kit/js/game.js). In a page: /// <reference path="/kit/game.d.ts" /> or jsconfig.json.
 // API version 1. Every call is async (a Promise), every argument is checked by the game.
 
-export type Permission = 'actor.read' | 'actor.write' | 'game.read' | 'inventory.read' | 'inventory.write' | 'money.write' | 'relations.write' | 'spawn' | 'storage' | 'ui.notify' | 'ui.window' | 'world.read' | 'world.write';
+export type Permission = 'actor.read' | 'actor.write' | 'addons.host' | 'addons.manage' | 'camera.fx' | 'game.control' | 'game.read' | 'inventory.read' | 'inventory.write' | 'map.actions' | 'map.write' | 'money.write' | 'options.write' | 'relations.write' | 'saves.write' | 'screen.fx' | 'sound.play' | 'spawn' | 'storage' | 'tasks.write' | 'ui.notify' | 'ui.window' | 'ui.windows' | 'world.read' | 'world.write';
 
 export type ErrorCode = 'E_UNKNOWN' | 'E_PERMISSION' | 'E_ARGS' | 'E_NOT_FOUND' | 'E_RATE' | 'E_FAILED' | 'E_BATCH' | 'E_TIMEOUT' | 'E_OFFLINE';
 export class GameError extends Error { code: ErrorCode; fn?: string; }
@@ -20,6 +20,20 @@ export type ContainerRef = 'actor' | number | GameObject | string;
 export interface Item { id: number; sec: string; name: string; short?: string; cat: string; w: number; h: number; weight?: number; cost?: number;
 	cond?: number; count?: number; uses?: number; max_uses?: number; mag?: { n: number; max: number }; upg?: number; slot?: number; belt?: boolean;
 	quest?: boolean; desc?: string; upgrades?: { sec: string; name: string }[]; }
+/** screen.fx_set: the engine's parametric post-process (numbers clamped: -1..1, noise fps 1..60, blur/gray 0..1). */
+export interface ScreenFx { duality?: { h?: number; v?: number }; noise?: { intensity?: number; grain?: number; fps?: number }; blur?: number; gray?: number;
+	color_base?: { r?: number; g?: number; b?: number }; color_gray?: { r?: number; g?: number; b?: number }; color_add?: { r?: number; g?: number; b?: number }; }
+/** talk.state: the talk as the native talk window has it (the engine's mirror). log: only entries with n > from_n. */
+export interface TalkState { open: boolean; npc?: number; actor?: number; mode?: 'topics' | 'dialog'; trade?: boolean; upgrade?: boolean;
+	can_break?: boolean; osoznanie?: boolean; covered?: boolean; seq?: number;
+	log?: { n: number; who: 'actor' | 'npc' | 'icon'; name: string; text: string; caption?: string; texture?: string; templ?: string }[];
+	questions?: { id: string; text: string; num: number; final: boolean }[]; }
+/** item.stats: what the native item tooltip shows (utils_ui.UIInfoItem), the same numbers. */
+export interface ItemStatRow { key: string; index: number; name: string; track: boolean; value: number; bar?: number; num?: number;
+	text: string; neg: boolean; sign_inverse: boolean; magnitude: number; unit: string; sign: boolean; sign_inverse_txt: boolean; }
+export interface ItemStats { group: 'weapon' | 'outfit' | 'artefact' | 'booster' | 'backpack' | null; slot?: number; rows: ItemStatRow[];
+	ammo?: { sec: string; name: string; k_hit: number; k_ap: number; buck_shot: number }[];
+	addons?: Record<'scope' | 'silencer' | 'gl', { status: 0 | 1 | 2; on: boolean; name?: string }>; }
 export interface ActorState { name: string; community: string; community_name: string; rank: string; reputation: number; hp: number; stamina: number;
 	radiation: number; bleeding: number; psy: number; satiety: number; thirst: number; sleep: number; money: number; weight: number; max_weight: number;
 	overweight: boolean; level: string; level_id: string; time: string; alive: boolean; }
@@ -29,6 +43,8 @@ export interface GameEvents {
 	actor_death: any;
 	/** Игрока ранили: { amount, who: GameObject|null, bone, dir: градусы источника от взгляда (0 впереди, 90 справа, -90 слева, 180 сзади) | null, type: wound|fire_wound|burn|light_burn|shock|chemical_burn|radiation|telepatic|strike|explosion|wound_2 | null, power: сила до брони | null }. Право: `actor.read` */
 	actor_hit: any;
+	/** Контейнер из container.open больше не рядом: { id, why: far|closed|gone } - его инвентарь больше не приходит. Право: `inventory.read` */
+	container_gone: any;
 	/** Наступил новый час: { hour }. Право: `game.read` */
 	hour_change: any;
 	/** Игрок выбросил предмет: { item }. Право: `inventory.read` */
@@ -47,6 +63,8 @@ export interface GameEvents {
 	npc_gone: any;
 	/** Игрок поспал: { hours }. Право: `actor.read` */
 	sleep: any;
+	/** Разговор: { kind: open|update|covered|uncovered|close, seq, state: изменения с прошлого события этой страницы (talk.state) }. Право: `world.read` */
+	talk: any;
 }
 
 export interface GameObjectMethods {
@@ -172,6 +190,16 @@ export interface GameObjectMethods {
 	 * Право: `relations.write` (write), не чаще 10 раз за 60 с
 	 */
 	change_goodwill(delta: number): Promise<number>;
+	/**
+	 * Ранг словами, как в окне персонажа
+	 * Право: `world.read` (read)
+	 */
+	rank_name(): Promise<string>;
+	/**
+	 * Репутация словами, как в окне персонажа
+	 * Право: `world.read` (read)
+	 */
+	reputation_name(): Promise<string>;
 }
 
 export interface Ns_api {
@@ -386,7 +414,7 @@ export interface Ns_actor {
 	 */
 	count(section: string): Promise<number>;
 	/**
-	 * Объекты рядом с игроком (kind: stalker|monster|item|box|any), ближние первыми
+	 * Объекты рядом с игроком (kind: stalker|monster|item|box|any), ближние первыми; у существ alive, у ящиков open, lootable - можно ли обыскать (открытый ящик или труп)
 	 * @param radius 1..100
 	 * @param kind ..16, формат ^%a+$
 	 * @param limit 1..50
@@ -450,7 +478,63 @@ export interface Ns_actor {
 	change_radiation(delta: number): Promise<number>;
 }
 
+export interface Ns_container {
+	/**
+	 * Следить за ящиком / трупом рядом (в 3 м, открытым): game.inventory(id) шлёт его изменения, пока не container.close или пока он не уйдёт (событие container_gone)
+	 * @param container 'actor', id или имя открытого контейнера
+	 * Право: `inventory.read` (read), не чаще 30 раз за 60 с
+	 */
+	open(container: ContainerRef): Promise<GameObject>;
+	/**
+	 * Перестать следить за контейнером (container.open)
+	 * @param id 1..65535
+	 * Право: `inventory.read` (read)
+	 */
+	close(id: number): Promise<true>;
+}
+
+export interface Ns_talk {
+	/**
+	 * Разговор как его видит родное окно: { open, npc, actor, mode, trade, upgrade, can_break, covered, seq, log: [{ n, who, name, text, ... }] (только n > from_n), questions: [{ id, text, num, final }] }
+	 * @param from_n 0..1000000
+	 * Право: `world.read` (read), не чаще 60 раз за 1 с
+	 */
+	state(from_n?: number): Promise<TalkState>;
+	/**
+	 * Выбрать реплику (id из questions) (только окно разговора и страницы игры)
+	 * @param id ..64, формат ^[%w_%.%-]+$
+	 * Право: `api` (write), не чаще 10 раз за 1 с
+	 */
+	ask(id: string): Promise<true>;
+	/**
+	 * Перейти к торговле (только окно разговора и страницы игры)
+	 * Право: `api` (write), не чаще 10 раз за 1 с
+	 */
+	trade(): Promise<true>;
+	/**
+	 * Перейти к улучшению (только окно разговора и страницы игры)
+	 * Право: `api` (write), не чаще 10 раз за 1 с
+	 */
+	upgrade(): Promise<true>;
+	/**
+	 * Закончить разговор (если можно) (только окно разговора и страницы игры)
+	 * Право: `api` (write), не чаще 10 раз за 1 с
+	 */
+	close(): Promise<true>;
+}
+
 export interface Ns_item {
+	/**
+	 * Характеристики предмета как в родной подсказке: группа, слот, строки (значение, полоса или текст), у оружия патроны и модули
+	 * Право: `inventory.read` (read), не чаще 120 раз за 1 с
+	 */
+	stats(item: ObjectRef): Promise<ItemStats>;
+	/**
+	 * Параметры секции предмета С ЕГО улучшениями (оружие - через объект: hit_power, fire_dispersion_base, ...), до 24 имён
+	 * @param keys ..24
+	 * Право: `inventory.read` (read), не чаще 120 раз за 1 с
+	 */
+	params(item: ObjectRef, keys: string[]): Promise<Record<string, number | string | null>>;
 	/**
 	 * Разрядить оружие
 	 * @param weapon предмет игрока
@@ -500,6 +584,88 @@ export interface Ns_ui {
 	open_window(window: string): Promise<true>;
 }
 
+export interface Ns_screen {
+	/**
+	 * Постобработка игры из файла anims\<file>.ppe (как у выброса, контузии). Возвращает id для pp_factor / pp_stop
+	 * @param file ..96
+	 * Право: `screen.fx` (write), не чаще 20 раз за 10 с
+	 */
+	pp_play(file: string, cyclic?: boolean): Promise<number>;
+	/**
+	 * Сила постобработки 0..1
+	 * @param id 1520000..1529999
+	 * @param factor 0..1
+	 * Право: `screen.fx` (write), не чаще 60 раз за 1 с
+	 */
+	pp_factor(id: number, factor: number): Promise<true>;
+	/**
+	 * Убрать постобработку
+	 * @param id 1520000..1529999
+	 * Право: `screen.fx` (write)
+	 */
+	pp_stop(id: number): Promise<true>;
+	/**
+	 * Параметрическая постобработка движка (только на уровне): { duality: {h, v} 0..0.2, noise: {intensity 0..1, grain 0.1..2, fps 1..60}, blur, gray 0..1, color_base/color_gray: {r,g,b} 0..1, color_add: {r,g,b} -1..1 }; слоты 0..3 складываются
+	 * @param slot 0..3
+	 * @param fade_ms 0..5000
+	 * Право: `screen.fx` (write), не чаще 30 раз за 1 с
+	 */
+	fx_set(params: ScreenFx, slot?: number, fade_ms?: number): Promise<true>;
+	/**
+	 * Убрать параметрическую постобработку слота (-1 - все)
+	 * @param slot -1..3
+	 * @param fade_ms 0..5000
+	 * Право: `screen.fx` (write)
+	 */
+	fx_clear(slot?: number, fade_ms?: number): Promise<true>;
+	/**
+	 * Искажение экрана картой: map_page - страница аддона (в его папке), рисующая карту (R,G - сдвиг, 0.5 - нет; B - размытие; A - маска); strength 0..1, 0 - выключить. Одна карта на игру: последний вызов
+	 * @param map_page ..96
+	 * @param strength 0..1
+	 * Право: `screen.fx` (write), не чаще 10 раз за 1 с
+	 */
+	displace(map_page?: string, strength?: number): Promise<true>;
+}
+
+export interface Ns_camera {
+	/**
+	 * Анимация камеры игры anims\<file>.anm (camera_effects\...). Возвращает id для camera.stop
+	 * @param file ..96
+	 * Право: `camera.fx` (write), не чаще 10 раз за 10 с
+	 */
+	play(file: string, cyclic?: boolean): Promise<number>;
+	/**
+	 * Остановить анимацию камеры
+	 * @param id 1530000..1539999
+	 * Право: `camera.fx` (write)
+	 */
+	stop(id: number): Promise<true>;
+	/**
+	 * Тряска камеры: до ±1.5° (наклоны, плавный шум), гаснет в последние 30%; одна на страницу, новая заменяет; амплитуда 0 - стоп. Прицел и ввод не трогает
+	 * @param amplitude 0..1
+	 * @param period_ms 20..2000
+	 * @param duration_ms 50..5000
+	 * Право: `camera.fx` (write), не чаще 10 раз за 10 с
+	 */
+	shake(amplitude: number, period_ms: number, duration_ms: number): Promise<true>;
+}
+
+export interface Ns_sound {
+	/**
+	 * Звук игры sounds\<file>.ogg в 2D (громкость 0..1 от игровой). Возвращает id для sound.stop
+	 * @param file ..96
+	 * @param volume 0..1
+	 * Право: `sound.play` (write), не чаще 30 раз за 10 с
+	 */
+	play(file: string, volume?: number, looped?: boolean): Promise<number>;
+	/**
+	 * Остановить звук
+	 * @param id 1..2147483647
+	 * Право: `sound.play` (write)
+	 */
+	stop(id: number): Promise<true>;
+}
+
 export interface Ns_storage {
 	/**
 	 * Значение из хранилища (в сохранении игры)
@@ -545,6 +711,7 @@ export interface Game {
 	/** Storage of this addon in the save game. */
 	storage: Ns_storage;
 	level: Ns_level; ini: Ns_ini; alife: Ns_alife; news: Ns_news; ui: Ns_ui; api: Ns_api;
+	screen: Ns_screen; camera: Ns_camera; sound: Ns_sound; container: Ns_container; talk: Ns_talk;
 	translate_string: Ns_game['translate_string']; get_game_time: Ns_game['get_game_time']; time: Ns_game['time'];
 	/** The kit's inventory action ('use' | 'drop' | 'move' | 'equip' | 'unequip' | 'unload'). */
 	act(action: string, id: number, extra?: object): Promise<{ ok: boolean; error?: string }>;

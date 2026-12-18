@@ -8,7 +8,8 @@
 --     CUIHudStatesWnd (maingame m_ui_hud_states), the status icons (actor_status.HUD) and the belt (item_artefact.HUD).
 --     They are hidden with Show(false) - the native code is not changed or replaced - and shown again the moment the
 --     web HUD stops: "webui_window hud native" (or "webui_mode native"), no browser, a page that failed to load or
---     closed, a level change. Nothing is hidden until the page said it is ready.
+--     closed, the addon switched off (webui_addon hud_web off), a level change. Nothing is hidden until the page said it
+--     is ready.
 --   * shows the web HUD only when the game shows its HUD (main_hud_shown(): no inventory, PDA, dialog, scope...).
 --   * the layout editor: F8 (or webui_hud_web.edit()) - the page takes the mouse; Esc or "Done" gives it back.
 --
@@ -44,8 +45,17 @@ local function round(v, n) local m = 10 ^ (n or 2) return math.floor((tonumber(v
 ------------------------------------------------------------------------------------------------------------------
 -- when the web HUD is the HUD
 
+-- the player's switch of this addon (webui_addon hud_web on|off, saved in user.ltx; an engine without it: on)
+local ADDON = "hud_web"
+local function addon_on()
+	if not webui.addon_enabled then return true end
+	local ok, on = pcall(webui.addon_enabled, ADDON)
+	return not ok or on ~= false
+end
+
 local function web_wanted()
 	if not (webui and webui.available and webui.available()) then return false end
+	if not addon_on() then return false end
 	if not webui.is_open(VIEW) or not ready then return false end
 	if webui.window_mode(WINDOW) ~= "web" then return false end
 	return true
@@ -68,13 +78,17 @@ local function hide_native()
 	if b and b:IsShown() then b:Show(false); hid.belt = b end
 end
 
--- give back only what this script hid, and only if it is still the same window
+-- give back only what this script hid, and only if it is still the same window. Never == on these: luabind objects
+-- have no __eq, and comparing two of them is a FATAL of the engine, not a Lua error. rawequal compares without
+-- metamethods (the same userdata - the same window: actor_status.HUD / item_artefact.HUD are kept in Lua variables)
 local function restore_native()
 	local mg = ActorMenu and ActorMenu.get_maingame and ActorMenu.get_maingame()
 	local st = mg and mg.m_ui_hud_states
-	if hid.states and st and st:IsShown() == false then st:Show(true) end
-	if hid.status and actor_status and actor_status.HUD == hid.status then hid.status:Show(true) end
-	if hid.belt and item_artefact and item_artefact.HUD == hid.belt then hid.belt:Show(true) end
+	if hid.states and st and not st:IsShown() then st:Show(true) end
+	local s = actor_status and actor_status.HUD
+	if hid.status and s and rawequal(s, hid.status) then s:Show(true) end
+	local b = item_artefact and item_artefact.HUD
+	if hid.belt and b and rawequal(b, hid.belt) then b:Show(true) end
 	hid = {}
 end
 
@@ -333,6 +347,23 @@ local function reset_level_state()
 	ready, active, shown, editing, hid = false, false, nil, false, {}
 	last_fast, last_slow, last_mark = "", "", ""
 	cam.h = nil
+	if not addon_on() then printf("* webui_hud_web: the addon is switched off (webui_addon hud_web on): the native HUD") end
+end
+
+-- on_webui_event("", "addons", '{"hud_web":true|false,...}'): the player switched addons (one reload, no restart). Off:
+-- the engine closed the widget - the native HUD comes back now. On: the widget opens again and says ready - then the
+-- native parts hide again (on_update); until then the native HUD stays.
+local function on_addons(name, kind, data)
+	if name ~= "" or kind ~= "addons" then return end
+	local t = type(data) == "string" and webui_bridge.json_decode(data) or nil
+	local on = addon_on()
+	if type(t) == "table" and t[ADDON] ~= nil then on = t[ADDON] ~= false end
+	ready, shown = false, nil
+	last_fast, last_slow, last_mark = "", "", ""
+	cam.h = nil
+	next_ping = 0
+	if not on then set_active(false) end
+	printf("* webui_hud_web: the addon is switched %s", on and "on" or "off")
 end
 
 local function on_update()
@@ -402,6 +433,8 @@ function on_game_start()
 	if not webui then return end -- an engine without webui
 	webui_bridge.on(VIEW, on_message)
 	webui_bridge.on_events(VIEW, on_event)
+	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("on_webui_event", on_addons)
 	RegisterScriptCallback("actor_on_first_update", reset_level_state)
 	RegisterScriptCallback("actor_on_update", on_update)
 	RegisterScriptCallback("actor_on_net_destroy", function() if active then pcall(restore_native) end reset_level_state() end)

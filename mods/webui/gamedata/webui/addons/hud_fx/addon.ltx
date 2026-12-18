@@ -10,8 +10,9 @@ version     = 0.1
 author      = webui
 priority    = 0
 requires    = 2
-; the settings in the save (game.storage) besides localStorage; reading needs nothing
-permissions = storage
+; storage: the settings in the save besides localStorage; screen.fx / camera.fx: the optional engine effects (engine.js,
+; off by default; the player can switch them off in the addons manager); reading needs nothing
+permissions = storage, screen.fx, camera.fx
 
 [hud]
 hud_fx      = fx.html

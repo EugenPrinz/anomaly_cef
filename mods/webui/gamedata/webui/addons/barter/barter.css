@@ -5,7 +5,12 @@
 .bt-body { display: grid; grid-template-columns: 440px 1fr 440px; gap: var(--kit-gap); flex: 1; min-height: 0; }
 .bt-col { display: flex; flex-direction: column; gap: var(--kit-gap-sm); min-height: 0; min-width: 0; }
 .bt-side > .kit-panel, .bt-side > .kit-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.bt-inv { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--kit-gap-sm); }
+.bt-inv { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--kit-gap-sm); }
+/* the grid's own wrapper is the scroller: the kit clips the 3D models of the cells to it and sends only the visible ones
+   (an outer scroller would leave models of scrolled-out cells drawn over the header and the world) */
+.bt-inv > .kit-grid-wrap { flex: 1 1 auto; min-height: 0; }
+.bt-side .kit-tabs__pages, .bt-side .kit-tabs__page:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bt-side .kit-tabs__page { overflow: hidden; }
 .bt-note { padding: 2px 2px 4px; }
 
 /* the NPC */

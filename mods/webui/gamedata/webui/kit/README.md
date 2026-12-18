@@ -29,6 +29,7 @@ kit/
   js/addons.js            темы, слоты виджетов, хуки, загрузчик аддонов
   js/textures.js          текстуры игры: регионы атласов, склейка рамок, переменные скина (kit.tex)
   js/icons3d.js           прозрачные окна под 3D-модели предметов (конвенция 'cells' / 'no3d' / 'i3d')
+  js/tutorial.js          обучение: уроки со спотлайтом по данным (JSON), F1 — уроки окна; css/tutorial.css
   js/mock.js              «игра понарошку» для браузера (актор, рюкзак, тайник, торговец, склад на 3000, API игры)
   js/api_catalog.js       белый список API игры как данные (генерируется tools/gen_api.lua)
   game.d.ts               типы JS SDK для VS Code (генерируется)
@@ -225,6 +226,8 @@ ui.itemGrid({
   Свой элемент страницы с фоном под 3D-сеткой должен делать так же. Окна вне видимой области прокрутки не отправляются. В браузере
   моделей нет — показываются иконки или глифы (`kit.icons3d.configure({ preview: true })` — прозрачные окна и там).
   Слои кита (тултип, меню, диалог) непрозрачны и закрывают модели — их движок рисует ПОД страницей.
+  Ячейка, которую обрезает её область прокрутки, уходит с `clip: { x, y, w, h }` (видимая часть, доли экрана) — только
+  когда движок сказал, что режет модели по ней (`i3d { clip: true }`); до того такая ячейка показывает плоскую иконку.
 - **Тексты игры.** Строки игры несут разметку CUIStatic: `%c[ui_gray_1]` (цвет по имени из `color_defs.xml`),
   `%c[a,r,g,b]`, `%c[default]`, `\n` (два символа) — перенос. `kit.gameText(s)` → фрагмент с цветными `<span>` и `<br>`
   (пустые строки по краям убраны, слишком тёмные цвета игры чуть осветлены для тёмных окон), `kit.gameTextPlain(s)` —
@@ -337,6 +340,24 @@ export default {
 `kit.theme.use(name)` — `kit/themes/<name>.css`, путь или URL; `kit.theme.set(vars)` — переменные поверх всего;
 Lua может сменить тему всем страницам кита: `webui_kit.set_theme(name, vars)`.
 
+## Обучение (`js/tutorial.js`)
+
+Уроки окон — данными, без кода: шаг подсвечивает часть окна (`data-tut="<имя>"` или CSS-селектор), остальное
+затемнено (только картинка: ввод получает страница), карточка «Назад / Далее / Пропустить», шаг может ждать действия
+(щелчок, клавиша, событие страницы). `kit.boot` подключает уроки сам; F1 — список уроков окна. Формат файла,
+триггеры, ожидания и `[tutorial]` в `addon.ltx` — `docs\webui\addon_api.md`, «Обучение». Уроки игры —
+встроенный аддон `gamedata\webui\addons\tutorial\` (выключен — уроков игры нет).
+
+```js
+// страница: только якоря и события - уроки пишет кто угодно
+h('div', { class: 'my-bag', 'data-tut': 'mymod.bag' });
+document.dispatchEvent(new CustomEvent('kit:tut', { detail: 'mymod.sorted' }));   // шаг { wait: { event: 'mymod.sorted' } }
+kit.tutorial.start('mymod.basics'); kit.tutorial.help(); header.append(kit.tutorial.button());   // «?»
+```
+
+Прогресс общий для всех сохранений (`localStorage` + `appdata\webui_tutorial.ltx` через `scripts\webui_tutorial.script`).
+`?tutorial=off` — страница без уроков; в браузере `?tutaddons=tutorial,x` (чьи `[tutorial]` читать; по умолчанию `tutorial`), `?tutfiles=addons/x/t.json`, `?lang=en`.
+
 ## Родные текстуры игры (вид как у нативных окон)
 
 Кит не рисует своей графики: рамки окон, кнопки, вкладки, поля, флажки, полосы, полосы прокрутки, подсветка ячеек и
@@ -414,7 +435,7 @@ try { await game.alife.create_in_actor('medkit', 2); }
 catch (e) { if (e instanceof kit.GameError) console.log(e.code, e.message); }   // E_PERMISSION, E_ARGS, ...
 ```
 
-- **Каталог** — `scripts\webui_kit_api.script` (81 функция, 11 событий, 13 прав). Имена — как в `lua_help`:
+- **Каталог** — `scripts\webui_kit_api.script` (96 функций, 12 событий, 16 прав). Имена — как в `lua_help`:
   `actor.*` (методы `db.actor`), `game_object.*` (первый аргумент — объект), `level.*`, `game.*`, `ini.*`
   (`SYS_GetParam`), `alife.*`, `news.*`, `ui.*`, `item.*`, `storage.*`, `api.*` (`api.list()` — что доступно этой странице).
 - **Права.** Каждая функция помечена read/write и правом. Чтение (`game.read`, `actor.read`, `inventory.read`,
@@ -483,7 +504,7 @@ catch (e) { if (e instanceof kit.GameError) console.log(e.code, e.message); }   
   text   = Давай поменяемся?  ; фраза игрока (текст или id строки st_)
   answer = Показывай.         ; ответ NPC (необязательно)
   window = barter.main        ; окно этого аддона
-  who    = stalker            ; stalker (любой живой сталкер) | trader (только торговцы)
+  who    = stalker            ; stalker (любой живой сталкер или торговец) | trader (только торговцы) | any
   reach  = 6                  ; м: дальше — окно закроется само
   ```
   Кит сам делает фразу (DXML, файлы игры не меняются: `scripts\modxml_webui_kit_dialogs.script`,
@@ -492,9 +513,57 @@ catch (e) { if (e instanceof kit.GameError) console.log(e.code, e.message); }   
   `game.inventory('npc')` и `actor.transfer(item, 'npc')` — инвентарь NPC на время окна; событие `npc_gone`
   (`{ npc, why: far|dead|hostile|gone }`), через 1 с окно закрывается само. Из Lua то же — `webui_kit_api.open_window(id,
   { npc = id, reach = 6, <имя> = значение })` (остальные параметры — в `kit.page.params`); со страницы NPC не передать.
+- **Ящик или труп рядом — вживую:** `game.call('container.open', id)` (`inventory.read`, открытый ящик или труп в 3 м,
+  не больше 4 сразу) — и `game.inventory(id)` шлёт его изменения, как разрешённый Lua; `container.close(id)` — хватит.
+  Отойти дальше 4 м, закрыть/запереть ящик, пропасть трупу — слежение снимается само, событие `container_gone`
+  (`{ id, why: far|closed|gone }`). `actor.nearby` отдаёт у существ `alive`, у ящиков `open`, у всех `lootable`.
+- **Характеристики как в родной подсказке:** `game.item.stats(id)` → `{ group, slot, rows: [{ key, name, track, value,
+  bar | num, text, neg }], ammo, addons }` — те же числа и тексты, что `utils_ui.UIInfoItem` (с улучшениями и
+  износом); `game.item.params(id, ['rpm', 'hit_power', …])` — параметры секции с улучшениями (до 24). Право `inventory.read`.
+- **Эффекты** (права `screen.fx`, `camera.fx`, `sound.play` — объявить в `[addon] permissions`; игрок
+  включает/выключает их в менеджере аддонов, без вопроса):
+  - `screen.pp_play(file, cyclic)` — постобработка игры `anims\<file>.ppe`, → id; `screen.pp_factor(id, 0..1)`, `screen.pp_stop(id)`;
+  - `screen.fx_set({ duality {h,v} 0..0.2, noise {intensity 0..1, grain 0.1..2, fps}, blur, gray 0..1, color_base/color_gray
+    {r,g,b} 0..1, color_add {r,g,b} -1..1 }, slot 0..3, fade_ms)` — постобработка движка (только на уровне; слоты
+    складываются), `screen.fx_clear(slot | -1, fade_ms)`;
+  - `screen.displace(map_page, strength 0..1)` — искажение экрана: `map_page` — страница аддона из его папки, Lua открывает
+    её в маленьком невидимом виде (480×270) и отдаёт движку как карту (R,G — сдвиг, 0.5 — нет; B — размытие; A — маска),
+    в искажение самой игры (марево, аномалии; DX11). Одна карта на игру, `strength` 0 — выключить;
+  - `camera.play(file, cyclic)` — анимация камеры `anims\<file>.anm` (`camera_effects\…`), → id; `camera.stop(id)`;
+    `camera.shake(amplitude 0..1, period_ms, duration_ms)` — тряска движка до ±1.5°, гаснет к концу, одна на страницу,
+    0 — стоп; прицел и ввод не трогает;
+  - `sound.play(file, volume 0..1, looped)` — 2D-звук игры `sounds\<file>.ogg` (громкость — доля игровой), → id; `sound.stop(id)`.
+  Файл — любой файл игры по пути (буквы, цифры, `_`, `\`; должен существовать). На вид не больше 4 постобработок,
+  2 анимаций камеры, 8 звуков; всё останавливается само при закрытии страницы, выключении аддона или права.
+- **Разговор с NPC** (окно `talk` движка, зеркало родного окна): `game.talk.state(from_n)` — `{ open, npc, mode, trade,
+  upgrade, can_break, covered, seq, log: [{ n, who, name, text }], questions: [{ id, text, num, final }] }` (`world.read`,
+  любой странице); `game.talk.ask(id)`, `trade()`, `upgrade()`, `close()` — без вопроса, но только окну разговора (вид
+  `talk`) и страницам игры, остальным `E_PERMISSION`. Событие `talk` `{ kind: open|update|covered|uncovered|close, seq,
+  state }` — в `state` уже изменения с прошлого события этой страницы. `game_object.rank_name / reputation_name` — как
+  в окне персонажа (и для игрока). Клавиши — `game.key('kUSE')`, `kQUIT`, `kSPRINT_TOGGLE`.
 - **NPC в каталоге** (`world.read`): `game_object.profile_name / character_rank / character_icon / goodwill /
   general_goodwill / relation / community_goodwill / is_trader`; запись — `game_object.change_goodwill(npc, -20..20)`,
   право `relations.write` (опасное: спросит игра), 10 в минуту, только NPC окна или в 6 м.
+- **Настройки аддона:** окно `<папка>.settings` своей папки (`[windows] lockpick.settings = settings.html`) — в менеджере
+  у аддона кнопка «Настроить»; окно открывается поверх менеджера с фокусом, закрывается само (`close` / Esc), фокус
+  возвращается менеджеру.
+- **Встроенные аддоны** (`[addon] builtin = 1`, им верит список движка: меню, КПК, обучение): в менеджере со значком
+  «встроенный», выключаются (тогда открывается родное окно игры), не удаляются. Только они могут объявить права
+  `addons.manage` (менеджер аддонов из своей страницы), `addons.host` (`via` — модули и дополнения других аддонов в своих
+  страницах), `ui.windows` (любые окна; включает `ui.window`), `tasks.write`, `map.write`, `map.actions`, `options.write`, `saves.write`,
+  `game.control`. Игрока о них не спрашивают; у обычного аддона кит их отклоняет, даже если движок пропустил.
+  Пока движок не сообщает `builtin`, встроенными считаются папки из списка кита: `menu`, `pda`, `tutorial`.
+  Lua: `webui_kit_api.is_builtin(folder)`, `webui_kit_api.BUILTIN_PERMS`, `webui_kit_api.permitted(view, perm)`.
+- **Пустые списки из Lua.** У Lua одна таблица на всё: пустой список приходит как `{}`. `kit.asList(v)` — список из
+  того, что пришло (`{}` / null → `[]`, объект с ключами 1..n → значения по порядку); коллекции, результаты каталога
+  с типом `...[]`, `talk.state` и событие `talk` уже приведены. В своих сообщениях (свой Lua → своя страница) — оборачивайте
+  списки в `kit.asList`.
+- **Ответы при загрузке уровня.** Пока Lua ничего не сказал странице, её вызовы не истекают
+  по таймауту (до 60 с): страница, загруженная во время загрузки уровня, получит ответы, когда игра снова запустит скрипты.
+- **События аддона из Lua:** `webui_kit_api.register_event(name, perm, doc, owner?)` — страницы подписываются
+  `game.on(name, fn)` (имя, которого нет в каталоге страницы, тоже уходит в Lua), Lua шлёт
+  `webui_kit_api.emit_event(name, data)` (→ был ли слушатель; `has_listeners(name)` — проверить до дорогих данных).
+  С `owner` событие получают только страницы этого аддона и страницы игры.
 - **Функции аддона для себя:** `webui_kit_api.register{ …, owner = "<папка аддона>" }` — другие аддоны её не видят
   (`E_UNKNOWN`), страницы игры видят.
 - **Функции аддона из Lua** (`webui_kit_api.register`) страница зовёт так же: `game.call('barter.npc', …)` — имя, которого нет в `js/api_catalog.js`, уходит в Lua (неизвестное Lua вернёт `E_UNKNOWN`).

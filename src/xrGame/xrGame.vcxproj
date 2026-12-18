@@ -1209,6 +1209,8 @@
     <ClInclude Include="harvest_time.h" />
     <ClInclude Include="ext\webui\webui_hooks.h" />
     <ClInclude Include="ext\webui\webui_backend.h" />
+    <ClInclude Include="ext\webui\webui_fx.h" />
+    <ClInclude Include="ext\webui\webui_anchors.h" />
     <ClInclude Include="helicopter.h" />
     <ClInclude Include="Hit.h" />
     <ClInclude Include="HitMarker.h" />
@@ -2953,6 +2955,16 @@
     </ClCompile>
     <ClCompile Include="harvest_time.cpp" />
     <ClCompile Include="ext\webui\webui.cpp">
+      <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
+      <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
+      <ExcludedFromBuild Condition="'$(EnableWebUI)'!='true'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="ext\webui\webui_anchors.cpp">
+      <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
+      <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
+      <ExcludedFromBuild Condition="'$(EnableWebUI)'!='true'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="ext\webui\webui_fx.cpp">
       <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
       <ExcludedFromBuild Condition="'$(EnableWebUI)'!='true'">true</ExcludedFromBuild>

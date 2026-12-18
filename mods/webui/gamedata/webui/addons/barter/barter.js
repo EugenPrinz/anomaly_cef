@@ -132,6 +132,13 @@ function put(list, id) {
 }
 const take = (list, id) => { list.value = list.peek().filter((x) => x !== id); return true; };
 
+// the tutorials of the kit (kit/js/tutorial.js): anchors are data-tut on the parts, events go as 'kit:tut' (nothing
+// happens when no lesson runs). Events: barter.add (the player put a thing on a table), barter.deal (a deal done),
+// barter.refused (he said no), barter.counter (his counter-offer), barter.fedup (no more today)
+const tut = (name) => document.dispatchEvent(new CustomEvent('kit:tut', { detail: name }));
+const anchor = (el, name) => { el.dataset.tut = name; return el; };
+const putByHand = (list, id) => { const ok = put(list, id); if (ok) tut('barter.add'); return ok; };
+
 // ------------------------------------------------------------------------------------------------- the data
 const STORE = (k) => `${k}.${NPC_ID}`;
 
@@ -155,8 +162,9 @@ const NPC_READS = ['character_name', 'profile_name', 'name', 'section', 'charact
 	'goodwill', 'general_goodwill', 'community_goodwill', 'relation', 'is_trader'];
 game.batch(NPC_READS.map((r) => [`game_object.${r}`, NPC_ID]))
 	.then(async (res) => {
-		const v = Object.fromEntries(NPC_READS.map((r, i) => [r, res[i].ok ? res[i].data : null]));
-		if (!res[0].ok) throw res[0].error;
+		res = L.A(res);
+		const v = Object.fromEntries(NPC_READS.map((r, i) => [r, res[i]?.ok ? res[i].data : null]));
+		if (!res[0]?.ok) throw res[0]?.error || new Error('no answer');
 		const comm = v.character_community || 'stalker';
 		const commName = await game.translate_string(comm).catch(() => comm);
 		npcInfoData.value = { id: NPC_ID, name: v.character_name || v.name || '?', profile: v.profile_name || '', obj: v.name || '',
@@ -174,7 +182,7 @@ Promise.all([game.get_game_time(), npcReady])
 		const N = npc.peek(), R = rules.peek();
 		const [st, md] = await Promise.all([game.storage.get(STORE('stock')).catch(() => null), game.storage.get(STORE('mood')).catch(() => null)]);
 		const same = (x) => x && x.day === d && x.profile === N.info.profile;
-		sold.value = same(st) ? (st.sold || {}) : {};
+		sold.value = same(st) && st.sold && typeof st.sold === 'object' && !Array.isArray(st.sold) ? st.sold : {};
 		mood.value = same(md) ? { lowballs: md.lowballs || 0, fed: !!md.fed } : { lowballs: 0, fed: false };
 		if (mood.peek().fed) say('fed_up');
 		const lines = L.stockLines(R, N, d);
@@ -182,11 +190,11 @@ Promise.all([game.get_game_time(), npcReady])
 		const calls = [];
 		for (const l of lines) for (const k of ['inv_grid_width', 'inv_grid_height', 'cost', 'inv_weight']) calls.push(['ini.r_float', l.sec, k]);
 		for (const l of lines) calls.push(['ini.r_string', l.sec, 'inv_name']);
-		const res = calls.length ? await game.batch(calls) : [];
+		const res = calls.length ? L.A(await game.batch(calls)) : [];
 		const info = {};
 		const names = [];
 		lines.forEach((l, i) => {
-			const r = res.slice(i * 4, i * 4 + 4).map((x) => (x.ok ? x.data : null));
+			const r = res.slice(i * 4, i * 4 + 4).map((x) => (x?.ok ? x.data : null));
 			const nm = res[lines.length * 4 + i];
 			if (!r[2] || !(r[0] > 0)) return;
 			info[l.sec] = { w: r[0] || 1, h: r[1] || 1, cost: r[2], weight: r[3] || 0, cat: L.catOfSection(l.sec), name: nm?.ok && nm.data ? nm.data : l.sec };
@@ -194,8 +202,8 @@ Promise.all([game.get_game_time(), npcReady])
 		});
 		// the names are string ids of the game: translated in one more batch
 		if (names.length) {
-			const tr = await game.batch(names.map(([, id]) => ['game.translate_string', id]));
-			names.forEach(([sec], i) => { if (tr[i].ok) info[sec].name = tr[i].data; });
+			const tr = L.A(await game.batch(names.map(([, id]) => ['game.translate_string', id])));
+			names.forEach(([sec], i) => { if (tr[i]?.ok) info[sec].name = tr[i].data; });
 		}
 		batch(() => { stockInfo.value = info; stockLines.value = lines.filter((l) => info[l.sec]); });
 	})
@@ -209,9 +217,10 @@ const permText = (e) => (e?.code === 'E_PERMISSION' ? 'Игра не дала п
 
 async function transferAll(ids, to) {
 	if (!ids.length) return { ok: [], bad: null };
-	const res = await game.batch(ids.map((id) => ['actor.transfer', id, to]));
-	const ok = [], badOne = res.find((r) => !r.ok);
-	res.forEach((r, i) => { if (r.ok) ok.push(ids[i]); });
+	const res = L.A(await game.batch(ids.map((id) => ['actor.transfer', id, to])));
+	const ok = [];
+	ids.forEach((id, i) => { if (res[i]?.ok) ok.push(id); });
+	const badOne = ok.length === ids.length ? null : (res.find((r) => !r?.ok) || { error: { code: 'E_FAILED', message: 'no answer' } });
 	return { ok, bad: badOne ? badOne.error : null };
 }
 
@@ -256,6 +265,7 @@ async function doDeal(v) {
 		const delta = L.goodwillOf(R, v.verdict, v);
 		goodwill(delta);
 		toast({ kind: 'good', title: 'Сделка', text: `Отдано: ${gives.length}, получено: ${gets.length}` });
+		tut('barter.deal');
 	} catch (e) {
 		toast({ kind: 'bad', title: 'Сделка не состоялась', text: permText(e) });
 		say('refuse');
@@ -279,13 +289,13 @@ async function offer() {
 	const v = verdict.peek();
 	proposal.value = null;
 	switch (v.verdict) {
-		case 'refused_item': line.value = { text: `${L.pickLine(rules.peek().cfg, 'refused_item')} ${v.item.name}: ${v.why}.${npc.peek().faction.says ? ` ${npc.peek().faction.says}` : ''}`, kind: 'bad' }; return;
+		case 'refused_item': line.value = { text: `${L.pickLine(rules.peek().cfg, 'refused_item')} ${v.item.name}: ${v.why}.${npc.peek().faction.says ? ` ${npc.peek().faction.says}` : ''}`, kind: 'bad' }; tut('barter.refused'); return;
 		case 'empty': say('empty'); return;
 		case 'nothing': say('nothing'); return;
 		case 'accept': case 'generous': await doDeal(v); return;
 		case 'counter': {
 			const c = L.counter(rules.peek(), npc.peek(), giveItems.peek(), getItems.peek(), mine.peek());
-			if (c) { say('counter'); proposal.value = c; return; }
+			if (c) { say('counter'); proposal.value = c; tut('barter.counter'); return; }
 		}
 		// falls through: no counter he could make
 		default: lowball();
@@ -297,10 +307,12 @@ function lowball() {
 	if (m.lowballs >= (rules.peek().t.lowball_limit ?? 3)) {
 		m.fed = true;
 		say('fed_up');
+		tut('barter.fedup');
 		goodwill(L.goodwillOf(rules.peek(), 'refuse'));
 	} else {
 		say('refuse');
 	}
+	tut('barter.refused');
 	mood.value = m;
 	saveMood();
 }
@@ -360,23 +372,23 @@ const grid = (o) => ui.itemGrid({ autoRows: true, tooltip: true, render: mark, .
 const gMine = grid({ id: 'mine', cols: 8, rows: 10, items: mine,
 	accepts: (it, from) => from === 'mine' || from === 'give',
 	onMove: ({ item, from }) => (from === 'give' ? take(give, item.id) : true),
-	onUse: (it) => put(give, it.id) });
+	onUse: (it) => putByHand(give, it.id) });
 const gGive = grid({ id: 'give', cols: 7, rows: 4, items: giveItems,
 	accepts: (it, from) => from === 'give' || from === 'mine',
-	onMove: ({ item, from }) => (from === 'mine' ? put(give, item.id) : true),
+	onMove: ({ item, from }) => (from === 'mine' ? putByHand(give, item.id) : true),
 	onUse: (it) => take(give, it.id) });
 const gGet = grid({ id: 'get', cols: 7, rows: 4, items: getItems,
 	accepts: (it, from) => from === 'get' || from === 'his' || from === 'stock',
-	onMove: ({ item, from }) => (from === 'his' || from === 'stock' ? put(get, item.id) : true),
+	onMove: ({ item, from }) => (from === 'his' || from === 'stock' ? putByHand(get, item.id) : true),
 	onUse: (it) => take(get, it.id) });
 const gHis = grid({ id: 'his', cols: 8, rows: 8, items: theirs,
 	accepts: (it, from) => from === 'his' || (from === 'get' && !it.stock),
 	onMove: ({ item, from }) => (from === 'get' ? take(get, item.id) : true),
-	onUse: (it) => put(get, it.id) });
+	onUse: (it) => putByHand(get, it.id) });
 const gStock = grid({ id: 'stock', cols: 8, rows: 3, items: stockLeft,
 	accepts: (it, from) => from === 'stock' || (from === 'get' && !!it.stock),
 	onMove: ({ item, from }) => (from === 'get' ? take(get, item.id) : true),
-	onUse: (it) => put(get, it.id) });
+	onUse: (it) => putByHand(get, it.id) });
 
 const money = (s) => computed(() => kit.fmt.money(s()));
 
@@ -437,23 +449,23 @@ const counterBox = h('div', { class: 'bt-counter', hidden: computed(() => !propo
 
 const sumLine = (label, s) => h('div', { class: 'bt-sum' }, h('span', { class: 'kit-muted', text: label }), h('b', { text: money(s) }));
 const centre = h('div', { class: 'bt-col bt-centre' },
-	who,
-	ui.panel({ title: 'Вы отдаёте', class: 'bt-table', body: [gGive, sumLine('Он оценит в ', () => sums.value.give)] }),
-	h('div', { class: 'bt-balance' }, scale,
+	anchor(who, 'barter.npc'),
+	anchor(ui.panel({ title: 'Вы отдаёте', class: 'bt-table', body: [gGive, sumLine('Он оценит в ', () => sums.value.give)] }), 'barter.offer'),
+	h('div', { class: 'bt-balance', 'data-tut': 'barter.balance' }, scale,
 		h('div', { class: computed(() => `bt-verdict bt-verdict--${verdictText.value[1]}`), text: computed(() => verdictText.value[0]) })),
-	ui.panel({ title: 'Вы получаете', class: 'bt-table', body: [gGet, sumLine('Он просит ', () => sums.value.get)] }),
-	counterBox,
+	anchor(ui.panel({ title: 'Вы получаете', class: 'bt-table', body: [gGet, sumLine('Он просит ', () => sums.value.get)] }), 'barter.ask'),
+	anchor(counterBox, 'barter.counter'),
 	h('div', { class: 'kit-row bt-buttons' },
-		ui.button({ label: 'Предложить обмен', variant: 'primary', hotkey: 'Enter', disabled: computed(() => busy.value || mood.value.fed || !npc.value),
-			onClick: offer }),
-		ui.button({ label: computed(() => (giveItems.value.length && !getItems.value.length ? 'Что дашь за это?' : 'Чего хочешь?')),
-			tip: 'Пусть он сам предложит', disabled: computed(() => busy.value || mood.value.fed || !npc.value), onClick: askHim }),
+		anchor(ui.button({ label: 'Предложить обмен', variant: 'primary', hotkey: 'Enter', disabled: computed(() => busy.value || mood.value.fed || !npc.value),
+			onClick: offer }), 'barter.deal'),
+		anchor(ui.button({ label: computed(() => (giveItems.value.length && !getItems.value.length ? 'Что дашь за это?' : 'Чего хочешь?')),
+			tip: 'Пусть он сам предложит', disabled: computed(() => busy.value || mood.value.fed || !npc.value), onClick: askHim }), 'barter.askhim'),
 		h('div', { class: 'kit-grow' }),
 		ui.button({ label: 'Убрать всё', variant: 'ghost', disabled: busy, onClick: () => batch(() => { give.value = []; get.value = []; }) })));
 
 const left = h('div', { class: 'bt-col bt-side' },
-	ui.panel({ title: 'Ваши вещи', class: 'bt-inv', body: gMine }));
-const right = h('div', { class: 'bt-col bt-side' },
+	anchor(ui.panel({ title: 'Ваши вещи', class: 'bt-inv', body: gMine }), 'barter.mine'));
+const right = h('div', { class: 'bt-col bt-side', 'data-tut': 'barter.theirs' },
 	ui.tabs({ fill: true, items: [
 		{ id: 'his', label: 'Его вещи', content: () => h('div', { class: 'bt-inv' }, gHis) },
 		{ id: 'stock', label: 'Только сегодня', badge: computed(() => stockLeft.value.length || ''), content: () => h('div', { class: 'bt-inv' },
@@ -461,7 +473,7 @@ const right = h('div', { class: 'bt-col bt-side' },
 	] }));
 
 // what he values and refuses (from the config)
-const wants = h('div', { class: 'bt-wants' });
+const wants = h('div', { class: 'bt-wants', 'data-tut': 'barter.wants' });
 effect(() => {
 	const R = rules.value, N = npc.value;
 	if (!R || !N) return;
@@ -474,13 +486,14 @@ effect(() => {
 	wants.replaceChildren(...[
 		up.length ? h('span', { class: 'kit-muted', text: 'Ценит:' }) : null, ...up.map((x) => chip(x, 'bt-chip--up')),
 		down.length ? h('span', { class: 'kit-muted', text: 'Не очень нужно:' }) : null, ...down.map((x) => chip(x, 'bt-chip--down')),
-		(N.faction.refuses || []).length ? h('span', { class: 'kit-muted', text: 'Не возьмёт:' }) : null,
-		...(N.faction.refuses || []).map((g) => h('span', { class: 'bt-chip bt-chip--bad', text: R.groups[g]?.name || g }))].filter(Boolean));
+		L.A(N.faction.refuses).length ? h('span', { class: 'kit-muted', text: 'Не возьмёт:' }) : null,
+		...L.A(N.faction.refuses).map((g) => h('span', { class: 'bt-chip bt-chip--bad', text: R.groups[g]?.name || g }))].filter(Boolean));
 });
 
 const win = ui.window({
 	title: computed(() => `Бартер${npc.value ? ` — ${npc.value.info.name}` : ''}`), sub: 'вещь на вещь, без денег', icon: '⇄',
 	class: 'bt-win', center: true,
+	tools: kit.tutorial?.button ? [kit.tutorial.button()] : [],   // "?" - the lesson of this page, when the kit has one
 	body: h('div', { class: 'bt-body' }, left, centre, right),
 	footer: h('div', { class: 'bt-foot' }, wants, h('div', { class: 'kit-grow' }),
 		h('span', { class: 'kit-dim kit-small', text: 'Двойной клик — на стол / со стола · перетаскивание между сетками · Enter — предложить' })),

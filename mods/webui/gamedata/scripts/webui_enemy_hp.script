@@ -1,0 +1,737 @@
+-- [ext:webui] The Lua half of the addon "enemy_hp" (gamedata\webui\addons\enemy_hp\): health bars over the heads of
+-- the stalkers and mutants you fight - an assist feature (by default a bar shows only after YOU hit someone).
+--
+-- The engine opens the page itself in a level (addon.ltx [hud] enemy_hp = bars.html). This script does only what the
+-- JS SDK can not (README.md, "Why Lua"):
+--   * choose the targets: the ones you hit in the last N s (default) / the one under the crosshair / every creature
+--     in range (from the stalkers and mutants online, kept by net_spawn / net_destroy - not a scan of the level); hostile only or all; mutants on/off; at most N, the nearest first, the ones on the screen first;
+--   * the positions of the heads on the screen and the line of sight: with webui.anchors (core v2) the ENGINE does it
+--     each frame and sends the page {type:'anchors', a:[[key, x, y, dist, flags]]} itself - Lua only gives it the set
+--     of targets when it changes (sync_anchors). Without it (an older engine, or webui_enemy_hp.lua_path(true)) Lua
+--     does it each frame for the few targets shown: the head bone (bone_position) -> the screen (game.world2ui_many,
+--     one call for all), the sight (ray_pick, static geometry, a few rays a frame in turn), enemy_hp_pos;
+--   * with webui.pin the engine also DRAWS the cards at the heads in the frame of the camera (no lag on fast turns):
+--     the page lays the cards out in an atlas and says where (enemy_hp.cells), Lua pins them (apply_cells);
+--   * the health and the deaths of the targets each frame (sent only when they change);
+--   * the hits by the actor (npc_/monster_on_hit_callback: head or not) and the deaths;
+--   * the visibility: drawn only while the game shows its HUD (main_hud_shown(): no inventory, PDA, dialog, scope,
+--     cutscene) and the actor lives, and NOT AT ALL while no bar is shown (webui.hidden: no paints);
+--   * F10 in a level: the settings panel (the view takes the mouse; Esc or Done gives it back);
+--   * the bench: webui_enemy_hp.bench_start() - 10 s with every creature in range shown (up to 8), the Lua ms a frame and
+--     webui.stats of the view, one log line (README.md, "Budget"); with webui.anchors twice: engine, then Lua.
+--
+-- Lua -> page: the addon's own events of the kit (webui_kit_api.register_event, owner "enemy_hp" - only this addon's
+-- pages get them), the page subscribes with game.on():
+--   enemy_hp_pos   { p = { id, x, y, d, f, id, x, y, d, f, ... } }   each frame something moved: x, y the head + 0.3 m
+--                  in 1/10000 of the screen, d metres x10, f flags (1 on the screen, 2 seen: no wall between)
+--   enemy_hp_list  { t = [{ id, name, grp, rank, kind = "s"|"m", rel = "e"|"n"|"f", hp, dead }] }  the set or a health
+--   enemy_hp_hit   { id, head }                                      the actor hit it (the bar shows the damage itself)
+--   enemy_hp_ui    { panel, bench, pins }       pins: the engine draws the cards (the page lays out an atlas)
+-- Page -> Lua (webui.send): enemy_hp.ready { cfg }, enemy_hp.config { cfg }, enemy_hp.panel_done, enemy_hp.bench,
+-- enemy_hp.cells { atlas = {x, y, w, h} | nil, cells = {{id, x, y, w, h}, ...} } (CSS px of the page).
+-- cfg (the page keeps it: localStorage + game.storage): { mode = "hit"|"aim"|"always", hold = s, dist = m, max,
+-- mutants = bool, who = "enemy"|"all" } (size, numbers, names... are the page's own).
+
+local VIEW = "enemy_hp"          -- the view of the widget (addon.ltx [hud]); also the addon folder
+local PANEL_KEY = "DIK_F10"      -- free in Anomaly's default binds (F6 hud_fx, F7 custom17, F8 hud_web, F9 quick load)
+local PICK_MS = 200              -- the targets chosen again this often (the positions are every frame)
+local LOS_MS = 120               -- the line of sight of a target checked again after this
+local RAYS_PER_FRAME = 3         -- at most this many rays a frame
+local DEAD_MS = 1600             -- a dead target stays this long (the bar fades on the page)
+local AIM_LINGER_MS = 1500       -- "aim": the bar stays this long after the crosshair left the target
+local HEAD_UP = 0.30             -- metres over the head bone
+local HEAD_BONES = { "bip01_head", "head", "bip01_neck" }
+
+local DEFAULT_CFG = { mode = "hit", hold = 10, dist = 60, max = 8, mutants = true, who = "enemy" }
+local cfg = {}
+for k, v in pairs(DEFAULT_CFG) do cfg[k] = v end
+
+local enabled = true             -- the addon is on (webui_addon enemy_hp on|off)
+local ready = false              -- the page said enemy_hp.ready (after each load)
+local panel = false              -- the settings panel is open
+local shown = nil                -- the view is drawn now
+local next_pick, next_vis, next_ping = 0, 0, 0
+
+local hits = {}                  -- id -> time_global until which a hit shows it ("hit" mode)
+local aim_id, aim_until = nil, 0 -- "aim" mode
+local order = {}                 -- the ids shown, in order
+local info = {}                  -- id -> { kind, rel, bone, hp, dead_at, los, los_t, name, grp, rank }
+local last_pos = {}              -- the last enemy_hp_pos sent (flat)
+local list_dirty = true
+local los_rr = 1                 -- round robin of the rays
+local rp = nil                   -- one ray_pick for all the rays
+local timer = nil                -- profile_timer: Lua time a frame (the budget)
+local perf = { n = 0, sum = 0, max = 0, samples = {} }
+local bench = nil
+local pending_head = nil         -- a head shot on a target not shown yet
+local online = {}                -- the stalkers and mutants online (net_spawn / net_destroy): "always" looks only here
+local force_lua = false          -- webui_enemy_hp.lua_path(true): project in Lua even with webui.anchors
+local anchors_set = nil          -- the ids given to webui.anchors now ("1,5,7"), nil - none
+local pins = { atlas = "", cells = {}, told = nil, broken = false }  -- webui.pin: what is pinned now (id -> "x,y,w,h")
+
+------------------------------------------------------------------------------------------------------------------
+-- small things
+
+local function now_ms() return time_global() end
+-- the engine projects the heads itself (webui.anchors, core v2): the page gets {type:'anchors'} each frame, no Lua
+local function engine_path() return webui.anchors ~= nil and not force_lua and not (bench and bench.lua) end
+-- ... and draws the cards of the page at the heads itself (webui.pin): no lag, the page repaints only on a change
+local function pins_path() return engine_path() and webui.pin ~= nil and webui.pin_atlas ~= nil and not pins.broken end
+local function clamp(v, a, b) v = tonumber(v) or a return v < a and a or v > b and b or v end
+local function has_kit_events() return webui_kit_api and webui_kit_api.emit_event and webui_kit_api.has_listeners end
+local function emit(name, data)
+	if has_kit_events() and webui_kit_api.has_listeners(name) then webui_kit_api.emit_event(name, data) end
+end
+
+local function apply_cfg(c)
+	if type(c) ~= "table" then return end
+	if c.mode == "hit" or c.mode == "aim" or c.mode == "always" then cfg.mode = c.mode end
+	if c.who == "enemy" or c.who == "all" then cfg.who = c.who end
+	if c.hold ~= nil then cfg.hold = clamp(c.hold, 2, 60) end
+	if c.dist ~= nil then cfg.dist = clamp(c.dist, 10, 200) end
+	if c.max ~= nil then cfg.max = math.floor(clamp(c.max, 1, 16)) end
+	if c.mutants ~= nil then cfg.mutants = c.mutants and true or false end
+	next_pick = 0
+end
+
+-- a creature this addon may touch: stalkers (not traders: clsid.trader is not a stalker) and mutants; the type is
+-- checked before any engine call on it (a Lua pcall does not catch a native crash)
+local function kind_of(o)
+	if not o then return nil end
+	if IsStalker(o) then return "s" end
+	if IsMonster(o) then return "m" end
+	return nil
+end
+
+local function rel_of(o, kind)
+	local r = o:relation(db.actor)
+	if r == game_object.enemy then return "e" end
+	if r == game_object.friend then return "f" end
+	if kind == "m" and r ~= game_object.neutral then return "e" end
+	return "n"
+end
+
+local MUTANT_NAME = {
+	dog = "encyclopedia_mutants_blind_dog", bloodsucker = "encyclopedia_mutants_bloodsucker",
+	boar = "encyclopedia_mutants_boar", burer = "encyclopedia_mutants_burer", cat = "encyclopedia_mutants_cat",
+	chimera = "encyclopedia_mutants_chimera", controller = "encyclopedia_mutants_controller",
+	bird = "encyclopedia_mutants_crow", flesh = "encyclopedia_mutants_flesh", fracture = "encyclopedia_mutants_fracture",
+	pseudodog = "encyclopedia_mutants_pseudodog", giant = "encyclopedia_mutants_pseudogiant",
+	snork = "encyclopedia_mutants_snork", tushkano = "encyclopedia_mutants_tushkano", zombie = "encyclopedia_mutants_zombie",
+	SM_KARLIK = "encyclopedia_mutants_karlik", SM_LURKER = "encyclopedia_mutants_lurker",
+	SM_POLTER_G = "encyclopedia_mutants_poltergeist", SM_PYRO_G = "encyclopedia_mutants_pyrogeist",
+	SM_PSEUDO_G = "encyclopedia_mutants_pseudogeist", SM_PSYSUCKER = "encyclopedia_mutants_psysucker",
+}   -- as ui_enemy_health.script of the game
+
+local function tr(id) return id and id ~= "" and game.translate_string(id) or "" end
+
+local function describe(o, kind, t)
+	if kind == "s" then
+		t.name = o:character_name() or ""
+		local c = o:character_community() or ""
+		t.grp = c ~= "" and tr(c) or ""
+		local ok, r = pcall(ranks.get_obj_rank_name, o)
+		t.rank = ok and r and r ~= "" and tr("st_rank_" .. r) or ""
+	else
+		local sec = o:section()
+		local what = ini_sys:r_string_ex(sec, "kind") or ini_sys:r_string_ex(sec, "species")
+		local id = MUTANT_NAME[what or ""]
+		if sec:find("rotan") then id = "encyclopedia_mutants_rat" elseif sec:find("psy_dog") then id = "encyclopedia_mutants_psydog" end
+		t.name = id and tr(id) or ""
+		t.grp = what and tr("st_species_" .. what) or ""
+		if t.grp == "st_species_" .. tostring(what) then t.grp = "" end
+		t.rank = ""
+	end
+end
+
+local function new_info(o, kind)
+	local t = { kind = kind, rel = rel_of(o, kind), hp = o.health or 0, dead_at = nil, los = true, los_t = 0 }
+	for _, b in ipairs(HEAD_BONES) do
+		local id = o:get_bone_id(b)
+		if id and id ~= 65535 then t.bone, t.bone_name = id, b break end
+	end
+	describe(o, kind, t)
+	return t
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the targets
+
+local function want_mutants() return cfg.mutants end
+
+-- may this object be shown now (the mode's own reason aside): a creature, alive or just died, in range
+local function eligible(o, kind, dist2, by_hit)
+	if bench then return dist2 <= cfg.dist * cfg.dist end   -- the bench: every creature in range
+	if kind == "m" and not want_mutants() then return false end
+	if dist2 > cfg.dist * cfg.dist then return false end
+	if not by_hit and cfg.who == "enemy" and rel_of(o, kind) ~= "e" then return false end
+	return true
+end
+
+local function head_point(o, t)
+	local p = t.bone and o:bone_position(t.bone) or nil
+	if not p then
+		p = o:position()
+		p = vector():set(p.x, p.y + (t.kind == "m" and 0.9 or 1.7), p.z)
+	end
+	return vector():set(p.x, p.y + HEAD_UP, p.z)
+end
+
+local function pick(now)
+	local a = db.actor
+	local apos = a:position()
+	local cam, dir = device().cam_pos, device().cam_dir
+	local cand = {}          -- { id, o, kind, key }
+	local seen = {}
+	local function consider(o, by_hit)
+		local id = o:id()
+		if seen[id] or id == a:id() then return end
+		local kind = kind_of(o)
+		if not kind then return end
+		local alive = o:alive()
+		local t = info[id]
+		if not alive and not (t and t.dead_at and now - t.dead_at < DEAD_MS) then return end
+		local p = o:position()
+		local dx, dy, dz = p.x - apos.x, p.y - apos.y, p.z - apos.z
+		local d2 = dx * dx + dy * dy + dz * dz
+		if not eligible(o, kind, d2, by_hit) then return end
+		seen[id] = true
+		-- the ones before the camera and seen first, then by distance
+		local cx, cy, cz = p.x - cam.x, p.y - cam.y, p.z - cam.z
+		local cl = math.sqrt(cx * cx + cy * cy + cz * cz)
+		local front = cl > 0.01 and (cx * dir.x + cy * dir.y + cz * dir.z) / cl > 0.5
+		local key = math.sqrt(d2) + (front and 0 or 1000) + ((t and not t.los) and 500 or 0)
+		cand[#cand + 1] = { id = id, o = o, kind = kind, key = key }
+	end
+
+	-- the dying ones stay (the bar fades)
+	for _, id in ipairs(order) do
+		local t = info[id]
+		if t and t.dead_at then
+			local o = level.object_by_id(id)
+			if o then consider(o, true) end
+		end
+	end
+	local mode = bench and "always" or cfg.mode
+	if mode == "hit" then
+		for id, till in pairs(hits) do
+			if till < now then hits[id] = nil
+			else
+				local o = level.object_by_id(id)
+				if o then consider(o, true) else hits[id] = nil end
+			end
+		end
+	elseif mode == "aim" then
+		if aim_id and aim_until >= now then
+			local o = level.object_by_id(aim_id)
+			if o then consider(o, false) end
+		end
+	else
+		for id in pairs(online) do
+			local o = level.object_by_id(id)
+			if o then consider(o, false) else online[id] = nil end
+		end
+	end
+
+	table.sort(cand, function(x, y) return x.key < y.key end)
+	local max = bench and 8 or cfg.max
+	local new_order, keep = {}, {}
+	for i = 1, math.min(max, #cand) do
+		local c = cand[i]
+		new_order[i] = c.id
+		keep[c.id] = true
+		if not info[c.id] then info[c.id] = new_info(c.o, c.kind) list_dirty = true end
+	end
+	for id in pairs(info) do if not keep[id] then info[id] = nil list_dirty = true end end
+	if #new_order ~= #order then list_dirty = true
+	else for i = 1, #order do if order[i] ~= new_order[i] then list_dirty = true break end end end
+	order = new_order
+end
+
+local function aim_update(now)
+	local o = level.get_target_obj and level.get_target_obj()
+	if o and kind_of(o) and o:alive() then
+		aim_id, aim_until = o:id(), now + AIM_LINGER_MS
+	end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- each frame: positions, sight, health
+
+local function los_check(o, head, cam)
+	if not rp then rp = ray_pick() rp:set_flags(rq_target.rqtStatic) end
+	local dx, dy, dz = head.x - cam.x, head.y - cam.y, head.z - cam.z
+	local len = math.sqrt(dx * dx + dy * dy + dz * dz)
+	if len < 1 then return true end
+	rp:set_position(cam)
+	rp:set_direction(vector():set(dx / len, dy / len, dz / len))
+	rp:set_range(len - 0.4)
+	rp:set_ignore_object(db.actor)
+	return not rp:query()
+end
+
+local function frame(now)
+	-- gone offline since the last pick: out at once
+	for i = #order, 1, -1 do
+		local id = order[i]
+		if not info[id] or not level.object_by_id(id) then
+			table.remove(order, i)
+			info[id] = nil
+			list_dirty = true
+		end
+	end
+	local n = #order
+	if n == 0 then return end
+	local cam = device().cam_pos
+	local pts, objs = {}, {}
+	for i = 1, n do
+		local id = order[i]
+		local o = level.object_by_id(id)
+		local t = info[id]
+		objs[i] = o
+		-- health and death
+		local hp = o.health or 0
+		if not o:alive() then
+			hp = 0
+			if not t.dead_at then t.dead_at = now list_dirty = true end
+		end
+		if math.abs(hp - (t.hp or 0)) >= 0.004 then t.hp = hp list_dirty = true end
+	end
+	if engine_path() then return end   -- positions and sight: the engine (webui.anchors)
+	for i = 1, n do pts[i] = head_point(objs[i], info[order[i]]) end
+	-- the rays: the oldest checks first, at most RAYS_PER_FRAME a frame
+	local rays = 0
+	for k = 1, n do
+		if rays >= RAYS_PER_FRAME then break end
+		local i = (los_rr + k - 2) % n + 1
+		local t = info[order[i]]
+		if now - t.los_t >= LOS_MS then
+			t.los = los_check(objs[i], pts[i], cam)
+			t.los_t = now
+			rays = rays + 1
+			los_rr = i % n + 1
+		end
+	end
+	local scr = game.world2ui_many(pts, false, true)
+	local p, changed = {}, #last_pos ~= n * 5
+	for i = 1, n do
+		local s = scr[i]
+		local id = order[i]
+		local t = info[id]
+		local x, y, w = s and s.x or -1, s and s.y or -1, s and s.z or -1
+		local on = w > 0.05 and x > -60 and x < 1084 and y > -60 and y < 828
+		local fx = on and math.floor(x / 1024 * 10000 + 0.5) or 0
+		local fy = on and math.floor(y / 768 * 10000 + 0.5) or 0
+		local pp = pts[i]
+		local dx, dy, dz = pp.x - cam.x, pp.y - cam.y, pp.z - cam.z
+		local d = math.floor(math.sqrt(dx * dx + dy * dy + dz * dz) * 10 + 0.5)
+		local f = (on and 1 or 0) + (t.los and 2 or 0)
+		local b = (i - 1) * 5
+		p[b + 1], p[b + 2], p[b + 3], p[b + 4], p[b + 5] = id, fx, fy, d, f
+		if not changed then
+			for j = 1, 5 do if last_pos[b + j] ~= p[b + j] then changed = true break end end
+		end
+	end
+	if changed then
+		last_pos = p
+		emit("enemy_hp_pos", { p = p })
+	end
+end
+
+-- the set of the engine's anchors follows the bars shown (only when it changes: the engine keeps the sight of the
+-- keys kept); the Lua path clears it
+local function sync_anchors()
+	if not webui.anchors then return end
+	if not engine_path() or #order == 0 then
+		if anchors_set then anchors_set = nil pcall(webui.anchors, VIEW, nil) end
+		return
+	end
+	local key = table.concat(order, ",")
+	if key == anchors_set then return end
+	anchors_set = key
+	local list = {}
+	for i, id in ipairs(order) do
+		local t = info[id]
+		if t.bone_name then list[i] = { key = id, id = id, bone = t.bone_name, up = HEAD_UP, los = true }
+		else list[i] = { key = id, id = id, center = true, up = t.kind == "m" and 0.5 or 0.9, los = true } end
+	end
+	local ok, err = pcall(webui.anchors, VIEW, list)
+	if not ok then
+		printf("! webui_enemy_hp: webui.anchors failed (%s) - Lua projection from now on", tostring(err))
+		force_lua, anchors_set = true, nil
+	end
+end
+
+-- the pins: the page lays the cards out in an atlas and says where (enemy_hp.cells); Lua pins each card to the anchor
+-- of its target (key = id). Only what changed is sent to the engine.
+local function unpin_all()
+	if pins.atlas ~= "" or next(pins.cells) then
+		if webui.unpin then pcall(webui.unpin, VIEW) end
+		if webui.pin_atlas then pcall(webui.pin_atlas, VIEW, 0, 0, 0, 0) end
+	end
+	pins.atlas, pins.cells = "", {}
+end
+
+local function pins_failed(err)
+	printf("! webui_enemy_hp: webui.pin failed (%s) - the page moves the bars itself from now on", tostring(err))
+	pins.broken = true
+	unpin_all()
+end
+
+local function num(v, a, b) v = tonumber(v) return v and v >= a and v <= b and math.floor(v + 0.5) or nil end
+
+local function apply_cells(m)
+	if not pins_path() or type(m.atlas) ~= "table" then unpin_all() return end
+	local a = m.atlas
+	local ax, ay, aw, ah = num(a[1], 0, 8192), num(a[2], 0, 8192), num(a[3], 0, 8192), num(a[4], 0, 8192)
+	if not (ax and ay and aw and ah) then unpin_all() return end
+	local akey = ax .. "," .. ay .. "," .. aw .. "," .. ah
+	if akey ~= pins.atlas then
+		local ok, err = pcall(webui.pin_atlas, VIEW, ax, ay, aw, ah)
+		if not ok then pins_failed(err) return end
+		pins.atlas = akey
+	end
+	local seen, n = {}, 0
+	for _, c in ipairs(type(m.cells) == "table" and m.cells or {}) do
+		local id = type(c) == "table" and num(c[1], 0, 65534)
+		local x, y, w, h = id and num(c[2], 0, 8192), id and num(c[3], 0, 8192), id and num(c[4], 1, 2048), id and num(c[5], 1, 2048)
+		if id and x and y and w and h and n < 32 then
+			n = n + 1
+			seen[id] = true
+			local k = x .. "," .. y .. "," .. w .. "," .. h
+			if pins.cells[id] ~= k then
+				local ok, err = pcall(webui.pin, VIEW, id, x, y, w, h, 0.5, 1)
+				if not ok then pins_failed(err) return end
+				pins.cells[id] = k
+			end
+		end
+	end
+	for id in pairs(pins.cells) do
+		if not seen[id] then pcall(webui.unpin, VIEW, id) pins.cells[id] = nil end
+	end
+end
+
+-- the page learns whether the engine pins (it lays the cards out in the atlas, or moves them itself)
+local function tell_pins(force)
+	local on = pins_path()
+	if on == pins.told and not force then return end
+	pins.told = on
+	if not on then unpin_all() last_pos = {} end   -- the page moves the bars again: the positions once more
+	emit("enemy_hp_ui", { pins = on })
+end
+
+local function send_list()
+	list_dirty = false
+	local t = {}
+	for i, id in ipairs(order) do
+		local s = info[id]
+		t[i] = { id = id, name = s.name, grp = s.grp, rank = s.rank, kind = s.kind, rel = s.rel,
+			hp = math.floor((s.hp or 0) * 1000 + 0.5) / 1000, dead = s.dead_at and true or false }
+	end
+	emit("enemy_hp_list", { t = t })
+	last_pos = {}   -- the positions again (a new bar needs one even when nothing moves)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the hits and the deaths
+
+local function on_hit(obj, amount, local_dir, who, bone)
+	if not enabled or not db.actor or not who or who:id() ~= db.actor:id() then return end
+	local kind = kind_of(obj)
+	if not kind then return end
+	local id = obj:id()
+	hits[id] = now_ms() + cfg.hold * 1000
+	if cfg.mode == "hit" and not info[id] then next_pick = 0 end
+	local head = false
+	if bone and bone ~= 65535 then
+		local name = obj:bone_name(bone) or ""
+		head = name:find("head") ~= nil
+	end
+	if not ready then return end
+	if info[id] then emit("enemy_hp_hit", { id = id, head = head })
+	elseif head then pending_head = id end   -- shown from the next pick (this frame): the flash after its first list
+end
+
+local function on_death(victim)
+	if not victim then return end
+	local t = info[victim:id()]
+	if t and not t.dead_at then t.dead_at = now_ms() t.hp = 0 list_dirty = true end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the visibility
+
+local function hud_shown()
+	if not db.actor or not db.actor:alive() then return false end
+	if panel then return true end
+	return main_hud_shown and main_hud_shown() or false
+end
+
+local function set_shown(on)
+	if shown == on then return end
+	shown = on
+	if webui.is_open(VIEW) then
+		webui.hidden(VIEW, not on)   -- no paints while not seen
+		webui.hud(VIEW, on)
+	end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the panel
+
+local function set_panel(on)
+	if on == panel then return end
+	if on and not ready then
+		actor_menu.set_msg(1, "enemy_hp: the page is not loaded", 3)
+		return
+	end
+	panel = on
+	emit("enemy_hp_ui", { panel = on, bench = bench ~= nil })
+	next_vis = 0
+	if on then
+		set_shown(true)
+		webui.focus(VIEW, true)
+	else
+		pcall(webui.focus, VIEW, false)
+	end
+end
+
+function settings() set_panel(not panel) end
+
+------------------------------------------------------------------------------------------------------------------
+-- the budget: Lua time a frame (profile_timer, microseconds) and the bench
+
+local function perf_add(us, n)
+	perf.n = perf.n + 1
+	perf.sum = perf.sum + us
+	if us > perf.max then perf.max = us end
+	if bench then
+		bench.samples[#bench.samples + 1] = us
+		bench.targets = bench.targets + n
+	end
+end
+
+local function stats_now()
+	local ok, t = pcall(function() return webui_bridge.json_decode(webui.stats(VIEW)) end)
+	return ok and type(t) == "table" and t or {}
+end
+
+-- the average Lua ms a frame since the last call (and since the level start)
+function stats()
+	local avg = perf.n > 0 and perf.sum / perf.n / 1000 or 0
+	printf("~ enemy_hp | lua ms a frame: avg %.3f, max %.3f over %d frames; targets now %d; mode %s, dist %d, max %d",
+		avg, perf.max / 1000, perf.n, #order, cfg.mode, cfg.dist, cfg.max)
+	perf = { n = 0, sum = 0, max = 0 }
+end
+
+local BENCH_MS = 10000
+
+function bench_start()
+	if bench or not ready then return end
+	if panel then set_panel(false) end
+	pcall(exec_console_cmd, "webui_stats")
+	local two = webui.anchors ~= nil and not force_lua
+	bench = { t0 = device():time_continual(), until_t = now_ms() + BENCH_MS, samples = {}, targets = 0, s0 = stats_now(), frames = 0,
+		lua = not two, next_lua = two }
+	next_pick = 0
+	last_pos = {}
+	printf("~ enemy_hp bench | start: every creature in %d m (up to 8, friends and mutants too), %s; stand where 8 are in view (a camp), do not touch the game",
+		cfg.dist, two and "10 s engine anchors + 10 s Lua projection" or "10 s Lua projection")
+	actor_menu.set_msg(1, two and "enemy_hp: bench 20 s" or "enemy_hp: bench 10 s", 3)
+end
+
+local function bench_end()
+	local b = bench
+	bench = nil
+	next_pick = 0
+	last_pos = {}
+	local secs = math.max(0.001, (device():time_continual() - b.t0) / 1000)
+	local s1, s0 = stats_now(), b.s0
+	table.sort(b.samples)
+	local n = #b.samples
+	local sum = 0
+	for _, v in ipairs(b.samples) do sum = sum + v end
+	local function d(k) return (tonumber(s1[k]) or 0) - (tonumber(s0[k]) or 0) end
+	local mf = d("main_frames")
+	local main_ms = mf > 0 and (((tonumber(s1.main_ms) or 0) * (tonumber(s1.main_frames) or 0) - (tonumber(s0.main_ms) or 0) * (tonumber(s0.main_frames) or 0)) / mf) or 0
+	local paints = d("paints")
+	local paint_ms = paints > 0 and (((tonumber(s1.paint_ms) or 0) * (tonumber(s1.paints) or 0) - (tonumber(s0.paint_ms) or 0) * (tonumber(s0.paints) or 0)) / paints) or 0
+	printf("~ enemy_hp bench | %s | mode %s | %d frames, %.1f fps | targets avg %.1f | lua ms avg %.3f / p95 %.3f / max %.3f | paints/s %.1f | browser paint ms %.2f | shown/s %.1f | dropped %d | engine main ms %.3f",
+		b.lua and "lua projection" or "engine anchors", tostring(s1.mode or "?"), n, n / secs, n > 0 and b.targets / n or 0,
+		n > 0 and sum / n / 1000 or 0, n > 0 and b.samples[math.max(1, math.ceil(n * 0.95))] / 1000 or 0, n > 0 and b.samples[n] / 1000 or 0,
+		paints / secs, paint_ms, d("shown") / secs, d("dropped"), main_ms)
+	pcall(exec_console_cmd, "webui_stats")
+	if b.next_lua then
+		-- the second phase: the same with the Lua projection
+		bench = { t0 = device():time_continual(), until_t = now_ms() + BENCH_MS, samples = {}, targets = 0, s0 = stats_now(), frames = 0, lua = true }
+		return
+	end
+	actor_menu.set_msg(1, "enemy_hp: bench done (log: ~ enemy_hp bench; 'flush')", 5)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- callbacks
+
+local function reset_level_state()
+	ready, panel, shown = false, false, nil
+	hits, aim_id, aim_until, order, info, last_pos = {}, nil, 0, {}, {}, {}
+	list_dirty, next_pick = true, 0
+	bench = nil
+	if anchors_set and webui.anchors then pcall(webui.anchors, VIEW, nil) end
+	anchors_set = nil
+	unpin_all()
+	pins.told = nil
+end
+
+-- console / debug: project in Lua (true) or by the engine (false, the default when webui.anchors exists)
+function lua_path(on)
+	force_lua = on and true or false
+	last_pos = {}
+	printf("~ enemy_hp | positions: %s", engine_path() and "engine (webui.anchors)" or "Lua")
+end
+
+local function read_enabled()
+	if webui.addon_enabled then
+		local ok, v = pcall(webui.addon_enabled, VIEW)
+		if ok and v == false then return false end
+	end
+	return true
+end
+
+local function set_enabled(on)
+	if on == enabled then return end
+	if not on and panel then pcall(webui.focus, VIEW, false) end
+	enabled = on
+	reset_level_state()
+	printf("* webui_enemy_hp: the addon is %s", on and "on" or "off")
+end
+
+local function on_level_start()
+	reset_level_state()
+	enabled = read_enabled()
+end
+
+local function update()
+	local now = now_ms()
+	if bench and now >= bench.until_t then bench_end() end
+	local hud = hud_shown()
+	if hud and (cfg.mode == "aim" and not bench) then aim_update(now) end
+	if now >= next_pick then
+		next_pick = now + PICK_MS
+		pick(now)
+	end
+	if list_dirty then send_list() end   -- a new bar first, then its position (same frame)
+	tell_pins(false)   -- the bench's Lua phase, lua_path(): the page moves the bars itself (before the positions)
+	if hud then frame(now) end
+	if list_dirty then send_list() end   -- a health or a death seen by frame()
+	sync_anchors()
+	-- a hit on a target not shown yet: its flash with its first list
+	if pending_head then
+		if info[pending_head] then emit("enemy_hp_hit", { id = pending_head, head = true }) end
+		pending_head = nil
+	end
+	if now >= next_vis or (shown == false and #order > 0) or (shown and #order == 0 and not panel) then
+		next_vis = now + 100
+		set_shown(hud and (#order > 0 or panel))
+	end
+end
+
+local function on_update()
+	if not enabled or not db.actor then return end
+	if ready then
+		if not timer and profile_timer then timer = profile_timer() end
+		local t0 = timer and timer:time() or 0
+		if timer then timer:start() end
+		update()
+		if timer then
+			timer:stop()
+			perf_add(timer:time() - t0, #order)
+		end
+	elseif now_ms() >= next_ping and webui.is_open(VIEW) then
+		-- the page said ready before Lua was listening (the load order of the level, a reset): ask again
+		next_ping = now_ms() + 1000
+		webui_bridge.send(VIEW, { type = "enemy_hp.ping" })
+	end
+end
+
+local function on_message(m)
+	if not enabled or type(m) ~= "table" or type(m.type) ~= "string" then return end
+	if webui_bridge.source and webui_bridge.source(VIEW) ~= VIEW then return end -- only the page of this addon
+	if m.type == "enemy_hp.ready" then
+		ready = true
+		shown = nil
+		next_vis, next_pick = 0, 0
+		apply_cfg(m.cfg)
+		list_dirty = true
+		last_pos = {}
+		if panel then emit("enemy_hp_ui", { panel = true }) end
+		pins.atlas, pins.cells = "", {}   -- a new page: nothing of it pinned
+		tell_pins(true)
+	elseif m.type == "enemy_hp.cells" then
+		apply_cells(m)
+	elseif m.type == "enemy_hp.config" then
+		apply_cfg(m.cfg)
+		info = {}   -- names, relations again
+		order, last_pos, list_dirty = {}, {}, true
+	elseif m.type == "enemy_hp.panel_done" then
+		set_panel(false)
+	elseif m.type == "enemy_hp.bench" then
+		bench_start()
+	end
+end
+
+local function on_event(kind)
+	if kind == "loaded" or kind == "reloaded" then
+		ready, shown = false, nil
+		anchors_set = nil   -- the engine cleared the anchors, the pins and the atlas of the view with the reload
+		pins.atlas, pins.cells, pins.told = "", {}, nil
+	elseif kind == "load_error" or kind == "closed" then
+		ready, shown, panel = false, nil, false
+		anchors_set = nil
+		pins.atlas, pins.cells, pins.told = "", {}, nil
+		bench = nil
+	elseif kind == "blur" then
+		if panel then panel = false emit("enemy_hp_ui", { panel = false }) next_vis = 0 end
+	end
+end
+
+local function on_key_press(dik)
+	if not enabled then return end
+	if dik == DIK_keys[PANEL_KEY] and db.actor and main_hud_shown and main_hud_shown() then set_panel(not panel) end
+end
+
+function on_game_start()
+	if not webui then return end -- an engine without webui
+	if webui_kit_api and webui_kit_api.register_event then
+		local R = webui_kit_api.register_event
+		R("enemy_hp_pos", "world.read", "enemy_hp: { p: [id, x, y, d, f, ...] } x, y 1/10000 of the screen, d m*10, f 1 on screen | 2 seen", VIEW)
+		R("enemy_hp_list", "world.read", "enemy_hp: { t: [{ id, name, grp, rank, kind: s|m, rel: e|n|f, hp, dead }] }", VIEW)
+		R("enemy_hp_hit", "world.read", "enemy_hp: { id, head } - the actor hit a target shown", VIEW)
+		R("enemy_hp_ui", "world.read", "enemy_hp: { panel, bench }", VIEW)
+	else
+		printf("! webui_enemy_hp: webui_kit_api.register_event is missing - the page gets nothing")
+	end
+	webui_bridge.on(VIEW, on_message)
+	webui_bridge.on_events(VIEW, on_event)
+	RegisterScriptCallback("actor_on_first_update", on_level_start)
+	RegisterScriptCallback("actor_on_update", on_update)
+	RegisterScriptCallback("actor_on_net_destroy", reset_level_state)
+	RegisterScriptCallback("npc_on_hit_callback", on_hit)
+	RegisterScriptCallback("monster_on_hit_callback", on_hit)
+	RegisterScriptCallback("npc_on_net_spawn", function(o) online[o:id()] = true end)
+	RegisterScriptCallback("monster_on_net_spawn", function(o) online[o:id()] = true end)
+	RegisterScriptCallback("npc_on_net_destroy", function(o) online[o:id()] = nil end)
+	RegisterScriptCallback("monster_on_net_destroy", function(o) online[o:id()] = nil end)
+	RegisterScriptCallback("npc_on_death_callback", on_death)
+	RegisterScriptCallback("monster_on_death_callback", on_death)
+	RegisterScriptCallback("GUI_on_show", function() next_vis = 0 end)
+	RegisterScriptCallback("GUI_on_hide", function() next_vis = 0 end)
+	RegisterScriptCallback("on_key_press", on_key_press)
+	if webui_bridge.ensure_callbacks then webui_bridge.ensure_callbacks() end
+	RegisterScriptCallback("on_webui_event", function(view, kind, data)
+		if view ~= "" or kind ~= "addons" then return end
+		local t = type(data) == "string" and webui_bridge.json_decode(data) or nil
+		if type(t) == "table" and t[VIEW] ~= nil then set_enabled(t[VIEW] and true or false)
+		else set_enabled(read_enabled()) end
+	end)
+end

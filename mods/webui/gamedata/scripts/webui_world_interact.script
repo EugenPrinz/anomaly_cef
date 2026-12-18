@@ -1,0 +1,878 @@
+-- [ext:webui] The Lua half of the addon "world_interact" (gamedata\webui\addons\world_interact\): prompts anchored to
+-- things in the world and an action menu for them.
+--
+-- The engine opens the page itself in a level (addon.ltx [hud] world_interact = wi.html). This script does only what
+-- the JS SDK cannot (README.md of the addon lists why):
+--   * every game frame: projects the anchors of the tracked objects (the target under the crosshair + things near the
+--     player) with the engine's game.world2ui_many and pushes the screen positions to the page - one hand-made string,
+--     only when it changed (a per-frame push: no JSON encoder, no polling from the page);
+--   * the target and the things near: kit events of this addon (webui_kit_api.register_event / emit_event, owner =
+--     the addon), pushed when they change: wi_focus, wi_near, wi_menu, wi_inspect, wi_toast;
+--   * the use key: a tap is the game's own use (the key press is given back to the engine); holding it opens the menu
+--     (on_before_key_press / _release of Anomaly's level_input); while the menu is open the mouse picks a sector
+--     (level_input.on_mouse_move of the engine; the camera does not turn), LMB or releasing the key runs it, RMB / Esc
+--     cancels;
+--   * the actions are the game's own handlers: the use key itself (pick up, talk, search, open, any usable object),
+--     ui_inventory's "take all", the talk window's trade, take_item behind bind_stalker_ext's pickup gate, axr_companions'
+--     follow / wait, the windows of addons with a [dialog] (webui_kit_dialog / webui_kit_api.open_window);
+--   * hides the native use prompt (UIStaticQuickHelp of maingame) while the web prompts work, and puts it back the moment
+--     they stop (native mode "webui_window hud:world_interact native", no browser, the page closed or failed, the addon
+--     switched off - webui_addon world_interact off, a level change). Nothing is moved until the page said it is ready.
+--
+-- For other mods:
+--   webui_world_interact.is_active()  -> true while the web prompts replace the native one
+--   webui_world_interact.add_action(kind, def)   one more action in the menu of a kind (item|box|corpse|npc|usable):
+--       def = { id = "my_mod.x", label = "Текст (UTF-8)", icon = "glyph", when = function(obj) -> bool, run = function(obj) }
+
+local VIEW = "world_interact"      -- the view of the widget (addon.ltx [hud]); also the addon folder
+local ADDON = "world_interact"
+local WINDOW = "hud:world_interact"  -- the window id of the modes: webui_window hud:world_interact web|native
+
+local HOLD_MS = 260        -- holding the use key this long opens the menu; shorter is a tap (the game's use)
+local FOCUS_RANGE = 8      -- m: the label of the target under the crosshair (faded beyond the use range)
+local NEAR_RADIUS = 2.75   -- m: things near the player (labels and the list)
+local NEAR_MAX = 8
+local SCAN_MS = 250        -- the things near, the target's data
+local OCCL_MS = 60         -- one occlusion ray this often (round robin over the things near)
+local MENU_R = 140         -- mouse units: the radius the pointer of the menu is kept in
+local MENU_DEAD = 36       -- mouse units: nearer to the centre nothing is picked
+local DRAG_REACH = 2.5     -- m: an action that needs the target in reach
+
+local ready = false        -- the page said wi.ready (after each load)
+local active = false       -- the web prompts are the prompts (the native one is moved away)
+local shown = nil          -- the page is drawn now
+local focus = nil          -- { id, kind, sig, data } the target under the crosshair
+local near = {}            -- { { id, kind, d } } nearest first
+local near_sig = ""
+local occl = {}            -- id -> true when a wall is between the camera and the anchor
+local occl_i = 0
+local next_scan, next_occl, next_ping = 0, 0, 0
+local last_pos = ""
+local anchors_sig = ""      -- the set given to webui.anchors (ids), sent again only when it changes
+local hold = nil           -- { t0, dik, items, id } the use key is down and was taken from the engine
+local menu = nil           -- { id, items, sel, mx, my, nearby }
+local passthrough = false  -- a press / release this script gives to the engine itself
+local release_at = nil     -- { dik, frame } the release of a given-back press
+local pending = {}         -- { kind, id, till } what waits for the game (a window to open, an item to arrive)
+local qh = nil             -- true while the native prompt is moved away by this script
+local qh_home = nil        -- { x, y } its own position
+local extra = { item = {}, box = {}, corpse = {}, npc = {}, usable = {} }  -- add_action
+local stat = { n = 0, sum = 0, max = 0, at = 0 }
+
+local enc = function(t) return webui_bridge.json_encode(t) end
+local function round(v, n) local m = 10 ^ (n or 2) return math.floor((tonumber(v) or 0) * m + 0.5) / m end
+local function safe(fn, ...) local ok, v = pcall(fn, ...) if ok then return v end end
+
+------------------------------------------------------------------------------------------------------------------
+-- when the web prompts are the prompts
+
+local function addon_on()
+	if not webui.addon_enabled then return true end
+	local ok, on = pcall(webui.addon_enabled, ADDON)
+	return not ok or on ~= false
+end
+
+local function web_wanted()
+	if not (webui and webui.available and webui.available()) then return false end
+	if not addon_on() then return false end
+	if not webui.is_open(VIEW) or not ready then return false end
+	if webui.window_mode and webui.window_mode(WINDOW) ~= "web" then return false end
+	return true
+end
+
+local function hud_shown()
+	if not db.actor or not db.actor:alive() then return false end
+	if db.actor:is_talking() then return false end
+	-- at a terminal of world_terminal the crosshair is its pointer and the keys are its own: no prompts, no menu
+	if webui_world_terminal and webui_world_terminal.in_use and safe(webui_world_terminal.in_use) then return false end
+	return main_hud_shown and main_hud_shown() or false
+end
+
+-- the native prompt (CUIMainIngameWnd::UIStaticQuickHelp): RenderQuickInfos shows it again every frame, so it is moved
+-- off the screen instead of hidden, and moved back to the very place it had
+local function quick_help()
+	local mg = ActorMenu and ActorMenu.get_maingame and ActorMenu.get_maingame()
+	return mg and mg.UIStaticQuickHelp
+end
+-- (never compare the windows themselves: luabind UI classes have no __eq, a == of two of them is a fatal error; the
+-- window is asked again each time and only its position is kept)
+local OFF = -8192
+local function hide_native()
+	if qh then return end
+	local w = quick_help()
+	if not w then return end
+	local p = w:GetWndPos()
+	-- already away (a state reset while it was moved): keep the home position known before, if any
+	if p.x > OFF / 2 then qh_home = { x = p.x, y = p.y } end
+	if not qh_home then return end
+	qh = true
+	w:SetWndPos(vector2():set(OFF, OFF))
+end
+local function restore_native()
+	if not qh then return end
+	qh = nil
+	local w = quick_help()
+	if w and qh_home then pcall(function() w:SetWndPos(vector2():set(qh_home.x, qh_home.y)) end) end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- events of the addon (the page: game.on('wi_focus', fn) ...)
+
+local function emit(name, data)
+	if webui_kit_api and webui_kit_api.emit_event then pcall(webui_kit_api.emit_event, name, data) end
+end
+local function toast(id) emit("wi_toast", { id = id }) end
+
+------------------------------------------------------------------------------------------------------------------
+-- what a thing is
+
+local function is_item(o)
+	if o:parent() then return false end
+	if (SYS_GetParam(2, o:section(), "inv_grid_width", 0) or 0) <= 0 then return false end
+	if SYS_GetParam(1, o:section(), "can_take", true) == false then return false end
+	return true
+end
+
+local function kind_of(o)
+	if not o or o:id() == AC_ID then return nil end
+	if IsInvbox and IsInvbox(o) then return "box" end
+	if (IsStalker and IsStalker(o)) or (IsTrader and IsTrader(o)) then
+		return o:alive() and "npc" or "corpse"
+	end
+	if IsMonster and IsMonster(o) then return o:alive() and "monster" or "carcass" end
+	if is_item(o) then return "item" end
+	return "usable"
+end
+
+local function draggable(o)
+	local v = safe(function() return o:get_visual_name() end)
+	return v and ini_sys:line_exist("ph_capture_visuals", v) or false
+end
+
+-- the engine's own answer: is there a use action for what the actor looks at, in reach (Actor.cpp: range < 2 m)
+local function engine_action()
+	local a = safe(function() return db.actor:get_actor_default_action_for_object() end)
+	return a and a ~= "" and a or nil
+end
+
+local function in_reach(o)
+	local d = safe(function() return o:position():distance_to(db.actor:position()) end)
+	return d and d <= DRAG_REACH
+end
+
+-- the kit's item table (name, condition, count ...) - kept a while per id: the scans ask often, webui_kit.item is not free
+local info_cache = {}      -- id -> { till, data }
+local function item_info(o)
+	local id = o:id()
+	local now = time_global()
+	local c = info_cache[id]
+	if c and now < c.till then return c.data end
+	local t = webui_kit and webui_kit.item and safe(webui_kit.item, o) or nil
+	local data
+	if type(t) ~= "table" then data = { name = safe(function() return o:name() end) }
+	else
+		data = { sec = t.sec, name = t.name, cat = t.cat, cond = t.cond, count = t.count, uses = t.uses, max_uses = t.max_uses,
+			weight = t.weight, cost = t.cost }
+	end
+	info_cache[id] = { till = now + 1500, data = data }
+	return data
+end
+
+local function npc_info(o)
+	local comm = safe(function() return o:character_community() end)
+	local rel = safe(function() return o:relation(db.actor) end)
+	return { name = safe(function() return o:character_name() end), comm = comm and game.translate_string(comm) or nil,
+		rel = rel == game_object.enemy and "enemy" or rel == game_object.friend and "friend" or "neutral",
+		mate = safe(function() return o:has_info("npcx_is_companion") end) or false }
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the menu of a thing: { id, arg?, hint?, off? } (the page has the words for the ids)
+
+local function equipable(o)
+	if IsArtefact and IsArtefact(o) then return true end
+	return (SYS_GetParam(2, o:section(), "slot", -1) or -1) >= 0
+end
+
+local function dialog_items(o)
+	local out = {}
+	if not (webui_kit_dialog and webui_kit_dialog.list and webui_kit_dialog.can) then return out end
+	for _, e in ipairs(safe(webui_kit_dialog.list) or {}) do
+		if safe(webui_kit_dialog.can, db.actor, o, e.id) then
+			out[#out + 1] = { id = "dialog", arg = e.id, text = e.text, folder = e.folder }
+		end
+	end
+	return out
+end
+
+local function menu_of(o, kind)
+	local m = {}
+	if kind == "item" then
+		m[#m + 1] = { id = "take" }
+		if equipable(o) then m[#m + 1] = { id = "take_equip" } end
+		m[#m + 1] = { id = "inspect" }
+	elseif kind == "box" then
+		m[#m + 1] = { id = "open" }
+		m[#m + 1] = { id = "take_all" }
+	elseif kind == "corpse" then
+		m[#m + 1] = { id = "search" }
+		m[#m + 1] = { id = "take_all" }
+		if draggable(o) then m[#m + 1] = { id = "drag", off = true } end -- the engine reads the real Shift key: a hint
+	elseif kind == "npc" then
+		local hostile = safe(function() return o:relation(db.actor) == game_object.enemy end)
+		if not hostile then
+			m[#m + 1] = { id = "talk" }
+			m[#m + 1] = { id = "trade" }
+			for _, d in ipairs(dialog_items(o)) do m[#m + 1] = d end
+			if safe(function() return o:has_info("npcx_is_companion") end) then
+				m[#m + 1] = { id = safe(function() return o:has_info("npcx_beh_wait") end) and "follow" or "wait" }
+			end
+		end
+	end
+	for _, a in ipairs(extra[kind] or {}) do
+		if not a.when or safe(a.when, o) then m[#m + 1] = { id = "x", arg = a.id, text = a.label, icon = a.icon } end
+	end
+	return m
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the target and the things near
+
+local function anchor_of(o, kind)
+	if kind == "npc" then
+		local p = safe(function() return o:bone_position("bip01_head") end)
+		if p then return vector():set(p.x, p.y + 0.38, p.z) end
+	end
+	local c = safe(function() return o:center() end)
+	if c and c.x then
+		if kind == "item" then return vector():set(c.x, c.y + 0.12, c.z) end
+		if kind == "box" then return vector():set(c.x, c.y + 0.25, c.z) end
+		return c
+	end
+	local p = o:position()
+	return vector():set(p.x, p.y + 0.4, p.z)
+end
+
+local function scan_near()
+	local pos = db.actor:position()
+	local found = {}
+	level.iterate_nearest(pos, NEAR_RADIUS, function(o)
+		local k = kind_of(o)
+		if k == "item" or k == "box" or k == "corpse" then
+			found[#found + 1] = { id = o:id(), kind = k, d = o:position():distance_to(pos), o = o }
+		end
+	end)
+	table.sort(found, function(a, b) return a.d < b.d end)
+	local list, items, sig = {}, {}, {}
+	for i = 1, math.min(NEAR_MAX, #found) do
+		local f = found[i]
+		list[#list + 1] = { id = f.id, kind = f.kind }
+		local e = { id = f.id, kind = f.kind }
+		if f.kind == "item" then
+			local t = item_info(f.o)
+			e.name, e.sec, e.count, e.cond = t.name, t.sec, t.count, t.cond
+		elseif f.kind == "corpse" then
+			e.name = safe(function() return f.o:character_name() end)
+		else
+			local inv = SYS_GetParam(0, f.o:section(), "inv_name")
+			e.name = inv and game.translate_string(inv) or nil
+		end
+		items[#items + 1] = e
+		sig[#sig + 1] = string.format("%d:%s:%s", f.id, tostring(e.count), tostring(e.cond))
+	end
+	near = list
+	sig = table.concat(sig, ",")
+	if sig ~= near_sig then
+		near_sig = sig
+		emit("wi_near", { items = items })
+	end
+end
+
+-- each frame only the id of the target is compared; its data is made again when it changes, else with the scans
+local function update_focus(force)
+	local o = level.get_target_obj and level.get_target_obj()
+	if not force and o and focus and focus.id == o:id() then return end
+	if not force and not o and not focus then return end
+	local kind = o and kind_of(o)
+	local dist = o and safe(function() return level.get_target_dist() end) or nil
+	local act = engine_action()
+	-- no label: nothing there, too far, a monster (nothing to do with it), something without a use action
+	if not o or not kind or kind == "monster" or (dist and dist > FOCUS_RANGE) or (kind == "usable" and not act)
+		or (kind == "carcass" and not act) then
+		if focus then focus = nil; emit("wi_focus", { id = 0 }) end
+		return
+	end
+	if kind == "carcass" then kind = "usable" end
+	local id = o:id()
+	local data = { id = id, kind = kind }
+	if kind == "item" then
+		for k, v in pairs(item_info(o)) do data[k] = v end
+	elseif kind == "npc" or kind == "corpse" then
+		for k, v in pairs(npc_info(o)) do data[k] = v end
+		if kind == "corpse" then
+			data.locked = act == "dead_character_dont_use"
+			data.drag = draggable(o)
+		end
+	elseif kind == "box" then
+		local inv = SYS_GetParam(0, o:section(), "inv_name")
+		data.name = inv and game.translate_string(inv) or nil
+		data.empty = safe(function() return o:is_inv_box_empty() end) or false
+	end
+	-- the words of a usable object are its own tip (the engine translated it; the key token goes, the page shows the key)
+	if kind == "usable" and act then
+		data.tip = act:gsub("%s*%(?%$%$ACTION_USE%$%$%)?", ""):gsub("\\n.*", "")
+	end
+	data.menu = menu_of(o, kind)
+	local sig = enc(data)
+	if not focus or focus.sig ~= sig then
+		focus = { id = id, kind = kind, sig = sig, data = data }
+		emit("wi_focus", data)
+	end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- each frame: the screen positions
+
+-- one ray from the camera to the anchor of one thing near (round robin): static geometry only
+local RQ_STATIC = rq_target and rq_target.rqtStatic or 2
+local function occlusion_step()
+	if #near == 0 then return end
+	occl_i = occl_i % #near + 1
+	local e = near[occl_i]
+	local o = level.object_by_id(e.id)
+	if not o then return end
+	local cam = device().cam_pos
+	local a = anchor_of(o, e.kind)
+	local dir = vector():set(a.x - cam.x, a.y - cam.y, a.z - cam.z)
+	local len = dir:magnitude()
+	if len < 0.3 then occl[e.id] = nil return end
+	dir:mul(1 / len)
+	local hidden = false
+	if ray_pick then
+		local rp = ray_pick()
+		rp:set_position(cam)
+		rp:set_direction(dir)
+		rp:set_range(len)
+		rp:set_flags(RQ_STATIC)
+		rp:set_ignore_object(db.actor)
+		if rp:query() then hidden = rp:get_distance() < len - 0.2 end
+	end
+	occl[e.id] = hidden or nil
+end
+
+local pts, ids, kinds = {}, {}, {}
+local function push_positions()
+	local n = 0
+	local fid = focus and focus.id or 0
+	if fid ~= 0 then
+		local o = level.object_by_id(fid)
+		if o then n = 1; ids[1] = fid; pts[1] = anchor_of(o, focus.kind) end
+	end
+	for _, e in ipairs(near) do
+		if e.id ~= fid then
+			local o = level.object_by_id(e.id)
+			if o then n = n + 1; ids[n] = e.id; pts[n] = anchor_of(o, e.kind) end
+		end
+	end
+	for i = n + 1, #pts do pts[i] = nil; ids[i] = nil end
+	local parts = {}
+	if n > 0 then
+		local res = game.world2ui_many(pts, false, true)
+		local ap = device().cam_pos
+		for i = 1, n do
+			local r = res[i]
+			if r then
+				local x, y, w = r.x / 1024, r.y / 768, r.z
+				local vis = w > 0.05 and x > -0.1 and x < 1.1 and y > -0.1 and y < 1.1 and not occl[ids[i]]
+				parts[#parts + 1] = string.format("[%d,%.4f,%.4f,%.1f,%d]", ids[i], vis and x or 0, vis and y or 0,
+					pts[i]:distance_to(ap), vis and 1 or 0)
+			end
+		end
+	end
+	local s = string.format('{"type":"wi.pos","f":%d,"r":%d,"t":[%s]}', fid, (fid ~= 0 and engine_action()) and 1 or 0,
+		table.concat(parts, ","))
+	if s ~= last_pos then
+		last_pos = s
+		webui.send(VIEW, s)
+	end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the actions
+
+local function use_dik() return bind_to_dik(key_bindings.kUSE) end
+
+-- the game's own use: the key press given back to the engine (the release a couple of frames later: the pickup of an
+-- item happens in the actor's update while the key is down)
+local function native_use()
+	local dik = use_dik()
+	if not dik then return end
+	passthrough = true
+	pcall(level.press_action, dik)
+	passthrough = false
+	release_at = { dik = dik, frame = device().frame + 2 }
+end
+
+local function target_is(id)
+	local o = level.get_target_obj and level.get_target_obj()
+	return o and o:id() == id and engine_action() ~= nil
+end
+
+local function wait_for(kind, id, ms) pending[#pending + 1] = { kind = kind, id = id, till = time_global() + (ms or 2000) } end
+
+local function take_near(o)
+	if not o or not is_item(o) then return false end
+	if o:position():distance_to(db.actor:position()) > NEAR_RADIUS + 0.5 then return false end
+	-- the same gate the engine asks before a pickup (other mods may forbid it)
+	local gate = bind_stalker_ext and bind_stalker_ext.actor_on_item_before_pickup
+	if gate and safe(gate, o) == false then return false end
+	db.actor:take_item(o)
+	return true
+end
+
+local function run(id, entry, nearby)
+	local o = id and id ~= 0 and level.object_by_id(id)
+	local what = entry.id
+	if what == "take_near_all" then
+		local n = 0
+		for _, e in ipairs(near) do
+			if e.kind == "item" and take_near(level.object_by_id(e.id)) then n = n + 1 end
+		end
+		if n == 0 then toast("nothing") end
+		return
+	end
+	if not o then toast("lost") return end
+	if nearby then
+		if what == "take" then if not take_near(o) then toast("cant") end end
+		return
+	end
+	if what == "inspect" then
+		local t = webui_kit and webui_kit.item and safe(webui_kit.item, o, { desc = true }) or nil
+		emit("wi_inspect", t and { id = id, item = t } or { id = 0 })
+		return
+	end
+	if what == "follow" or what == "wait" then
+		local fn = axr_companions and (what == "follow" and axr_companions.set_companion_to_follow_state or axr_companions.set_companion_to_wait_state)
+		if fn then pcall(fn, o) else toast("cant") end
+		next_scan = 0
+		return
+	end
+	if what == "dialog" then
+		local e
+		for _, d in ipairs(safe(webui_kit_dialog.list) or {}) do if d.id == entry.arg then e = d end end
+		if e and safe(webui_kit_dialog.can, db.actor, o, e.id) and webui_kit_api and webui_kit_api.open_window then
+			webui_kit_api.open_window(e.window, { npc = id, reach = e.reach })
+		else
+			toast("cant")
+		end
+		return
+	end
+	if what == "x" then
+		for _, list in pairs(extra) do
+			for _, a in ipairs(list) do if a.id == entry.arg then pcall(a.run, o) return end end
+		end
+		return
+	end
+	if what == "drag" then toast("drag") return end
+	-- the rest begin with the game's own use of the target under the crosshair
+	if not target_is(id) then toast("lost") return end
+	native_use()
+	if what == "take_equip" then wait_for("equip", id, 2500)
+	elseif what == "take_all" then wait_for("take_all", id, 2000)
+	elseif what == "trade" then wait_for("trade", id, 2000) end
+end
+
+-- what waits for the game: the loot window to take all, the talk to switch to trade, the item to equip
+local function run_pending()
+	if #pending == 0 then return end
+	local now = time_global()
+	local keep = {}
+	for _, p in ipairs(pending) do
+		local done = false
+		if p.kind == "take_all" then
+			local gui = ui_inventory and ui_inventory.GUI
+			if gui and gui:IsShown() and gui.mode == "loot" and gui.LMode_TakeAll then
+				pcall(gui.LMode_TakeAll, gui)
+				done = true
+			end
+		elseif p.kind == "trade" then
+			if db.actor:is_talking() then pcall(function() db.actor:switch_to_trade() end) done = true end
+		elseif p.kind == "equip" then
+			local o = level.object_by_id(p.id)
+			local parent = o and o:parent()
+			if parent and parent:id() == AC_ID then
+				if webui_kit and webui_kit.act then pcall(webui_kit.act, VIEW, { act = "equip", id = p.id }, true) end
+				done = true
+			end
+		end
+		if not done and now < p.till then keep[#keep + 1] = p
+		elseif not done and p.kind == "take_all" then toast("take_all_window") end
+	end
+	pending = keep
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the menu
+
+local function hold_items()
+	if focus and focus.data and #focus.data.menu >= 2 and engine_action() then
+		return focus.data.menu, focus.id, false
+	end
+	-- nothing under the crosshair: the things near (the items)
+	if not focus then
+		local m = {}
+		for _, e in ipairs(near) do
+			if e.kind == "item" then m[#m + 1] = { id = "take", arg = e.id } end
+		end
+		if #m >= 1 then
+			while #m > 7 do table.remove(m) end
+			table.insert(m, 1, { id = "take_near_all" })
+			return m, 0, true
+		end
+	end
+	return nil
+end
+
+local function send_menu()
+	if not menu then emit("wi_menu", { open = false }) return end
+	emit("wi_menu", { open = true, id = menu.id, nearby = menu.nearby, items = menu.items, sel = menu.sel })
+end
+
+local function open_menu()
+	menu = { id = hold.id, items = hold.items, nearby = hold.nearby, sel = 0, mx = 0, my = 0 }
+	send_menu()
+end
+
+local function close_menu(do_run)
+	local m = menu
+	menu = nil
+	hold = nil
+	send_menu()
+	if do_run and m and m.sel > 0 then
+		local e = m.items[m.sel]
+		if e and not e.off then
+			local id = m.nearby and e.arg or m.id
+			if m.nearby and e.id == "take" then run(e.arg, e, true) else run(id, e, false) end
+		elseif e and e.off then
+			run(m.id, e, false)
+		end
+	end
+end
+
+local function menu_mouse(dx, dy)
+	local mx, my = menu.mx + dx, menu.my + dy
+	local len = math.sqrt(mx * mx + my * my)
+	if len > MENU_R then mx, my = mx / len * MENU_R, my / len * MENU_R; len = MENU_R end
+	menu.mx, menu.my = mx, my
+	local sel = 0
+	if len >= MENU_DEAD then
+		local n = #menu.items
+		local a = math.atan2(mx, -my) -- 0 = up, clockwise
+		if a < 0 then a = a + 2 * math.pi end
+		local step = 2 * math.pi / n
+		sel = math.floor((a + step / 2) / step) % n + 1
+	end
+	if sel ~= menu.sel then menu.sel = sel; send_menu() end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- input (Anomaly's level_input: on_before_key_press / _hold / _release with flags.ret_value = false to keep the key
+-- from the engine; the engine's level_input.on_mouse_move -> true keeps the mouse from the camera)
+
+local function on_key_press(dik, bind, dis, flags)
+	if passthrough then return end
+	if menu then
+		if bind == key_bindings.kWPN_FIRE then close_menu(true); flags.ret_value = false return end
+		if bind == key_bindings.kWPN_ZOOM or dik == DIK_keys.DIK_ESCAPE then close_menu(false); flags.ret_value = false return end
+		if bind == key_bindings.kUSE then flags.ret_value = false return end
+		local num = dik >= DIK_keys.DIK_1 and dik <= DIK_keys.DIK_9 and (dik - DIK_keys.DIK_1 + 1)
+		if num and menu.items[num] then menu.sel = num; close_menu(true); flags.ret_value = false return end
+		return
+	end
+	if bind ~= key_bindings.kUSE or not active or not shown then return end
+	-- in a vehicle the use key leaves it: never taken
+	if safe(function() return db.actor:get_current_holder() end) then return end
+	-- the crosshair on a screen of world_terminal: its own prompt, its own use key (it takes it in the same callback)
+	if webui_world_terminal and webui_world_terminal.looking_at and safe(webui_world_terminal.looking_at) then return end
+	local items, id, nearby = hold_items()
+	if not items then return end
+	hold = { t0 = time_global(), dik = dik, items = items, id = id, nearby = nearby }
+	flags.ret_value = false
+end
+
+local function on_key_hold(dik, bind, dis, flags)
+	if passthrough then return end
+	if (hold or menu) and bind == key_bindings.kUSE then flags.ret_value = false end
+end
+
+local function on_key_release(dik, bind, dis, flags)
+	if passthrough then return end
+	if bind ~= key_bindings.kUSE then return end
+	if menu then flags.ret_value = false; close_menu(true) return end
+	if hold then
+		flags.ret_value = false
+		hold = nil
+		native_use() -- a tap: the game's own use, as if the key had not been taken
+	end
+end
+
+local mouse_hooked = false
+local function hook_mouse()
+	if mouse_hooked or not level_input then return end
+	mouse_hooked = true
+	local prev = level_input.on_mouse_move
+	level_input.on_mouse_move = function(dx, dy, dis)
+		if menu then
+			local ok = pcall(menu_mouse, dx, dy)
+			if not ok then close_menu(false) end
+			return true
+		end
+		if prev then return prev(dx, dy, dis) end
+		return false
+	end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- switching
+
+local function set_shown(on)
+	if shown == on then return end
+	shown = on
+	if not on and (hold or menu) then menu = nil; hold = nil; send_menu() end
+	if webui.is_open(VIEW) then
+		webui.hidden(VIEW, not on)
+		webui.hud(VIEW, on)
+	end
+end
+
+local function set_active(on)
+	if active == on then return end
+	active = on
+	if on then
+		hide_native()
+		printf("* webui_world_interact: the web prompts are on, the native use prompt is moved away")
+	else
+		restore_native()
+		if menu or hold then menu = nil; hold = nil; send_menu() end
+		printf("* webui_world_interact: the web prompts are off, the native use prompt is back")
+	end
+end
+
+local function reset_level_state()
+	ready, active, shown, focus, hold, menu = false, false, nil, nil, nil, nil
+	near, near_sig, occl, last_pos, pending, qh = {}, "", {}, "", {}, nil
+	anchors_sig = ""
+	info_cache = {}
+	if not addon_on() then printf("* webui_world_interact: the addon is switched off (webui_addon world_interact on): native prompts") end
+end
+
+local function measure(fn)
+	if not (DEV_DEBUG and profile_timer) then return fn() end
+	local t = profile_timer()
+	t:start()
+	fn()
+	t:stop()
+	local us = t:time()
+	stat.n, stat.sum = stat.n + 1, stat.sum + us
+	if us > stat.max then stat.max = us end
+	local now = time_global()
+	if now >= stat.at then
+		if stat.n > 0 then
+			-- the game's printf knows only %s: the numbers are formatted here
+			printf("%s", string.format("~ webui_world_interact: %d frames, %.0f us average, %.0f us max (tracked %d)",
+				stat.n, stat.sum / stat.n, stat.max, #near + (focus and 1 or 0)))
+		end
+		stat.n, stat.sum, stat.max, stat.at = 0, 0, 0, now + 10000
+	end
+end
+
+-- the engine's anchors (webui.anchors, core 1a): it projects the set each frame after the camera and sends the page
+-- {type:"anchors", a:[[key, x, y, dist, flags]]} itself - no Lua per frame, line of sight with dynamic objects too,
+-- "usable now" (flag 8) for the focus. The set is sent again only when the target or the things near change.
+-- An older engine: the Lua path (push_positions + occlusion_step), the page understands both.
+local function engine_anchors() return webui.anchors ~= nil end
+local function anchor_entry(id, kind, is_focus)
+	-- the focus is under the crosshair: seen by definition; its ray (round robin) would only hide its card a few frames
+	local e = { key = "o" .. id, id = id, los = not is_focus, use = is_focus or nil }
+	if kind == "npc" then e.bone, e.up = "bip01_head", 0.38
+	else e.center, e.up = true, (kind == "item" and 0.12 or kind == "box" and 0.25 or 0) end
+	return e
+end
+local function sync_anchors()
+	local fid = focus and focus.id or 0
+	local sig = { fid ~= 0 and (fid .. focus.kind) or "-" }
+	for _, e in ipairs(near) do if e.id ~= fid then sig[#sig + 1] = e.id end end
+	sig = table.concat(sig, ",")
+	if sig == anchors_sig then return end
+	anchors_sig = sig
+	local list = {}
+	if fid ~= 0 then list[1] = anchor_entry(fid, focus.kind, true) end
+	for _, e in ipairs(near) do if e.id ~= fid then list[#list + 1] = anchor_entry(e.id, e.kind, false) end end
+	local ok, why = pcall(webui.anchors, VIEW, #list > 0 and list or nil)
+	if not ok then printf("! webui_world_interact: webui.anchors: %s", tostring(why)) end
+end
+
+local function frame()
+	local now = time_global()
+	if now >= next_scan then
+		next_scan = now + SCAN_MS
+		scan_near()
+		update_focus(true)   -- the same target, its data again (condition, count, a companion's state); sent only if changed
+		for id, c in pairs(info_cache) do if now >= c.till then info_cache[id] = nil end end
+	else
+		update_focus(false)
+	end
+	if engine_anchors() then
+		sync_anchors()
+		return
+	end
+	if now >= next_occl then
+		next_occl = now + OCCL_MS
+		occlusion_step()
+	end
+	push_positions()
+end
+
+local function on_update()
+	if not db.actor then return end
+	if release_at and device().frame >= release_at.frame then
+		passthrough = true
+		pcall(level.release_action, release_at.dik)
+		passthrough = false
+		release_at = nil
+	end
+	run_pending()
+	local want = web_wanted()
+	if want ~= active then set_active(want) end
+	if active then
+		hide_native()
+		set_shown(hud_shown())
+		if shown then
+			if hold and not menu and time_global() - hold.t0 >= HOLD_MS then open_menu() end
+			measure(frame)
+		end
+	elseif ready and shown ~= false then
+		set_shown(false)
+	end
+	if not ready and time_global() >= next_ping and webui.is_open(VIEW) then
+		next_ping = time_global() + 1000
+		webui.send(VIEW, '{"type":"wi.ping"}')
+	end
+end
+
+-- the engine's pins (webui.pin, core 1a): the cards of the page drawn at their anchors in the same game frame. The page
+-- lays them out in an atlas strip and sends wi.pins { atlas = {x, y, w, h}, pins = {{key, x, y, w, h, ax, ay, ref}} }
+-- when a card changes; here they are checked and given to the engine (keys only of this page's anchors: "o<id>")
+local pinned = {}          -- key -> true
+local pin_atlas_sig = ""
+local function pin_mode() return webui.pin ~= nil and webui.anchors ~= nil end
+local function num(v, lo, hi) v = tonumber(v) return v and v == v and v >= lo and v <= hi and v or nil end
+local function apply_pins(m)
+	if not pin_mode() then return end
+	local a = type(m.atlas) == "table" and m.atlas or nil
+	if a then
+		local x, y, w, h = num(a[1], 0, 8192), num(a[2], 0, 8192), num(a[3], 1, 8192), num(a[4], 1, 2048)
+		local sig = string.format("%s,%s,%s,%s", tostring(x), tostring(y), tostring(w), tostring(h))
+		if x and y and w and h and sig ~= pin_atlas_sig then
+			pin_atlas_sig = sig
+			pcall(webui.pin_atlas, VIEW, x, y, w, h)
+		end
+	end
+	local now = {}
+	local n = 0
+	for _, p in ipairs(type(m.pins) == "table" and m.pins or {}) do
+		if type(p) == "table" and n < 32 then
+			local key = type(p[1]) == "string" and p[1]:match("^o%d+$") and p[1] or nil
+			local x, y, w, h = num(p[2], 0, 8192), num(p[3], 0, 8192), num(p[4], 1, 800), num(p[5], 1, 600)
+			local ax, ay, ref = num(p[6], -1, 2), num(p[7], -1, 2), num(p[8], 0, 50) or 0
+			if key and x and y and w and h and ax and ay then
+				n = n + 1
+				now[key] = true
+				local ok, why = pcall(webui.pin, VIEW, key, x, y, w, h, ax, ay)
+				if not ok then printf("! webui_world_interact: webui.pin: %s", tostring(why)) end
+				if ref > 0 and webui.pin_scale then pcall(webui.pin_scale, VIEW, key, ref) end
+			end
+		end
+	end
+	for key in pairs(pinned) do
+		if not now[key] then pcall(webui.unpin, VIEW, key) end
+	end
+	pinned = now
+end
+
+local function on_message(m)
+	if type(m) ~= "table" or type(m.type) ~= "string" then return end
+	if webui_bridge.source and webui_bridge.source(VIEW) ~= ADDON then return end -- only the page of this addon
+	if m.type == "wi.ready" then
+		ready = true
+		last_pos, near_sig, focus, anchors_sig = "", "", nil, ""
+		next_scan = 0
+		-- a new page: the engine dropped the pins of the old one; this one learns whether to use them
+		pinned, pin_atlas_sig = {}, ""
+		if pin_mode() then pcall(webui.unpin, VIEW) end
+		webui.send(VIEW, pin_mode() and '{"type":"wi.mode","pins":true}' or '{"type":"wi.mode","pins":false}')
+		if db.actor then pcall(update_focus, true) end
+	elseif m.type == "wi.pins" then
+		apply_pins(m)
+	end
+end
+
+local function on_event(kind)
+	if kind == "loaded" or kind == "reloaded" then
+		ready, shown = false, nil
+		last_pos, near_sig, focus, anchors_sig = "", "", nil, ""
+		pinned, pin_atlas_sig = {}, ""
+	elseif kind == "load_error" or kind == "closed" then
+		ready, shown = false, nil
+		set_active(false)
+	end
+end
+
+local function on_addons(name, kind, data)
+	if name ~= "" or kind ~= "addons" then return end
+	local t = type(data) == "string" and webui_bridge.json_decode(data) or nil
+	local on = addon_on()
+	if type(t) == "table" and t[ADDON] ~= nil then on = t[ADDON] ~= false end
+	ready, shown = false, nil
+	last_pos, near_sig, focus, anchors_sig = "", "", nil, ""
+	next_ping = 0
+	if not on then set_active(false) end
+end
+
+local function on_item_take(o)
+	if #pending > 0 then run_pending() end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- for other mods
+
+function is_active() return active end
+
+function add_action(kind, def)
+	assert(extra[kind], "webui_world_interact.add_action: kind is item|box|corpse|npc|usable")
+	assert(type(def) == "table" and type(def.id) == "string" and type(def.run) == "function", "webui_world_interact.add_action: { id, label, run }")
+	table.insert(extra[kind], def)
+end
+
+function on_game_start()
+	if not webui then return end -- an engine without webui
+	if webui_kit_api and webui_kit_api.register_event then
+		webui_kit_api.register_event("wi_focus", "world.read", "Цель под прицелом: { id, kind, name, ..., menu } или { id = 0 }", ADDON)
+		webui_kit_api.register_event("wi_near", "world.read", "Предметы, ящики и трупы рядом: { items }", ADDON)
+		webui_kit_api.register_event("wi_menu", "world.read", "Меню действий: { open, id, items, sel, nearby }", ADDON)
+		webui_kit_api.register_event("wi_inspect", "world.read", "Осмотр предмета: { id, item }", ADDON)
+		webui_kit_api.register_event("wi_toast", "world.read", "Короткое сообщение: { id }", ADDON)
+	end
+	webui_bridge.on(VIEW, on_message)
+	webui_bridge.on_events(VIEW, on_event)
+	webui_bridge.ensure_callbacks()
+	hook_mouse()
+	RegisterScriptCallback("on_webui_event", on_addons)
+	RegisterScriptCallback("actor_on_first_update", reset_level_state)
+	RegisterScriptCallback("actor_on_update", on_update)
+	RegisterScriptCallback("actor_on_net_destroy", function() pcall(restore_native) reset_level_state() end)
+	RegisterScriptCallback("actor_on_item_take", on_item_take)
+	RegisterScriptCallback("on_before_key_press", on_key_press)
+	RegisterScriptCallback("on_before_key_hold", on_key_hold)
+	RegisterScriptCallback("on_before_key_release", on_key_release)
+end

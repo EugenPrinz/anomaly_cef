@@ -1,0 +1,178 @@
+{
+	"lessons": [
+		{
+			"id": "pda.basics",
+			"page": "pda",
+			"order": 10,
+			"title": {
+				"ru": "КПК",
+				"en": "The PDA"
+			},
+			"steps": [
+				{
+					"target": [
+						"@pda.tabs",
+						".pda-tabs"
+					],
+					"title": {
+						"ru": "Вкладки",
+						"en": "Tabs"
+					},
+					"text": {
+						"ru": "Вкладки — как в родном КПК. Те, которых ещё нет в новом виде (Энциклопедия, Радио, вкладки модов), откроют **родной КПК** на этой вкладке.",
+						"en": "The tabs are the native PDA's. Those not in the new view yet (Encyclopedia, Radio, the tabs of mods) open the **native PDA** on that tab."
+					}
+				},
+				{
+					"target": [
+						"@pda.tasks.active",
+						".pda-card"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Активное задание",
+						"en": "The active task"
+					},
+					"text": {
+						"ru": "Текущее задание и его цель. Кнопка **«Задания»** под шапкой открывает список всех заданий.",
+						"en": "The current task and its goal. The **Tasks** button under the header opens the list of all tasks."
+					}
+				},
+				{
+					"target": [
+						"@pda.tasks.list",
+						".pda-tl-group"
+					],
+					"when": "@pda.tasks.list, .pda-tl-group",
+					"optional": true,
+					"wait": [
+						{
+							"event": "pda.task.select"
+						},
+						{
+							"event": "pda.task.active"
+						}
+					],
+					"title": {
+						"ru": "Список заданий",
+						"en": "The task list"
+					},
+					"text": {
+						"ru": "Щелчок по заданию — сделать активным, **⊙** — показать его цель на карте. **⚲** — закрепить на HUD (до 3).",
+						"en": "Click a task to make it active, **⊙** shows its goal on the map. **⚲** pins it to the HUD (up to 3)."
+					}
+				},
+				{
+					"target": [
+						"@pda.map",
+						".pda-map"
+					],
+					"title": {
+						"ru": "Карта",
+						"en": "The map"
+					},
+					"text": {
+						"ru": "**Колесо** — масштаб к курсору, **тащить** — двигать, **двойной клик** — приблизить. Попробуйте.",
+						"en": "**Wheel** zooms to the cursor, **drag** moves, **double-click** zooms in. Try it."
+					},
+					"wait": [
+						{
+							"event": "pda.map.zoom"
+						},
+						{
+							"event": "pda.map.drag"
+						}
+					]
+				},
+				{
+					"target": [
+						"@pda.map",
+						".pda-map"
+					],
+					"wait": [
+						{
+							"event": "pda.mark.add"
+						}
+					],
+					"title": {
+						"ru": "Своя метка",
+						"en": "A mark of your own"
+					},
+					"text": {
+						"ru": "**ПКМ** по карте → «Поставить метку» и подпишите её. ПКМ по метке — переименовать или удалить. Метки хранятся в сохранении.",
+						"en": "**Right-click** the map → \"Place a mark\" and name it. Right-click a mark to rename or delete it. The marks are kept in the save."
+					}
+				},
+				{
+					"target": [
+						"@pda.clock",
+						".pda-clock",
+						"@pda.battery",
+						".pda-battery"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Готово",
+						"en": "Done"
+					},
+					"text": {
+						"ru": "Вкладки — также {kbd:Ctrl}+{kbd:1}…{kbd:9}. Закрыть — {key:kACTIVE_JOBS}; {key:kINVENTORY} — сразу в инвентарь. {kbd:F1} — уроки КПК снова.",
+						"en": "Tabs also by {kbd:Ctrl}+{kbd:1}...{kbd:9}. Close with {key:kACTIVE_JOBS}; {key:kINVENTORY} goes straight to the inventory. {kbd:F1} shows the PDA lessons again."
+					}
+				}
+			],
+			"addon": "pda"
+		},
+		{
+			"id": "pda.list",
+			"page": "pda",
+			"order": 20,
+			"after": "pda.basics",
+			"trigger": {
+				"visible": "@pda.tasks.list",
+				"delay": 600
+			},
+			"title": {
+				"ru": "Список заданий",
+				"en": "The task list"
+			},
+			"steps": [
+				{
+					"target": [
+						"@pda.tasks.list"
+					],
+					"title": {
+						"ru": "Все задания",
+						"en": "All tasks"
+					},
+					"text": {
+						"ru": "Задания в процессе и завершённые. Фильтры сверху прячут лишнее.",
+						"en": "Tasks in progress and finished ones. The filters on top hide the rest."
+					}
+				},
+				{
+					"target": [
+						"@pda.pin"
+					],
+					"optional": true,
+					"find": 800,
+					"wait": [
+						{
+							"event": "pda.pin"
+						}
+					],
+					"title": {
+						"ru": "Задание на HUD",
+						"en": "A task on the HUD"
+					},
+					"text": {
+						"ru": "**⚲** закрепляет задание на HUD — цель видна и без КПК (до 3 заданий). Ещё раз — открепить.",
+						"en": "**⚲** pins the task to the HUD - you see the goal without the PDA (up to 3). Again to unpin."
+					}
+				}
+			],
+			"while": "@pda.tasks.list",
+			"addon": "pda"
+		}
+	]
+}

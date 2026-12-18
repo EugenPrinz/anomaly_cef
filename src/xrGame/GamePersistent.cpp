@@ -602,6 +602,7 @@ void CGamePersistent::game_loaded()
 			m_intro = xr_new<CUISequencer>();
 			m_intro->Start("game_loaded");
 			Msg("intro_start game_loaded");
+			webui::loading_key(true); // [ext:webui] "press any key" to the web loading screen
 			m_intro->m_on_destroy_event.bind(this, &CGamePersistent::update_game_loaded);
 
 			// demonized: Reset mouse state on loading the game
@@ -622,6 +623,7 @@ void CGamePersistent::game_loaded()
 				 )
 		{
 			Msg("intro_start game_loaded");
+			webui::loading_key(false); // [ext:webui] no key to wait for
 
             // demonized: Reset mouse state on loading the game
             pInput->resetMouseState();
@@ -651,6 +653,7 @@ void CGamePersistent::update_game_loaded()
 {
 	xr_delete(m_intro);
 	Msg("intro_delete ::update_game_loaded");
+	webui::loading_key(false); // [ext:webui] the key was pressed
 	start_game_intro();
 
 	// demonized

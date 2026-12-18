@@ -13,6 +13,7 @@
 --   { type = "addons.apply", rid, enabled = { folder = bool, ... } }   the switches, all in one frame: the engine
 --                                                      applies them at its next update with ONE reload of the registry
 --                                                      and every open view (this page too: it gets "reloaded")
+--   { type = "addons.settings", rid, folder }          open the addon's window <folder>.settings (the button «Настроить»)
 --   { type = "addons.close" }                           the page closes itself
 -- Lua -> page: { type = "addons.changed" } (an addon switched or a permission changed elsewhere: ask the list again)
 --
@@ -27,20 +28,29 @@ local PAGE = "kit/pages/addons.html"
 local DANGEROUS = { ["inventory.write"] = true, ["money.write"] = true, ["actor.write"] = true, ["spawn"] = true,
 	["world.write"] = true, ["network"] = true }
 local STATES = { ask = true, on = true, off = true, default = true }
+-- the permissions the player switches on / off without a question (effects: harmless, but maybe unwanted)
+local TOGGLED = { ["screen.fx"] = true, ["camera.fx"] = true, ["sound.play"] = true }
 
 local opened_from_menu = false
 
-local function send(m) webui_bridge.send(VIEW, m) end
+local reply_view = VIEW -- the view of the message being answered
+local function send(m) webui_bridge.send(reply_view, m) end
 local function reply(rid, ok, data)
 	if ok then send({ type = "kit.res", rid = rid, ok = true, data = data })
 	else send({ type = "kit.res", rid = rid, ok = false, error = data }) end
 end
 
+-- who may run the manager: its own page (a page of the game) in its view, or a page of a built-in addon with the
+-- permission addons.manage (in its own view: the answers go back there)
 local function core_page(view)
-	if view ~= VIEW then return false end
-	if webui_bridge.source then return webui_bridge.source(view) == "core" end
-	return true -- an engine without senders: only the pages of the build reach this view
+	if view == VIEW then
+		if not webui_bridge.source then return true end -- an engine without senders: only the pages of the build reach it
+		if webui_bridge.source(view) == "core" then return true end
+	end
+	return webui_kit_api ~= nil and webui_kit_api.permitted ~= nil and webui_bridge.context ~= nil
+		and webui_kit_api.permitted(view, "addons.manage") and webui_kit_api.is_builtin(webui_bridge.source(view)) or false
 end
+local function builtin_perm(p) return webui_kit_api ~= nil and webui_kit_api.BUILTIN_PERMS ~= nil and webui_kit_api.BUILTIN_PERMS[p] == true end
 
 local function list_of(t) return type(t) == "table" and t or {} end
 
@@ -55,7 +65,7 @@ local function addon_info(a, windows, conflicts)
 	for _, id in ipairs(list_of(a.windows)) do wins[#wins + 1] = id end
 	if #wins == 0 then
 		for id, w in pairs(windows) do
-			if type(w) == "table" and type(w.page) == "string" and w.page:sub(1, #folder + 9) == "addons/" .. folder .. "/" then
+			if type(w) == "table" and type(w.page) == "string" and w.page:sub(1, #folder + 8) == "addons/" .. folder .. "/" then
 				wins[#wins + 1] = id
 			end
 		end
@@ -64,7 +74,13 @@ local function addon_info(a, windows, conflicts)
 	local perms = {}
 	for _, p in ipairs(list_of(a.permissions)) do
 		local st = webui.permission_state and webui.permission_state(folder, p) or "on"
-		perms[#perms + 1] = { name = p, state = st, dangerous = DANGEROUS[p] or false }
+		perms[#perms + 1] = { name = p, state = st, dangerous = DANGEROUS[p] or false, toggled = TOGGLED[p] or false, builtin = builtin_perm(p) }
+	end
+	-- its settings: a window <folder>.settings of its own folder (the manager shows «Настроить»)
+	local settings
+	local sw = windows[folder .. ".settings"]
+	if type(sw) == "table" and type(sw.page) == "string" and sw.page:sub(1, #folder + 8) == "addons/" .. folder .. "/" then
+		settings = folder .. ".settings"
 	end
 	local mine = {}
 	for _, line in ipairs(conflicts) do
@@ -74,9 +90,11 @@ local function addon_info(a, windows, conflicts)
 		folder = folder, name = (a.name and a.name ~= "") and a.name or folder, version = a.version or "", author = a.author or "",
 		description = a.description or "", priority = a.priority or 0, error = a.error or "",
 		enabled = enabled,
+		-- built-in (the menu, the PDA, the lessons...): may be switched off (the native window comes back), never removed
+		builtin = webui_kit_api ~= nil and webui_kit_api.is_builtin ~= nil and webui_kit_api.is_builtin(folder) or false,
 		theme = (a.theme or "") ~= "", module = (a.module or "") ~= "", pages = list_of(a.pages),
 		windows = wins, hud = list_of(a.hud), extends = list_of(a.extends),
-		permissions = perms, conflicts = mine,
+		permissions = perms, conflicts = mine, settings = settings,
 	}
 end
 
@@ -109,13 +127,15 @@ local function on_message(view, m)
 		if m.rid then webui_bridge.send(view, { type = "kit.res", rid = m.rid, ok = false, error = "not allowed" }) end
 		return
 	end
+	reply_view = view
 	local t = m.type
 	if t == "addons.list" then
 		local ok, data = pcall(list)
 		reply(m.rid, ok, ok and data or tostring(data))
 	elseif t == "addons.perm" then
 		if not webui.set_permission then return reply(m.rid, false, "no permissions in this engine") end
-		if not known_addon(m.folder) or type(m.perm) ~= "string" or not DANGEROUS[m.perm] or not STATES[m.state] then
+		if not known_addon(m.folder) or type(m.perm) ~= "string" or not (DANGEROUS[m.perm] or (TOGGLED[m.perm] and m.state ~= "ask"))
+			or not STATES[m.state] then
 			return reply(m.rid, false, "bad permission")
 		end
 		local ok, err = pcall(webui.set_permission, m.folder, m.perm, m.state)
@@ -136,6 +156,25 @@ local function on_message(view, m)
 			n = n + 1
 		end
 		reply(m.rid, true, { changed = n })
+	elseif t == "addons.settings" then
+		local id = known_addon(m.folder) and (m.folder .. ".settings") or nil
+		local okw, w = pcall(webui_bridge.windows)
+		local page = id and okw and type(w) == "table" and type(w[id]) == "table" and w[id].page or nil
+		if type(page) ~= "string" or page:sub(1, #m.folder + 8) ~= "addons/" .. m.folder .. "/" then
+			return reply(m.rid, false, "the addon has no settings window")
+		end
+		local back = view
+		local sv = webui_kit_api and webui_kit_api.open_window and webui_kit_api.open_window(id, {})
+		if not sv then return reply(m.rid, false, "could not open " .. id) end
+		if opened_from_menu and webui.menu then webui.menu(sv, true) end
+		-- closed (by itself, Esc, the focus lost) -> the manager gets the focus back
+		webui_bridge.on_events(sv, function(kind)
+			if (kind == "closed" or kind == "blur") and webui.is_open(back) then
+				if webui.hidden then webui.hidden(back, false) end
+				webui.focus(back, true)
+			end
+		end)
+		reply(m.rid, true, { view = sv })
 	elseif t == "addons.close" then
 		close()
 	end

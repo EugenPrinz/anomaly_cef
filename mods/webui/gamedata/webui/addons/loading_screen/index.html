@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- [ext:webui] loading_screen: the page of the window "loading" (addon.ltx [windows]). The code is loading.js (CSP: no
+     inline scripts); each theme builds its own DOM under #app (themes\*.js + .css). Opened hidden by the engine before
+     any load; shown and fed with load.* messages while one runs. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="webui-themes" content="off">
+<title>Loading</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="themes/zone.css">
+<link rel="stylesheet" href="themes/pda.css">
+<link rel="stylesheet" href="themes/terminal.css">
+<link rel="stylesheet" href="themes/map.css">
+<script type="module" src="loading.js"></script>
+</head>
+<body class="idle">
+<div id="app"></div>
+<canvas id="fx"></canvas>
+<div id="fps"></div>
+</body>
+</html>

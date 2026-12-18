@@ -69,6 +69,11 @@ public:
 	void AddQuestion(const shared_str& text, const shared_str& id, int number, bool b_finalizer);
 	void AddAnswer(const shared_str& text, LPCSTR SpeakerName);
 	bool b_disable_break;
+
+	// [ext:webui] the web talk window (ext\webui\webui.cpp) drives the talk through these
+	bool WebAsk(LPCSTR id);	// as a click on a question of the list; false - not now (the list is being made) or none
+	bool WebClose();		// as kQUIT: false when the talk may not be broken
+	void WebInfo(bool& trade, bool& upgrade, bool& can_break, bool& osoznanie, bool& topics, u16& npc, u16& actor);
 protected:
 	CUITalkDialogWnd* UITalkDialogWnd;
 

@@ -182,6 +182,50 @@ const extR = h('div', { class: 'hud-ext' }, kit.slot('hud.right'));
 layout.add('ext_left', extL, { ax: 'l', ay: 'c', x: 22, y: 0 }, 'Виджеты аддонов (слева)');
 layout.add('ext_right', extR, { ax: 'r', ay: 'c', x: 22, y: 0 }, 'Виджеты аддонов (справа)');
 
+// hud.free: each widget of this slot is an element of the layout of its own - moved, scaled and hidden in the editor
+// like the HUD's own ones, its place kept by its id ('w:<widget id>'). Where it is first: the layout of the widget -
+// kit.widget({ ..., layout: { ax, ay, x, y, s }, label }) if the kit lists them (slots.widgets()), else the attributes
+// of its element: data-hud-layout='{"ax":"r","ay":"t","x":22,"y":300}', data-hud-label="Задания"; else a column at the
+// right. The widget element is placed as it is (left/top/transform are the layout's: style its insides, not those).
+const freeSlot = kit.slot('hud.free');
+const free = h('div', { class: 'hud-free' }, freeSlot);
+root.append(free);
+const freeIds = new Map();   // widget id -> its element
+function freeMeta(id) {
+	try { return kit.slots.widgets().find((w) => w.id === id) || {}; } catch { return {}; }
+}
+function freeDef(el, meta, n) {
+	let l = meta.layout;
+	if (!l) { try { l = JSON.parse(el.dataset.hudLayout || 'null'); } catch { l = null; } }
+	const def = { ax: 'r', ay: 't', x: 22, y: 200 + n * 70 };
+	if (l && typeof l === 'object') {
+		if ('lcr'.includes(l.ax) && l.ax) def.ax = l.ax;
+		if ('tcb'.includes(l.ay) && l.ay) def.ay = l.ay;
+		if (Number.isFinite(l.x)) def.x = l.x;
+		if (Number.isFinite(l.y)) def.y = l.y;
+		if (Number.isFinite(l.s)) def.s = Math.min(2.5, Math.max(0.5, l.s));
+		if (l.hidden === true) def.hidden = true;
+	}
+	return def;
+}
+function syncFree() {
+	const now = new Map();
+	for (const el of freeSlot.children) if (el.dataset.widget) now.set(el.dataset.widget, el);
+	for (const [id, el] of freeIds) {
+		if (now.get(id) !== el) { layout.remove(`w:${id}`); freeIds.delete(id); }
+	}
+	let n = freeIds.size;
+	for (const [id, el] of now) {
+		if (freeIds.has(id)) continue;
+		const meta = freeMeta(id);
+		const label = String(meta.label || el.dataset.hudLabel || id).slice(0, 60);
+		layout.add(`w:${id}`, el, freeDef(el, meta, n++), label, { keep: true });
+		freeIds.set(id, el);
+	}
+}
+new MutationObserver(syncFree).observe(freeSlot, { childList: true });
+syncFree();
+
 // --------------------------------------------------------------------------------------------------- the data
 let lastIcons = [];
 let lastBleed = 0;

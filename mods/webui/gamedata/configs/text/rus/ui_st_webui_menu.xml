@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- [ext:webui] webui_menu: the main menu, options and saves of webui, the first-start choice -->
+<string_table>
+	<string id="ui_st_webui_menu_lang">
+		<text>ru</text>
+	</string>
+	<string id="ui_st_webui_menu_addons">
+		<text>Аддоны</text>
+	</string>
+	<string id="ui_st_webui_menu_credits">
+		<text>Об игре</text>
+	</string>
+	<string id="ui_st_webui_choice_title">
+		<text>Интерфейсы игры</text>
+	</string>
+	<string id="ui_st_webui_choice_text">
+		<text>В этой сборке окна игры есть в двух видах.\n\nНОВЫЕ (веб): главное меню, настройки, сохранения, КПК, инвентарь и другие окна на новой системе: поиск, сортировка, управление с клавиатуры и геймпада, аддоны интерфейсов. Выглядят как родные.\n\nСТАРЫЕ: родные окна Anomaly, как всегда.\n\nВыбор можно поменять в любой момент: Настройки - WebUI.</text>
+	</string>
+	<string id="ui_st_webui_choice_web">
+		<text>Новые (веб)</text>
+	</string>
+	<string id="ui_st_webui_choice_native">
+		<text>Старые</text>
+	</string>
+	<string id="ui_mm_menu_webui">
+		<text>WebUI</text>
+	</string>
+	<string id="ui_mm_menu_webui_main">
+		<text>Основное</text>
+	</string>
+	<string id="ui_mm_menu_webui_windows">
+		<text>Окна</text>
+	</string>
+	<string id="ui_mm_title_webui">
+		<text>Интерфейсы WebUI</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_mode">
+		<text>Интерфейсы игры</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_mode_desc">
+		<text>Новые (веб) - окна на новой системе; старые - родные окна игры. Любое окно, у которого нет новой версии или которое не загрузилось, открывается старым.</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_paint">
+		<text>Вывод страниц</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_paint_desc">
+		<text>Как кадры страниц попадают в игру. GPU - быстрее всего (DirectX 11); CPU - если на экране мусор или пустые окна. Открытые страницы перезапустятся.</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_preload">
+		<text>Готовить браузер в меню</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_preload_desc">
+		<text>Браузер запускается заранее, в главном меню, и первое окно открывается сразу.</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_addons">
+		<text>Аддоны и права...</text>
+	</string>
+	<string id="ui_mm_webui_webui_main_addons_desc">
+		<text>Включить или выключить аддоны интерфейса и решить, что им можно.</text>
+	</string>
+	<string id="ui_mm_desc_webui_windows">
+		<text>Вид каждого окна отдельно. "Как у игры" - по настройке "Интерфейсы игры".</text>
+	</string>
+	<string id="ui_mm_webui_window_main_menu">
+		<text>Главное меню</text>
+	</string>
+	<string id="ui_mm_webui_window_options">
+		<text>Настройки</text>
+	</string>
+	<string id="ui_mm_webui_window_load">
+		<text>Загрузка игры</text>
+	</string>
+	<string id="ui_mm_webui_window_save">
+		<text>Сохранение игры</text>
+	</string>
+	<string id="ui_mm_webui_window_pda">
+		<text>КПК</text>
+	</string>
+	<string id="ui_mm_webui_window_inventory">
+		<text>Инвентарь</text>
+	</string>
+	<string id="ui_mm_webui_window_trade">
+		<text>Торговля</text>
+	</string>
+	<string id="ui_mm_webui_window_loot">
+		<text>Обыск</text>
+	</string>
+	<string id="ui_mm_webui_window_other">
+		<text>Окно аддона</text>
+	</string>
+	<string id="ui_mm_lst_webui_web">
+		<text>Новые (веб)</text>
+	</string>
+	<string id="ui_mm_lst_webui_native">
+		<text>Старые</text>
+	</string>
+	<string id="ui_mm_lst_webui_default">
+		<text>Как у игры</text>
+	</string>
+	<string id="ui_mm_lst_webui_gpu">
+		<text>GPU (быстрее)</text>
+	</string>
+	<string id="ui_mm_lst_webui_shared">
+		<text>Общая текстура</text>
+	</string>
+	<string id="ui_mm_lst_webui_cpu">
+		<text>CPU (совместимость)</text>
+	</string>
+</string_table>

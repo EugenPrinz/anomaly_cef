@@ -1,0 +1,17 @@
+; [ext:webui] item_compare: compare items by their stats (a TEST of [extend] - features in a window another addon owns -
+; and of the read side of the JS SDK). No Lua of its own and no permissions beyond reading. See README.md.
+; Hover an item: a card against what is in its slot / on the belt (Shift - every stat). Context menu "Сравнить": up to
+; 4 items, the compare window shows them side by side.
+
+[addon]
+name        = Сравнение предметов (тест)
+version     = 0.1
+author      = webui
+priority    = 0
+requires    = 2
+description = Сравнение предметов по характеристикам: при наведении — с надетым (Shift — все строки), ПКМ → «Сравнить» — окно на 4 предмета. Только чтение.
+; no permissions: everything it does is a read (inventory.read, game.read are everyone's)
+
+[extend]
+inventory   = compare.js, compare.css
+barter.main = compare.js, compare.css

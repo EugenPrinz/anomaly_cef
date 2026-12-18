@@ -41,6 +41,8 @@ CUITalkWnd::~CUITalkWnd()
 {
 }
 
+#include "../ext/webui/webui_hooks.h" // [ext:webui]
+
 void CUITalkWnd::InitTalkWnd()
 {
 	inherited::SetWndRect(Frect().set(0, 0, UI_BASE_WIDTH, UI_BASE_HEIGHT));
@@ -109,6 +111,7 @@ void CUITalkWnd::NeedUpdateQuestions()
 void CUITalkWnd::UpdateQuestions()
 {
 	UITalkDialogWnd->ClearQuestions();
+	webui::talk_questions_clear(); // [ext:webui]
 
 	//если нет активного диалога, то
 	//режима выбора темы
@@ -236,6 +239,8 @@ void CUITalkWnd::Update()
 
 void CUITalkWnd::Draw()
 {
+	if (webui::talk_web()) // [ext:webui] the web page shows this talk
+		return;
 	inherited::Draw();
 }
 
@@ -244,10 +249,12 @@ void CUITalkWnd::Show(bool status)
 	inherited::Show(status);
 	if (status)
 	{
+		webui::talk_begin(this); // [ext:webui] the mirror of the talk from its first phrase; the web page or native
 		InitTalkDialog();
 	}
 	else
 	{
+		webui::talk_end(); // [ext:webui]
 		StopSnd();
 		UITalkDialogWnd->Hide();
 
@@ -318,6 +325,7 @@ void CUITalkWnd::AddQuestion(const shared_str& text, const shared_str& value, in
 		return;
 
 	UITalkDialogWnd->AddQuestion(CStringTable().translate(text).c_str(), value.c_str(), number, b_finalizer);
+	webui::talk_question(CStringTable().translate(text).c_str(), value.c_str(), number, b_finalizer); // [ext:webui]
 }
 
 void CUITalkWnd::AddAnswer(const shared_str& text, LPCSTR SpeakerName)
@@ -331,6 +339,7 @@ void CUITalkWnd::AddAnswer(const shared_str& text, LPCSTR SpeakerName)
 
 	bool i_am = (0 == xr_strcmp(SpeakerName, m_pOurInvOwner->Name()));
 	UITalkDialogWnd->AddAnswer(SpeakerName, *CStringTable().translate(text), i_am);
+	webui::talk_answer(SpeakerName, *CStringTable().translate(text), i_am); // [ext:webui]
 }
 
 void CUITalkWnd::SwitchToTrade()
@@ -439,6 +448,40 @@ void CUITalkWnd::StopSnd()
 void CUITalkWnd::AddIconedMessage(LPCSTR caption, LPCSTR text, LPCSTR texture_name, LPCSTR templ_name)
 {
 	UITalkDialogWnd->AddIconedAnswer(caption, text, texture_name, templ_name);
+	webui::talk_iconed(caption, text, texture_name, templ_name); // [ext:webui]
+}
+
+// [ext:webui] the web talk window
+bool CUITalkWnd::WebAsk(LPCSTR id)
+{
+	if (m_bNeedToUpdateQuestions || !id || !*id || !m_pOurDialogManager)
+		return false; // the list is being made (the native double-click guard)
+	if (TopicMode() && !m_pOurDialogManager->HaveAvailableDialog(id))
+		return false; // AskQuestion only VERIFYs this
+	UITalkDialogWnd->m_ClickedQuestionID = id;
+	AskQuestion();
+	return true;
+}
+
+bool CUITalkWnd::WebClose()
+{
+	if (b_disable_break)
+		return false;
+	HideDialog();
+	return true;
+}
+
+void CUITalkWnd::WebInfo(bool& trade, bool& upgrade, bool& can_break, bool& osoznanie, bool& topics, u16& npc,
+						 u16& actor)
+{
+	trade = m_pOurInvOwner && m_pOthersInvOwner && m_pOurInvOwner->IsTradeEnabled() &&
+			m_pOthersInvOwner->IsTradeEnabled();
+	upgrade = UITalkDialogWnd && UITalkDialogWnd->mechanic_mode;
+	can_break = !b_disable_break;
+	osoznanie = m_pOthersInvOwner && m_pOthersInvOwner->NeedOsoznanieMode();
+	topics = TopicMode();
+	npc = m_pOthersInvOwner ? m_pOthersInvOwner->object_id() : u16(-1);
+	actor = m_pOurInvOwner ? m_pOurInvOwner->object_id() : u16(-1);
 }
 
 void CUITalkWnd::StopTalk()

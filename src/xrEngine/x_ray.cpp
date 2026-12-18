@@ -6,6 +6,7 @@
 // AlexMX - Alexander Maksimchuk
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
+#include "webui_textures.h" // [ext:webui] the web loading screen
 #include "igame_level.h"
 #include "igame_persistent.h"
 
@@ -1526,6 +1527,8 @@ void CApplication::LoadBegin()
 #endif
 		phase_timer.Start();
 		load_stage = 0;
+		if (g_webui_load_event) // [ext:webui] the web loading screen
+			g_webui_load_event(webui_load_begin, 0, 0, nullptr, nullptr, nullptr);
 	}
 }
 
@@ -1538,6 +1541,8 @@ void CApplication::LoadEnd()
 		Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
 		Console->Execute("stat_memory");
 		g_appLoaded = TRUE;
+		if (g_webui_load_event) // [ext:webui]
+			g_webui_load_event(webui_load_end, 0, 0, nullptr, nullptr, nullptr);
 		// DUMP_PHASE;
 	}
 }
@@ -1580,6 +1585,8 @@ void CApplication::LoadTitleInt(LPCSTR str1, LPCSTR str2, LPCSTR str3)
 	xr_strcpy(ls_header, str1);
 	xr_strcpy(ls_tip_number, str2);
 	xr_strcpy(ls_tip, str3);
+	if (g_webui_load_event) // [ext:webui]
+		g_webui_load_event(webui_load_tip, 0, 0, str1, str2, str3);
 	// LoadDraw ();
 }
 
@@ -1595,6 +1602,8 @@ void CApplication::LoadStage()
 		max_load_stage = 17;
 	else
 		max_load_stage = 14;
+	if (g_webui_load_event) // [ext:webui]
+		g_webui_load_event(webui_load_stage, load_stage, max_load_stage, nullptr, nullptr, nullptr);
 	LoadDraw();
 }
 
@@ -1714,6 +1723,8 @@ void CApplication::Level_Set(u32 L)
 
 	if (path[0])
 		m_pRender->setLevelLogo(path);
+	if (g_webui_load_event) // [ext:webui]
+		g_webui_load_event(webui_load_level, 0, 0, Levels[L].folder, path, nullptr);
 
 	//SECUROM_MARKER_PERFORMANCE_OFF(9)
 }
@@ -1909,6 +1920,8 @@ void doBenchmark(LPCSTR name)
 void CApplication::load_draw_internal()
 {
 	m_pRender->load_draw_internal(*this);
+	if (g_webui_load_draw) // [ext:webui] the web loading screen over the native one (native until its first frame)
+		g_webui_load_draw();
 	/*
 	if(!sh_progress){
 	CHK_DX (HW.pDevice->Clear(0,0,D3DCLEAR_TARGET,D3DCOLOR_ARGB(0,0,0,0),1,0));

@@ -1,0 +1,15 @@
+; [ext:webui] world_terminal: a terminal at a base (Cordon, Bar) whose screen shows this page right in the world: look at
+; the screen and press Use - the crosshair (or, with the engine's world input, the mouse) works on the screen.
+; Lua: scripts\webui_world_terminal.script (the model, the page on its screen, the pointer, the data);
+; config: configs\mod_system_webui_world_terminal.ltx (where the terminals stand, the bases). See README.md.
+; Switch it off: webui_addon world_terminal off - the terminals go away.
+
+[addon]
+name        = Терминал на базе
+version     = 0.1
+author      = webui
+priority    = 10
+requires    = 2
+description = Терминал с доской заданий, новостями и отношениями фракций на базах (Кордон, Бар): страница прямо на экране модели в мире, работа мышью/прицелом без отдельного окна. Только чтение.
+; a page on a model: a few frames a second while nobody uses it (the script raises it to 60 when used)
+fps         = 4

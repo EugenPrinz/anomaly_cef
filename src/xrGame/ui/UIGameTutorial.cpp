@@ -317,8 +317,12 @@ void CUISequencer::OnFrame()
 	m_UIWindow->Update();
 }
 
+#include "../ext/webui/webui_hooks.h" // [ext:webui]
+
 void CUISequencer::OnRender()
 {
+	if (webui::loading_on()) // [ext:webui] the web loading page shows (its own "press any key")
+		return;
 	if (m_UIWindow->IsShown())
 		m_UIWindow->Draw();
 

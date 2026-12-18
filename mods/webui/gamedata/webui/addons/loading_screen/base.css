@@ -1,0 +1,47 @@
+/* [ext:webui] loading_screen: what every theme shares. The page is transparent: each theme paints its own opaque
+   background, and the outro makes it see-through so the game shows (the engine draws the view over the first frames
+   of the game until the page says load.done). --u: one pixel of the native 1024x768 loading screen in CSS px. */
+
+:root {
+	--u: min(calc(100vh / 768), calc(100vw / 1024));
+	--font: "Bahnschrift", "Segoe UI", Arial, sans-serif;
+	--font-cond: "Bahnschrift SemiCondensed", "Bahnschrift", "Segoe UI", Arial, sans-serif;
+	--mono: "Cascadia Mono", Consolas, "Lucida Console", monospace;
+}
+
+* { box-sizing: border-box; }
+html, body {
+	margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent;
+	font-family: var(--font); -webkit-font-smoothing: antialiased; user-select: none; cursor: none;
+}
+#app, .theme { position: fixed; inset: 0; }
+#fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* between loads: nothing moves (the engine also stops painting the hidden view). Right after a load the page is
+   see-through (the engine may still draw it over the game); then primed: the next theme's opaque background, ready
+   to be the first frame of the next load */
+body.idle * { animation-play-state: paused !important; }
+body.idle:not(.primed) #app { opacity: 0; }
+
+#fps {
+	position: fixed; right: 8px; top: 6px; z-index: 50; font: 12px var(--mono); color: #8fbf5a;
+	text-shadow: 0 1px 1px #000; white-space: pre; display: none;
+}
+body.debug #fps { display: block; }
+
+/* the shared way out when a theme has none: a fade with a slight push */
+body.outro #app { animation: out-fade 0.6s ease-in forwards; }
+@keyframes out-fade { to { opacity: 0; transform: scale(1.04); } }
+
+/* the CRT switching off (pda, terminal): to a bright line, to a dot, gone */
+@keyframes crt-off {
+	0% { transform: none; filter: brightness(1); opacity: 1; }
+	45% { transform: scale(1, 0.006); filter: brightness(3); opacity: 1; }
+	75% { transform: scale(0.12, 0.004); filter: brightness(5); opacity: 0.9; }
+	100% { transform: scale(0, 0.002); filter: brightness(6); opacity: 0; }
+}
+
+/* a tip card: slides in from the right, the old one leaves to the left (all themes) */
+.card { transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.6s ease; }
+.card.enter { transform: translate3d(40px, 0, 0); opacity: 0; transition: none; }
+.card.leave { transform: translate3d(-40px, 0, 0); opacity: 0; }

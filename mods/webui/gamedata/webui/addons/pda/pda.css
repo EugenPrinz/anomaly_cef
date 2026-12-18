@@ -1,0 +1,183 @@
+/* The web PDA: the frame and the tabs of configs\ui\pda_16.xml, the tasks tab and the map of pda_tasks_16.xml.
+   --ux / --u: one unit of the virtual 1024 x 768 screen of the native windows (see skin.js). */
+:root {
+	--ux: calc(100vw / 1024);
+	--u: calc(100vh / 768);
+	--pda-fs: calc(13.5 * var(--u));      /* letterica16 */
+	--pda-fs-l: calc(15.5 * var(--u));    /* letterica18 */
+	--pda-text: rgb(200, 200, 200);
+	--pda-dim: rgb(140, 140, 140);
+	--pda-white: rgb(235, 235, 235);
+	--pda-yellow: rgb(242, 231, 11);
+}
+html, body { margin: 0; background: transparent; overflow: hidden; }
+html.kit-preview body { background: #2b3036 radial-gradient(circle at 50% 40%, #4a5058, #1c1f23); }
+html.kit-hidden .pda { visibility: hidden; }
+
+.pda { position: absolute; left: calc(102 * var(--ux)); top: 0; width: calc(819 * var(--ux)); height: calc(768 * var(--u));
+	background: url("/tex-region/ui_inGame2_pda_texture.png") 0 0 / 100% 100% no-repeat;
+	font-family: var(--kit-font); font-size: var(--pda-fs); color: var(--pda-text); user-select: none; contain: layout paint; }
+.pda-at { position: absolute; box-sizing: border-box; }
+.pda-pic { background: center / 100% 100% no-repeat; }
+.pda-f9 { display: grid; box-sizing: border-box; }
+.pda-f9 > i { background: 0 0 / 100% 100% no-repeat; min-width: 0; min-height: 0; }
+.pda-line { display: flex; }
+.pda-line--v { flex-direction: column; }
+.pda-line > i { flex: none; background: 0 0 / 100% 100% no-repeat; }
+.pda-line > i.pda-line-mid { flex: 1; }
+
+.pda-btn { appearance: none; border: 0; padding: 0; margin: 0; background: var(--b-e) 0 0 / 100% 100% no-repeat;
+	color: rgb(200, 200, 200); font: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center;
+	white-space: nowrap; overflow: hidden; }
+.pda-btn:hover { background-image: var(--b-h); color: rgb(170, 170, 170); }
+.pda-btn.on, .pda-btn:active { background-image: var(--b-t); color: #fff; }
+.pda-btn:disabled { background-image: var(--b-d); cursor: default; opacity: 0.6; }
+.pda-btn:focus-visible { outline: 1px solid var(--kit-accent); }
+
+/* the header: caption, tabs, battery, clock */
+.pda-caption { padding-left: calc(5 * var(--ux)); line-height: calc(27 * var(--u)); color: rgb(170, 170, 170); font-size: var(--pda-fs);
+	white-space: nowrap; overflow: hidden; }
+.pda-tabs { display: flex; }
+.pda-tab { position: relative; flex: none; height: 100%; font-size: var(--pda-fs); }
+.pda-tab.pda-tab--native::after { content: '↗'; font-size: 0.7em; margin-left: 0.3em; opacity: 0.6; }
+.pda-clock { display: flex; align-items: center; justify-content: center; font-size: var(--pda-fs-l); color: rgb(220, 220, 220); }
+.pda-battery-fill { position: absolute; inset: 0; background: url("/tex-region/ui_inGame2_pda_battery_bar.png") 0 0 / 100% 100% no-repeat;
+	transform-origin: 0 50%; }
+.pda-battery-fill.low { filter: sepia(1) saturate(6) hue-rotate(-40deg); }
+
+.pda-page { position: absolute; inset: 0; }
+.pda-page[hidden] { display: none; }
+
+/* the tasks tab */
+.pda-task-item { display: flex; align-items: center; gap: calc(4 * var(--ux)); cursor: default; }
+.pda-task-icon { width: calc(32 * var(--ux)); height: calc(23 * var(--u)); flex: none; background: center / 100% 100% no-repeat; }
+.pda-task-caption { font-size: var(--pda-fs-l); color: rgb(220, 220, 220); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pda-task-caption.none { color: var(--pda-dim); }
+.pda-filter { font-size: calc(12 * var(--u)); color: rgb(170, 170, 170); }
+.pda-filter.on { color: #fff; }
+
+/* the map */
+.pda-map { position: absolute; overflow: hidden; background: #0d0f0e; cursor: grab; contain: strict; }
+.pda-map.drag { cursor: grabbing; }
+.pda-map-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.pda-map-layer img { position: absolute; display: block; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.pda-map-layer img.lvl { opacity: 0; transition: opacity 0.2s; }
+.pda-map-layer img.lvl.ok { opacity: 1; }
+.pda-map-layer.far img.lvl { display: none; }
+.pda-spots { position: absolute; left: 0; top: 0; will-change: transform; }
+.pda-spot { position: absolute; contain: layout; }
+.pda-spot > i { position: absolute; background: center / 100% 100% no-repeat; pointer-events: none; }
+.pda-spot.hit { cursor: pointer; }
+.pda-spot > i.blink { animation: pda-blink 1.2s ease-in-out infinite; }
+.pda-spot.off { display: none; }
+.pda-spot.sel > i:first-child { filter: brightness(1.6); }
+.pda-actor { z-index: 3; }
+.pda-mark { z-index: 2; }
+.pda-mark > b { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); white-space: nowrap; font-weight: normal;
+	font-size: var(--pda-fs); color: #e8e0a0; text-shadow: 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
+.pda-mark-pin { width: 100%; height: 100%; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #d6b54a;
+	box-shadow: 0 0 0 2px #2a2410 inset, 0 0 4px #000; }
+.pda-lvl-label { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
+	font-size: var(--pda-fs); color: rgba(220, 220, 220, 0.75); text-shadow: 0 0 3px #000; }
+@keyframes pda-blink { 50% { opacity: 0.25; } }
+
+.pda-map-frame { pointer-events: none; }
+.pda-nav { display: grid; grid-template-columns: repeat(3, calc(17 * var(--ux))); grid-template-rows: repeat(3, calc(21 * var(--u)));
+	column-gap: calc(2 * var(--ux)); row-gap: calc(3 * var(--u)); }
+.pda-nav > .pda-btn { width: 100%; height: 100%; }
+.pda-map-info { pointer-events: none; font-size: var(--pda-fs); color: rgb(170, 170, 170); text-shadow: 0 0 3px #000; }
+
+/* the windows over the map: the list of tasks, the legend (ui_icons_PDA_dialog) */
+.pda-dlg { display: flex; flex-direction: column; z-index: 5; }
+.pda-dlg[hidden] { display: none; }
+.pda-dlg > .pda-f9 { position: absolute; inset: 0; z-index: -1; }
+.pda-dlg-head { display: flex; align-items: center; height: calc(34 * var(--u)); padding: 0 calc(12 * var(--ux)); flex: none;
+	color: rgba(128, 128, 128, 0.8); font-size: var(--pda-fs); }
+.pda-dlg-head > span { flex: 1; }
+.pda-dlg-head .pda-count { flex: none; color: var(--pda-yellow); margin-right: calc(10 * var(--ux)); }
+.pda-dlg-close { width: calc(12 * var(--ux)); height: calc(15 * var(--u)); flex: none; }
+.pda-dlg-sep { flex: none; height: calc(3 * var(--u)); margin: 0 calc(12 * var(--ux)); }
+.pda-dlg-body { flex: 1; min-height: 0; overflow-y: auto; padding: calc(6 * var(--u)) calc(10 * var(--ux)) calc(14 * var(--u)) calc(12 * var(--ux)); }
+.pda-tl-group { color: var(--pda-dim); font-size: calc(12 * var(--u)); margin: calc(8 * var(--u)) 0 calc(4 * var(--u)); text-transform: uppercase; letter-spacing: 0.05em; }
+.pda-tl-row { display: flex; align-items: center; gap: calc(6 * var(--ux)); min-height: calc(30 * var(--u)); cursor: pointer;
+	color: rgb(220, 220, 220); font-size: var(--pda-fs-l); padding: 1px 2px; }
+.pda-tl-row:hover { background: rgba(255, 255, 255, 0.06); }
+.pda-tl-row.active { color: #fff; background: rgba(242, 231, 11, 0.08); }
+.pda-tl-row.done { color: rgb(110, 110, 110); cursor: default; }
+.pda-tl-row.fail { color: rgb(150, 70, 60); }
+.pda-tl-row > .pda-tl-name { flex: 1; min-width: 0; line-height: 1.15; }
+.pda-tl-row > .pda-tl-kind { width: calc(15 * var(--ux)); height: calc(19 * var(--u)); flex: none; background: center / 100% 100% no-repeat; }
+.pda-tl-row > .pda-btn { width: calc(15 * var(--ux)); height: calc(19 * var(--u)); flex: none; }
+.pda-legend-row { display: flex; align-items: center; gap: calc(8 * var(--ux)); height: calc(26 * var(--u)); color: rgb(170, 170, 170); }
+.pda-legend-row > i { width: calc(17 * var(--u)); height: calc(17 * var(--u)); flex: none; background: center / contain no-repeat; margin-left: calc(4 * var(--ux)); }
+
+/* the card of a task (tooltip) */
+.pda-card { max-width: 520px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; }
+.pda-card-icon { width: 83px; height: 47px; background: center / 100% 100% no-repeat; grid-row: span 3; }
+.pda-card-title { font-size: 1.1em; color: #fff; }
+.pda-card-sub { color: var(--pda-dim); }
+.pda-card-text { grid-column: 1 / -1; line-height: 1.35; }
+
+/* the other tabs: a common panel (ui_icons_PDA_dialog) */
+.pda-panel { position: absolute; display: flex; flex-direction: column; }
+.pda-panel > .pda-f9 { position: absolute; inset: 0; z-index: -1; }
+.pda-panel-head { flex: none; padding: calc(14 * var(--u)) calc(14 * var(--ux)) calc(6 * var(--u)); color: rgba(150, 150, 150, 0.9); }
+.pda-panel-body { flex: 1; min-height: 0; overflow: auto; padding: calc(4 * var(--u)) calc(14 * var(--ux)) calc(14 * var(--u)); }
+.pda-empty { color: var(--pda-dim); padding: 1em 0; }
+.pda-native-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--pda-dim); }
+
+/* the other tabs */
+.pda-panel > .pda-f9:first-child { position: absolute; inset: 0; z-index: -1; }
+.pda-panel { z-index: 0; }
+.pda-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pda-portrait { width: 100%; height: 100%; background: center / 100% 100% no-repeat; }
+.pda-portrait.small { width: calc(48 * var(--u)); height: calc(48 * var(--u)); flex: none; }
+.pda-list { overflow-y: auto; min-height: 0; flex: 1; padding: 6px 8px; }
+.pda-ach, .pda-top, .pda-card-npc { display: flex; gap: 10px; align-items: flex-start; padding: 5px 4px; }
+.pda-top.me { background: rgba(242, 231, 11, 0.07); }
+.pda-ach-icon { width: calc(56 * var(--u)); height: calc(70 * var(--u)); flex: none; background: center / 100% 100% no-repeat; }
+.pda-ach-name { color: rgb(210, 210, 210); font-size: var(--pda-fs-l); }
+.pda-ach-desc { color: rgb(150, 150, 150); line-height: 1.3; }
+
+.pda-rk-top { position: absolute; left: calc(28 * var(--ux)); top: calc(50 * var(--u)); right: calc(14 * var(--ux)); bottom: calc(10 * var(--u)); display: flex; gap: calc(16 * var(--ux)); }
+.pda-rk-actor { position: relative; width: calc(135 * var(--ux)); flex: none; display: flex; flex-direction: column; padding: 3px; box-sizing: border-box; }
+.pda-rk-actor > .pda-f9 { position: absolute; inset: 0; }
+.pda-rk-actor > .pda-portrait { flex: 1; }
+.pda-rk-name { text-align: center; color: rgb(220, 200, 150); padding: 3px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pda-rk-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.pda-rk-info { display: flex; gap: 24px; color: rgb(220, 220, 220); font-size: var(--pda-fs-l); }
+.pda-rk-stats { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: min-content; gap: 2px 18px; align-content: start; }
+.pda-rk-stat { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); padding: 2px 0; }
+.pda-rk-cap { color: rgb(160, 160, 160); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pda-rk-stat > b { color: rgb(230, 200, 120); font-weight: normal; white-space: nowrap; }
+.pda-rk-caps { position: absolute; left: calc(14 * var(--ux)); right: calc(14 * var(--ux)); top: calc(15 * var(--u)); height: calc(23 * var(--u));
+	display: grid; grid-template-columns: 403fr 319fr; gap: calc(14 * var(--ux)); align-items: center; color: rgb(200, 200, 200); }
+.pda-rk-caps > span { padding-left: 10px; }
+.pda-rk-bottom { position: absolute; left: calc(14 * var(--ux)); right: calc(14 * var(--ux)); top: calc(49 * var(--u)); bottom: calc(12 * var(--u));
+	display: grid; grid-template-columns: 403fr 319fr; gap: calc(14 * var(--ux)); }
+.pda-rk-box { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.pda-rk-box > .pda-f9 { position: absolute; inset: 0; z-index: -1; }
+.pda-rk-me { flex: none; border-top: 1px solid rgba(255, 255, 255, 0.12); padding: 0 8px; }
+
+.pda-rel { display: grid; gap: 3px 6px; align-items: center; }
+.pda-rel-head { text-align: center; color: rgb(170, 170, 170); }
+.pda-rel-logo { display: inline-block; width: calc(34 * var(--u)); height: calc(34 * var(--u)); background: center / contain no-repeat; }
+.pda-rel-name { color: rgb(210, 210, 210); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pda-rel-cell { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(12.5 * var(--u)); }
+.pda-squad, .pda-contacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 10px; }
+
+.pda-logs { display: flex; flex-direction: column; gap: 6px; }
+.pda-log { display: flex; gap: 10px; align-items: flex-start; border-bottom: 1px solid rgba(255, 255, 255, 0.06); padding: 4px 0; }
+.pda-log-icon { width: calc(83 * var(--u) * 0.7); height: calc(47 * var(--u) * 0.7); flex: none; background: center / 100% 100% no-repeat; }
+.pda-log-head { color: rgb(220, 220, 220); }
+.pda-log-time { color: rgb(140, 140, 140); margin-right: 10px; }
+.pda-log-text { color: rgb(170, 170, 170); line-height: 1.3; }
+.pda-panel--top { padding-top: calc(48 * var(--u)); }
+.pda-panel--top > .pda-rk-top { top: calc(50 * var(--u)); }
+
+.pda-pin { appearance: none; border: 0; background: transparent; color: rgb(110, 110, 110); font: inherit; font-size: calc(17 * var(--u));
+	width: calc(18 * var(--ux)); flex: none; cursor: pointer; padding: 0; line-height: 1; transform: rotate(45deg); }
+.pda-pin:hover { color: rgb(220, 220, 220); }
+.pda-pin.on { color: var(--pda-yellow); transform: none; }
+.pda-tl-left { color: rgb(230, 150, 80); font-size: var(--pda-fs); }
+.pda-log--talk .pda-log-head { color: rgb(170, 200, 230); }

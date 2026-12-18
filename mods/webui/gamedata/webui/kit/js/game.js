@@ -20,13 +20,13 @@
 // Errors are GameError with e.code: E_PERMISSION, E_ARGS, E_NOT_FOUND, E_RATE, E_FAILED, E_TIMEOUT, ...
 import * as bridge from './bridge.js';
 import { GameError, toError } from './bridge.js';
-import { store, collection, batch, signal } from './state.js';
+import { store, collection, batch, signal, asList } from './state.js';
 import { CATALOG } from './api_catalog.js';
 import { tex } from './textures.js';
 
 let actorStore = null;
 // Lua sends an empty table as {} (it can not tell an empty array): lists are arrays here
-const arr = (v) => (Array.isArray(v) ? v : []);
+const arr = asList;
 const invs = new Map();
 
 // ------------------------------------------------------------------------------- the last known data (first paint)
@@ -250,9 +250,27 @@ const plain = (a, f) => a.map((x, i) => {
 // what Lua sends back: { $json } -> the value; an empty table where the catalog promises a list ("...[]") -> []
 function shape(f, v) {
 	if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.$json === 'string') {
-		try { return JSON.parse(v.$json); } catch { return null; }
+		try { return listsOf(f?.ret, JSON.parse(v.$json)); } catch { return null; }
 	}
-	if (f && /\[\]$/.test(f.ret || '') && v && typeof v === 'object' && !Array.isArray(v)) return Object.keys(v).length ? Object.values(v) : [];
+	if (f && /\[\]$/.test(f.ret || '') && v && typeof v === 'object' && !Array.isArray(v)) return asList(v);
+	return listsOf(f?.ret, v);
+}
+// the fields of a result / an event the kit knows are lists (Lua sends an empty one as {})
+const LIST_FIELDS = { TalkState: ['log', 'questions'] };
+function listsOf(type, v) {
+	const fields = LIST_FIELDS[type];
+	if (!fields || !v || typeof v !== 'object') return v;
+	for (const k of fields) if (k in v || type === 'TalkState') v[k] = asList(v[k]);
+	return v;
+}
+// an event payload: { $json } parts parsed; the lists of the known events made lists
+const EVENT_SHAPE = { talk: (d) => { if (d && d.state) d.state = listsOf('TalkState', d.state); return d; } };
+function unjson(v) {
+	if (Array.isArray(v)) return v.map(unjson);
+	if (v && typeof v === 'object') {
+		if (typeof v.$json === 'string' && Object.keys(v).length === 1) { try { return JSON.parse(v.$json); } catch { return null; } }
+		for (const k of Object.keys(v)) v[k] = unjson(v[k]);
+	}
 	return v;
 }
 
@@ -343,6 +361,7 @@ function makeApi(via) {
 		call, batch: batchCall, revive, ns,
 		object: (id) => handleOf(typeof id === 'object' ? id.$obj : id),
 		level: ns('level'), ini: ns('ini'), alife: ns('alife'), news: ns('news'), ui: ns('ui'), api: ns('api'), storage: ns('storage'),
+		screen: ns('screen'), camera: ns('camera'), sound: ns('sound'), container: ns('container'), talk: ns('talk'),
 		translate_string: (id) => call('game.translate_string', id), get_game_time: () => call('game.get_game_time'), time: () => call('game.time'),
 		permissions: () => call('api.permissions'),
 	};
@@ -352,13 +371,19 @@ const pageApi = makeApi(null);
 // events: game.on('actor_hit', fn) -> off()
 const eventFns = new Map();
 bridge.on('kit.event', (m) => {
-	for (const fn of [...(eventFns.get(m.event) || [])]) {
-		try { fn(m.data); } catch (e) { console.error(`webui kit: game.on(${m.event})`, e); }
+	const fns = eventFns.get(m.event);
+	if (!fns || !fns.size) return;
+	let data = unjson(m.data);
+	if (EVENT_SHAPE[m.event]) data = EVENT_SHAPE[m.event](data);
+	for (const fn of [...fns]) {
+		try { fn(data); } catch (e) { console.error(`webui kit: game.on(${m.event})`, e); }
 	}
 });
 // (revive: the handles in the data call with the via of who listens)
 function on(event, fn, revive = pageApi.revive) {
-	if (!EVENTS.has(event)) throw new GameError('E_UNKNOWN', `no event ${event}`);
+	// an event the page's catalog does not know may be one an addon's Lua registered (webui_kit_api.register_event):
+	// it is asked from Lua all the same (Lua ignores a name it does not have)
+	if (typeof event !== 'string' || !/^[\w]{1,48}$/.test(event)) throw new GameError('E_UNKNOWN', `no event ${event}`);
 	if (!eventFns.has(event)) eventFns.set(event, new Set());
 	const set = eventFns.get(event);
 	const wrap = (data) => fn(revive(data));

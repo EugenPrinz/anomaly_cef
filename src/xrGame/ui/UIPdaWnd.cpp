@@ -200,6 +200,8 @@ void CUIPdaWnd::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 	};
 }
 
+#include "../ext/webui/webui_hooks.h" // [ext:webui]
+
 bool CUIPdaWnd::OnMouseAction(float x, float y, EUIMessages mouse_action)
 {
 	switch (mouse_action)
@@ -227,6 +229,8 @@ bool CUIPdaWnd::OnMouseAction(float x, float y, EUIMessages mouse_action)
 		break;
 	}
 	}
+	if (webui::pda_mouse(x, y, int(mouse_action))) // [ext:webui] the web page on the PDA's screen gets the mouse
+		return true;
 	CUIDialogWnd::OnMouseAction(x, y, mouse_action);
 	return true; //always true because StopAnyMove() == false
 }
@@ -530,6 +534,9 @@ bool CUIPdaWnd::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 		if (!pda)
 			return inherited::OnKeyboardAction(dik, keyboard_action);
 
+		// [ext:webui] the web page on the PDA's screen hears the keys too; typing in its text field: only it
+		if (webui::pda_key(dik, int(keyboard_action)))
+			return true;
 		return pda->Action(get_binded_action(dik), keyboard_action == WINDOW_KEY_PRESSED ? CMD_START : CMD_STOP);
 	}
 }

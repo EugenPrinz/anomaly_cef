@@ -1,0 +1,676 @@
+-- [ext:webui] world_terminal: a terminal at a base whose screen shows a web page (the addon world_terminal), used
+-- right in the world: look at the screen, press Use - the terminal takes the pointer; Esc / the Exit button on the
+-- screen gives it back. The page keeps showing on the screen when nobody uses it (a few frames a second).
+--
+-- Why Lua (the page alone can not): put the model into the world, put the page on its screen surface, map the camera
+-- ray onto the screen, take and give back the input, feed the page with the game's data (contracts of the givers of
+-- this base, news, factions) - none of that is in the JS SDK.
+--
+-- The terminal is a static model, not a game object: a level script_attachment (type World) with the model made by
+-- tools\gen_webui_terminal_ogf.py (meshes\webui\terminal.ogf: a case and a screen quad with UV 0..1). No server
+-- object, no physics (nothing knocks it), nothing in the saves: the script puts it back each time a level loads.
+-- No collision either: it stands on a table. Use: the crosshair on its screen within reach (a ray onto the screen
+-- quad, not blocked by the level) and the Use key; the screen itself shows the prompt.
+--
+-- Two input modes:
+--   mouse - the engine maps the cursor onto the screen (webui.world_surface: while the view is focused its dialog
+--           does not draw it, a ray from the camera through the cursor hits the screen plane -> page px): the game
+--           cursor moves over the screen, the page gets real mouse events and the keyboard; Esc gives them back
+--           (the event "blur"), so does the page's Exit button
+--   look  - an engine without it: the crosshair is the pointer. The camera ray hits the screen -> page pixels, sent to
+--           the page (wt.ptr), the left button clicks there (wt.click), the wheel scrolls (wt.wheel); the actor keeps
+--           the mouse look and the legs (a step away lets go)
+-- Config: configs\mod_system_webui_world_terminal.ltx. The player can switch the addon off (webui_addon
+-- world_terminal off): the terminals go.
+
+local ADDON = "world_terminal"
+local PAGE = "addons/world_terminal/terminal.html"
+local MODEL = "webui_world_terminal_model"
+local FPS_IDLE, FPS_USE = 4, 60
+local REACH = 2.0      -- metres from the eye to the screen to use it
+local LEAVE = 2.6      -- look mode: the eye further than this from the screen lets go
+local HIDE_FAR = 35    -- further than this the page stops painting (the screen keeps its last frame)
+local NEWS_MAX = 30
+local DIK_END = DIK_keys and DIK_keys.DIK_END
+
+local overrides = {}   -- level name -> { x, y, z, h } placed by hand in a -dbg game (Shift+End), saved
+local terms = {}       -- key (level name) -> { view, att, pos, h, scr, surfaces, hidden, near, time }
+local using = nil      -- { id, mode = "look"|"mouse", x, y, inside, weapon }
+local looking = nil    -- key of the terminal whose screen the crosshair is on (within reach), not in use
+local news_log = {}
+local geo = nil
+local next_poll = 0
+local tried = {}       -- level name -> true: placed (or nothing to place) for this level load
+
+-- (printf of the game substitutes only %s: format here)
+local function dbg(fmt, ...)
+	local ok, s = pcall(string.format, fmt, ...)
+	printf("~ world_terminal: %s", ok and s or fmt)
+end
+
+local function safe(fn, ...)
+	local ok, err = pcall(fn, ...)
+	if not ok then printf("! world_terminal: %s", tostring(err)) end
+	return ok, err
+end
+
+local function nums(s)
+	local t = {}
+	for n in string.gmatch(s or "", "[-%d%.]+") do t[#t + 1] = tonumber(n) end
+	return t
+end
+
+local function enabled()
+	if not (webui and webui.available and webui.available()) then return false end
+	if webui.addon_enabled then return webui.addon_enabled(ADDON) ~= false end
+	return true
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the model and the screen
+
+local function read_geo()
+	if geo then return geo end
+	local function v3(k)
+		local t = nums(ini_sys:r_string_ex(MODEL, k))
+		return { x = t[1] or 0, y = t[2] or 0, z = t[3] or 0 }
+	end
+	local tl, tr, bl = v3("screen_tl"), v3("screen_tr"), v3("screen_bl")
+	local vmax = ini_sys:r_float_ex(MODEL, "screen_v") or 1
+	local fp = nums(ini_sys:r_string_ex(MODEL, "footprint"))
+	geo = {
+		visual = ini_sys:r_string_ex(MODEL, "visual") or [[webui\terminal]],
+		tex = string.lower(ini_sys:r_string_ex(MODEL, "screen_texture") or "fx_komp_screen"),
+		surface = ini_sys:r_float_ex(MODEL, "screen_surface"),               -- its number (1..), when the name fails
+		o = tl,                                                              -- texel (0,0)
+		u = { x = tr.x - tl.x, y = tr.y - tl.y, z = tr.z - tl.z },           -- (0,0) -> (1,0)
+		v = { x = (bl.x - tl.x) / vmax, y = (bl.y - tl.y) / vmax, z = (bl.z - tl.z) / vmax }, -- (0,0) -> (0,1)
+		vmax = vmax,
+		w = ini_sys:r_float_ex(MODEL, "page_w") or 1024,
+		h = ini_sys:r_float_ex(MODEL, "page_h") or 768,
+		half_w = fp[1] or 0.2, z0 = fp[2] or -0.12, z1 = fp[3] or 0.14,
+	}
+	return geo
+end
+
+-- the screen in the world of a model at pos turned by heading h (radians; the model's k = setHP(h)): origin, u, v
+-- (whole texture), k (the screen looks along -k), its centre
+local function screen_at(pos, h)
+	local g = read_geo()
+	local kx, kz = -math.sin(h), math.cos(h)
+	-- model -> world: x along i = (kz, 0, -kx), y up, z along k
+	local function dir(v) return { x = kz * v.x + kx * v.z, y = v.y, z = -kx * v.x + kz * v.z } end
+	local o = dir(g.o)
+	o.x, o.y, o.z = o.x + pos.x, o.y + pos.y, o.z + pos.z
+	local u, v = dir(g.u), dir(g.v)
+	local c = { x = o.x + u.x * 0.5 + v.x * g.vmax * 0.5, y = o.y + u.y * 0.5 + v.y * g.vmax * 0.5,
+		z = o.z + u.z * 0.5 + v.z * g.vmax * 0.5 }
+	return { o = o, u = u, v = v, k = { x = kx, y = 0, z = kz }, c = c }
+end
+
+local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
+
+-- a ray (P, D) onto the screen: u, v (0..1 of the texture), the distance; nil - parallel, behind, from the back
+local function cast(s, P, D)
+	local U, V = s.u, s.v
+	local N = { x = U.y * V.z - U.z * V.y, y = U.z * V.x - U.x * V.z, z = U.x * V.y - U.y * V.x }
+	local dn = dot(D, N)
+	if math.abs(dn) < 1e-6 then return nil end
+	if dot(D, s.k) <= 0 then return nil end -- the screen looks along -k: the ray must go along +k
+	local t = ((s.o.x - P.x) * N.x + (s.o.y - P.y) * N.y + (s.o.z - P.z) * N.z) / dn
+	if t <= 0 then return nil end
+	local W = { x = P.x + D.x * t - s.o.x, y = P.y + D.y * t - s.o.y, z = P.z + D.z * t - s.o.z }
+	local a, b, c = dot(U, U), dot(U, V), dot(V, V)
+	local d, e = dot(W, U), dot(W, V)
+	local den = a * c - b * b
+	if math.abs(den) < 1e-9 then return nil end
+	return (c * d - b * e) / den, (a * e - b * d) / den, t
+end
+
+local function eye_dist(s)
+	local cp = device().cam_pos
+	local dx, dy, dz = s.c.x - cp.x, s.c.y - cp.y, s.c.z - cp.z
+	return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- placing
+
+local function ray(pos, dir, range)
+	local rq = ray_pick()
+	rq:set_position(pos)
+	rq:set_direction(dir)
+	rq:set_range(range)
+	rq:set_flags(rq_target.rqtStatic)
+	if rq:query() then return rq:get_distance() end
+	return nil
+end
+
+-- the surface under a point (a ray down from 0.4 m above it)
+local function surface_y(x, y, z)
+	local d = ray(vector():set(x, y + 0.4, z), vector():set(0, -1, 0), 1.2)
+	return d and (y + 0.4 - d) or nil
+end
+
+-- the heading of the model (its k; the screen looks along -k) toward the most open side, with room behind the case
+-- and the table under its base
+local function best_heading(x, y, z)
+	local g = read_geo()
+	local best, best_score = 0, -math.huge
+	local eye = vector():set(x, y + 0.4, z)
+	for i = 0, 15 do
+		local h = i * math.pi / 8
+		local kx, kz = -math.sin(h), math.cos(h)
+		local front = ray(eye, vector():set(-kx, 0, -kz), 3) or 3   -- where the screen looks
+		local back = ray(eye, vector():set(kx, 0, kz), 1) or 1
+		local score = front + (back >= g.z1 + 0.05 and 0 or -3)
+		for _, c in ipairs({ { -g.half_w, g.z0 }, { g.half_w, g.z0 }, { -g.half_w, g.z1 }, { g.half_w, g.z1 } }) do
+			local px, pz = x + kz * c[1] + kx * c[2], z - kx * c[1] + kz * c[2]
+			local sy = surface_y(px, y, pz)
+			if not sy or math.abs(sy - y) > 0.06 then score = score - 0.75 end
+		end
+		if score > best_score then best, best_score = h, score end
+	end
+	return best
+end
+
+-- where the terminal of a level stands: x, y, z (on the surface), h; nil - none
+local function place_of(lvl)
+	local o = overrides[lvl]
+	if o then return o.x, o.y, o.z, o.h end
+	local t = nums(ini_sys:r_string_ex("webui_world_terminal", lvl))
+	if #t < 3 then return nil end
+	local x, y, z = t[1], t[2], t[3]
+	y = surface_y(x, y, z) or y
+	-- the config's heading: where the screen looks (degrees, as getH) -> the model's k is the opposite
+	local h = t[4] and (math.rad(t[4]) + math.pi) or best_heading(x, y, z)
+	return x, y, z, h
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the data of the page
+
+local function clean(s)
+	s = tostring(s or "")
+	s = s:gsub("%%c%[[^%]]*%]", ""):gsub("\\n", "\n")
+	return s
+end
+
+local function tr(id)
+	if not id or id == "" then return "" end
+	return clean(game.translate_string(id))
+end
+
+local function base_info(lvl)
+	local t = {}
+	for item in string.gmatch(ini_sys:r_string_ex("webui_world_terminal_bases", lvl) or "", "[^,%s]+") do t[#t + 1] = item end
+	return { name = tr(t[1] or level.name()), faction = t[2] or "stalker", givers = { select(3, unpack(t)) } }
+end
+
+local function giver_name(sid)
+	local se = get_story_se_object(sid)
+	if se and se.character_name then
+		local ok, n = pcall(se.character_name, se)
+		if ok and n and n ~= "" then return clean(n) end
+	end
+	return sid
+end
+
+-- the contracts of the givers: their task sections that are not done (offered), and the ones the player has (taken);
+-- read only: the conditions that decide the offer at talk time are not run here (they may change things)
+local function contracts(givers)
+	local out = {}
+	local tm = task_manager.get_task_manager()
+	local info = tm and tm.task_info or {}
+	local ini = task_manager.task_ini
+	local cache = axr_task_manager and axr_task_manager.CFG_CACHE or {}
+	for _, g in ipairs(givers) do
+		local prefix = g .. "_task_"
+		local who = nil
+		for id in pairs(cache) do
+			if string.sub(id, 1, #prefix) == prefix then
+				local taken = info[id] ~= nil
+				local ok_pre = true
+				if not taken and xr_conditions.has_completed_task_prerequisites then
+					local ok, r = pcall(xr_conditions.has_completed_task_prerequisites, nil, nil, { id })
+					ok_pre = ok and r
+				end
+				local title = tr(ini:r_string_ex(id, "title"))
+				if (taken or ok_pre) and title ~= "" and not title:find("^[%w_]+$") then
+					who = who or giver_name(g)
+					out[#out + 1] = {
+						id = id, title = title, giver = who, giver_id = g, taken = taken,
+						descr = tr(ini:r_string_ex(id, "descr")),
+						about = tr(cache[id].job_descr),
+						story = ini:r_bool_ex(id, "storyline", false) or false,
+					}
+				end
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.taken ~= b.taken then return b.taken end
+		if a.giver ~= b.giver then return a.giver < b.giver end
+		return a.id < b.id
+	end)
+	return out
+end
+
+local function factions(host)
+	local out = {}
+	local me = (get_actor_true_community and get_actor_true_community()) or ""
+	for _, f in ipairs(game_relations.factions_table or {}) do
+		-- as the relations tab of the PDA: the actor's community to the faction, plus the faction's goodwill to him
+		local rel = 0
+		pcall(function()
+			rel = relation_registry.community_relation(db.actor:character_community(), f)
+				+ relation_registry.community_goodwill(f, AC_ID)
+		end)
+		out[#out + 1] = {
+			id = f, name = tr(f), rel = rel, host = f == host, mine = f == me,
+			state = rel >= (game_relations.FRIENDS or 1000) and "friend" or rel <= (game_relations.ENEMIES or -1000) and "enemy" or "neutral",
+		}
+	end
+	return out
+end
+
+local function game_time()
+	local h, m = level.get_time_hours(), level.get_time_minutes()
+	return string.format("%02d:%02d", h, m)
+end
+
+local function board()
+	local lvl = level.name()
+	local b = base_info(lvl)
+	local list = {}
+	safe(function() list = contracts(b.givers) end)
+	local fs = {}
+	safe(function() fs = factions(b.faction) end)
+	local news = news_log
+	if #news == 0 and webui_pda and webui_pda.news then
+		local ok, t = pcall(webui_pda.news)
+		if ok and type(t) == "table" then news = t end
+	end
+	return {
+		type = "wt.board", base = b.name, faction = b.faction, faction_name = tr(b.faction), level = tr(lvl),
+		time = game_time(), contracts = list, news = news, factions = fs,
+		player = { name = clean(db.actor:character_name()), faction = tr(get_actor_true_community and get_actor_true_community() or ""),
+			money = db.actor:money() },
+	}
+end
+
+local function send(id, m)
+	local t = terms[id]
+	if t and webui.is_open(t.view) then webui_bridge.send(t.view, m) end
+end
+
+local function push_board(id)
+	local ok, b = pcall(board)
+	if ok then send(id, b) else printf("! world_terminal: board: %s", tostring(b)) end
+end
+
+local function on_news_received(view, time_t, caption_t, msg_t)
+	local function txt(w)
+		if not w then return "" end
+		local ok, s = pcall(function() return w:GetText() end)
+		return ok and clean(s) or ""
+	end
+	table.insert(news_log, 1, { time = txt(time_t), caption = txt(caption_t), text = txt(msg_t) })
+	while #news_log > NEWS_MAX do table.remove(news_log) end
+end
+
+
+---------------------------------------------------------------------------------------------------------------------
+-- the terminal in the world
+
+local function mode_msg(id, mode)
+	send(id, { type = "wt.mode", mode = mode or "idle" })
+end
+
+local leave
+
+local function on_page(id, m)
+	if type(m) ~= "table" then return end
+	if m.type == "wt.ready" or m.type == "wt.refresh" then
+		push_board(id)
+		mode_msg(id, using and using.id == id and using.mode or "idle")
+	elseif m.type == "wt.exit" then
+		if using and using.id == id then leave() end
+	end
+end
+
+local function model_exists(visual)
+	local ok, r = pcall(function() return getFS():exist("$game_meshes$", visual .. ".ogf") end)
+	return ok and r and r ~= false
+end
+
+local function remove(id)
+	local t = terms[id]
+	if not t then return end
+	if using and using.id == id then leave() end
+	if looking == id then looking = nil end
+	webui_bridge.on(t.view, nil)
+	webui_bridge.on_events(t.view, nil)
+	if webui.is_open(t.view) then webui.close(t.view) end
+	safe(level.remove_attachment, t.name)
+	terms[id] = nil
+end
+
+-- the screen surface(s) of the model wear the page: the surface whose (default) texture is the config's screen_texture;
+-- none matched - the last surface (the generator writes the screen last). Logs what it found and what it set.
+local function wear(att, view, lvl)
+	local g = read_geo()
+	local tex = webui.texture(view)
+	local shaders = att:get_shaders()
+	local defs = att.get_default_shaders and att:get_default_shaders() or shaders
+	local list, last = {}, nil
+	if type(shaders) ~= "table" or shaders.error then
+		dbg("%s: get_shaders of the model failed (%s)", lvl, type(shaders))
+		shaders = {}
+	end
+	for sid, s in pairs(shaders) do
+		if type(s) == "table" then
+			local d = type(defs) == "table" and type(defs[sid]) == "table" and defs[sid] or s
+			dbg("%s: surface %s: texture [%s] shader [%s] (default [%s])", lvl, tostring(sid), tostring(s.texture),
+				tostring(s.shader), tostring(d.texture))
+			local name = string.lower(tostring(d.texture or s.texture or ""))
+			if string.find(name, g.tex, 1, true) or string.find(string.lower(tostring(s.texture or "")), "$webui$", 1, true) then
+				list[#list + 1] = { sid = sid, shader = d.shader or s.shader }
+			end
+			if not last or tonumber(sid) > tonumber(last.sid) then last = { sid = sid, shader = d.shader or s.shader } end
+		end
+	end
+	if #list == 0 and g.surface then
+		dbg("%s: no surface with [%s]: surface %d of the config is the screen", lvl, g.tex, g.surface)
+		list[1] = { sid = math.floor(g.surface), shader = [[models\selflightl]] }
+	elseif #list == 0 and last then
+		dbg("%s: no surface with [%s]: the last one (%s) is the screen", lvl, g.tex, tostring(last.sid))
+		list[1] = last
+	end
+	local out = {}
+	for _, e in ipairs(list) do
+		att:set_shader(e.sid, e.shader, tex)
+		out[#out + 1] = e.sid
+	end
+	local now = att:get_shaders()
+	for _, sid in ipairs(out) do
+		local s = type(now) == "table" and now[sid]
+		dbg("%s: surface %s now: texture [%s] shader [%s]", lvl, tostring(sid), tostring(s and s.texture), tostring(s and s.shader))
+	end
+	return out
+end
+
+-- the model at x, y, z turned by h, its screen wearing the page of view wt_<level>
+local function put(lvl, x, y, z, h)
+	local g = read_geo()
+	if not model_exists(g.visual) then
+		dbg("no model meshes\\%s.ogf: no terminal", g.visual)
+		return
+	end
+	remove(lvl)
+	local name = "webui_wt_" .. lvl
+	local att = level.add_attachment(name, g.visual)
+	if not att then return end
+	att:set_position(x, y, z)
+	att:set_rotation(math.deg(h), 0, 0) -- degrees, heading first (setHPB)
+	local view = "wt_" .. lvl
+	local t = { name = name, view = view, att = att, pos = { x = x, y = y, z = z }, h = h, surfaces = {} }
+	t.scr = screen_at(t.pos, h)
+	terms[lvl] = t
+	webui_bridge.on(view, function(m) on_page(lvl, m) end)
+	webui_bridge.on_events(view, function(kind)
+		if kind == "blur" and using and using.id == lvl and using.mode == "mouse" then leave() end
+	end)
+	if not webui.is_open(view) then webui.open(view, PAGE, g.w, g.h) end
+	if webui.frame_rate then webui.frame_rate(view, FPS_IDLE) end
+	t.surfaces = wear(att, view, lvl)
+	dbg("%s: terminal at %.2f, %.2f, %.2f, the screen looks %.0f deg", lvl, x, y, z, math.deg(h + math.pi) % 360)
+end
+
+local function put_level()
+	local lvl = level.name()
+	tried[lvl] = true
+	if not enabled() or not db.actor then return end
+	local x, y, z, h = place_of(lvl)
+	if x then put(lvl, x, y, z, h) end
+end
+
+-- -dbg: Shift+End puts the terminal of this level at the crosshair, the screen toward the player (kept in the save)
+local function place_at_crosshair()
+	local cp, cd = device().cam_pos, device().cam_dir
+	local d = ray(cp, cd, 5)
+	if not d then return end
+	local x, y, z = cp.x + cd.x * d, cp.y + cd.y * d, cp.z + cd.z * d
+	local lvl = level.name()
+	local look = vector():set(-cd.x, 0, -cd.z):getH()   -- where the screen looks: toward the player
+	local h = look + math.pi
+	overrides[lvl] = { x = x, y = y, z = z, h = h }
+	put(lvl, x, y, z, h)
+	printf("~ world_terminal: for configs\\mod_system_webui_world_terminal.ltx [webui_world_terminal]:")
+	printf("%s = %.2f, %.2f, %.2f, %.0f", lvl, x, y, z, math.deg(look))
+	actor_menu.set_msg(1, string.format("world_terminal: %s = %.2f, %.2f, %.2f, %.0f (log)", lvl, x, y, z, math.deg(look)), 6)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- use
+
+local function enter(id)
+	local t = terms[id]
+	if not t or using then return end
+	local s = t.scr
+	if eye_dist(s) > REACH then return end
+	if looking == id then
+		looking = nil
+		send(id, { type = "wt.near", on = false })
+	end
+	-- the camera onto the screen centre
+	local cp = device().cam_pos
+	local d = vector():set(s.c.x - cp.x, s.c.y - cp.y, s.c.z - cp.z)
+	db.actor:set_actor_direction(-d:getH(), -d:getP())
+	using = { id = id, mode = webui.world_surface and "mouse" or "look", x = -1, y = -1 }
+	if webui.hidden then webui.hidden(t.view, false) end
+	t.hidden = false
+	if webui.frame_rate then webui.frame_rate(t.view, FPS_USE) end
+	db.actor:hide_weapon()
+	using.weapon = true
+	if using.mode == "mouse" then
+		webui.world_surface(t.view, vector():set(s.o.x, s.o.y, s.o.z), vector():set(s.u.x, s.u.y, s.u.z),
+			vector():set(s.v.x, s.v.y, s.v.z))
+		webui.focus(t.view, true)
+	end
+	mode_msg(id, using.mode)
+	push_board(id)
+end
+
+leave = function()
+	local u = using
+	if not u then return end
+	using = nil
+	local t = terms[u.id]
+	if t then
+		if u.mode == "mouse" then
+			if webui.is_focused(t.view) then webui.focus(t.view, false) end
+			webui.world_surface(t.view, nil)
+		end
+		if webui.frame_rate then webui.frame_rate(t.view, FPS_IDLE) end
+		send(u.id, { type = "wt.ptr", inside = false })
+		mode_msg(u.id, "idle")
+	end
+	if u.weapon and db.actor then db.actor:restore_weapon() end
+end
+
+-- the crosshair on a screen within reach, not behind a wall: u, v, distance
+local function aim(t)
+	local s = t.scr
+	if eye_dist(s) > REACH + 0.5 then return nil end
+	local cp, cd = device().cam_pos, device().cam_dir
+	local u, v, dist = cast(s, cp, cd)
+	local g = read_geo()
+	if not u or u < 0 or u > 1 or v < 0 or v > g.vmax or dist > REACH then return nil end
+	local wall = ray(cp, cd, dist)
+	if wall and wall < dist - 0.05 then return nil end
+	return u, v, dist
+end
+
+-- not in use: is the crosshair on a screen? the screen shows the prompt
+local function update_looking()
+	local now = nil
+	for id, t in pairs(terms) do
+		if not t.hidden and aim(t) then now = id break end
+	end
+	if now == looking then return end
+	if looking then send(looking, { type = "wt.near", on = false }) end
+	looking = now
+	if now then send(now, { type = "wt.near", on = true }) end
+end
+
+-- look mode: the camera ray -> page pixels
+local function update_look()
+	local t = terms[using.id]
+	if not t or eye_dist(t.scr) > LEAVE or not db.actor:alive() then
+		leave()
+		return
+	end
+	local g = read_geo()
+	local u, v = cast(t.scr, device().cam_pos, device().cam_dir)
+	local inside = u ~= nil and u >= 0 and u <= 1 and v >= 0 and v <= g.vmax
+	local x, y = -1, -1
+	if inside then x, y = math.floor(u * g.w), math.floor(v * g.h) end
+	if x ~= using.x or y ~= using.y or inside ~= using.inside then
+		using.x, using.y, using.inside = x, y, inside
+		send(using.id, { type = "wt.ptr", x = x, y = y, inside = inside })
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- callbacks
+
+local function actor_on_update()
+	if using then
+		if using.mode == "look" then safe(update_look) end
+	elseif next(terms) then
+		safe(update_looking)
+	end
+	local now = time_global()
+	if now < next_poll then return end
+	next_poll = now + 500
+	local lvl = level.name()
+	if not tried[lvl] then
+		tried[lvl] = true
+		CreateTimeEvent("webui_world_terminal", "put", 1, function() safe(put_level) return true end)
+		return
+	end
+	for id, t in pairs(terms) do
+		-- the clock of the screen, a game minute at most
+		if not t.hidden then
+			local tm = game_time()
+			if tm ~= t.time then t.time = tm send(id, { type = "wt.time", time = tm }) end
+		end
+		-- far: the page stops painting
+		if webui.hidden and not (using and using.id == id) then
+			local far = eye_dist(t.scr) > HIDE_FAR
+			if far ~= t.hidden then
+				t.hidden = far
+				webui.hidden(t.view, far)
+				if not far then push_board(id) end
+			end
+		end
+	end
+end
+
+local function held(dik)
+	if not key_state then return false end
+	local r = key_state(dik)
+	return r == true or (type(r) == "number" and r ~= 0)
+end
+
+local function on_before_key_press(dik, bind, dis, flags)
+	if not using then
+		if looking and bind == key_bindings.kUSE then
+			safe(enter, looking)
+			flags.ret_value = false
+		elseif DIK_END and dik == DIK_END and webui.debug and webui.debug() and enabled()
+			and (held(DIK_keys.DIK_LSHIFT) or held(DIK_keys.DIK_RSHIFT)) then
+			safe(place_at_crosshair)
+			flags.ret_value = false
+		end
+		return
+	end
+	if bind == key_bindings.kUSE or bind == key_bindings.kQUIT then
+		leave()
+		flags.ret_value = false
+	elseif using.mode == "look" then
+		if bind == key_bindings.kWPN_FIRE then
+			if using.inside then send(using.id, { type = "wt.click", x = using.x, y = using.y }) end
+			flags.ret_value = false
+		elseif bind == key_bindings.kWPN_ZOOM or bind == key_bindings.kWPN_RELOAD then
+			flags.ret_value = false
+		end
+	end
+end
+
+local function on_mouse_wheel(d, flags)
+	if not (using and using.mode == "look") then return end
+	if using.inside then send(using.id, { type = "wt.wheel", x = using.x, y = using.y, d = d == 1 and -1 or 1 }) end
+	flags.ret_value = false
+end
+
+local function remove_all()
+	if using then leave() end
+	for id in pairs(terms) do remove(id) end
+	looking = nil
+end
+
+local function on_webui_event(name, kind, data)
+	if name == "" and kind == "addons" then
+		if not enabled() then
+			dbg("the addon is off: the terminals go")
+			remove_all()
+		end
+		tried = {} -- on again: put back at the next poll
+	end
+end
+
+local function on_before_level_changing()
+	remove_all()
+	tried = {}
+end
+
+local function save_state(m_data)
+	m_data.webui_world_terminal = { overrides = overrides }
+end
+
+local function load_state(m_data)
+	local d = m_data.webui_world_terminal
+	overrides = type(d) == "table" and type(d.overrides) == "table" and d.overrides or {}
+	-- an earlier version spawned a physic_object: release it
+	if type(d) == "table" and type(d.placed) == "table" then
+		for _, id in pairs(d.placed) do
+			CreateTimeEvent("webui_world_terminal", "old_" .. tostring(id), 0, function()
+				local se = alife_object(id)
+				if se and se:section_name() == "physic_object" then alife_release_id(id) end
+				return true
+			end)
+		end
+	end
+end
+
+-- for other scripts (the use prompt of world interaction)
+function looking_at() return looking ~= nil end
+function prompt() return looking and game.translate_string("st_webui_wt_use") or nil end
+function in_use() return using ~= nil end
+function use() if looking and not using then safe(enter, looking) end end
+
+function on_game_start()
+	if not webui or not webui_bridge then return end -- an exe without webui
+	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("on_before_key_press", on_before_key_press)
+	pcall(RegisterScriptCallback, "on_mouse_wheel", on_mouse_wheel) -- callbacks_gameobject.script (modded exes)
+	RegisterScriptCallback("on_news_received", on_news_received)
+	RegisterScriptCallback("on_webui_event", on_webui_event)
+	RegisterScriptCallback("on_before_level_changing", on_before_level_changing)
+	RegisterScriptCallback("actor_on_net_destroy", remove_all)
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+end

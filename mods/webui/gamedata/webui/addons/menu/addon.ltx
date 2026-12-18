@@ -1,0 +1,26 @@
+; [ext:webui] menu: the main menu, the options and the save / load windows of the game as a BUILT-IN addon (the core
+; pages of the game: a higher priority addon may replace any of them with its own page, [windows] <id> = ...).
+; The Lua side is scripts\webui_menu.script (+ webui_menu_options, webui_menu_saves): it puts these pages over the native
+; menu where the game opens its windows (routed by webui.route: the mode of the window, this addon on, the browser up).
+; Off: `webui_addon menu off`, `webui_window <id> native` or `webui_mode native` - the native windows, untouched.
+; The first-start choice between the new and the old interfaces is NOT here (native, it works with everything off).
+; See README.md.
+
+[addon]
+name        = Главное меню, настройки, сохранения
+description = Главное меню, окно настроек и окна сохранения и загрузки игры на новой системе интерфейсов.
+version     = 1.0
+author      = webui
+builtin     = 1
+priority    = -100
+requires    = 2
+; built-in-only permissions: options.write - apply the options of the game (the console commands of its options tree,
+; key bindings, axr_options.ltx); saves.write - load, save and delete saves; game.control - new game, to the menu, quit.
+; The addons manager is the kit's own view (webui_kit_addons.open()), so no addons.manage here
+permissions = options.write, saves.write, game.control
+
+[windows]
+main_menu   = main.html
+options     = options.html
+load        = saves.html
+save        = saves.html

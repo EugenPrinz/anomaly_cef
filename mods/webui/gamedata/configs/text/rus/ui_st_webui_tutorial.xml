@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+	<!-- [ext:webui] the language of the tutorials of the web pages (kit/js/tutorial.js): the lessons pick their texts by it -->
+	<string id="st_webui_tut_lang">
+		<text>ru</text>
+	</string>
+</string_table>

@@ -71,6 +71,8 @@ public:
 	virtual void SendMessage(CUIWindow* pWnd, s16 msg, void* pData = NULL);
 
 	virtual void Draw();
+	// [ext:webui] the web page drew the PDA's screen this frame: the native window is not drawn (on the screen either)
+	void WebDrawn() { dwPDAFrame = Device.dwFrame; }
 	virtual void Update();
 	virtual void Show(bool status);
 

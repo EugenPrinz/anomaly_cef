@@ -6,6 +6,8 @@ import kit, { h, icons3d, tooltip, game } from '/kit/js/kit.js';
 import { dims, SLOT_FITS, stackKey, insideOf, contentsOf, isBackpack, isOutfit } from './model.js';
 
 export const CELL = 48;
+// the tutorials of the kit: anchors are data-tut="inv.*" on the elements, steps wait for these events (no tutorial: no-op)
+export const tut = (name) => document.dispatchEvent(new CustomEvent('kit:tut', { detail: name }));
 const px = (n) => `${Math.round(n * CELL)}px`;
 
 // the equipment around the figure (in cells; fractions are fine: the icons scale into the box)
@@ -55,8 +57,8 @@ export function createBoard(ctx) {
 
 	// ------------------------------------------------------------------------------------------------- the frame
 	const search = h('input', { class: 'gi-search__input', type: 'text', placeholder: 'Поиск по названию…', spellcheck: 'false',
-		oninput: (e) => { ctx.filter.text = e.target.value.trim().toLowerCase(); ctx.schedule(); } });
-	const chips = h('div', { class: 'gi-chips' }, FILTERS.map((f) => h('button', {
+		oninput: (e) => { ctx.filter.text = e.target.value.trim().toLowerCase(); ctx.schedule(); if (ctx.filter.text) tut('inv.search'); } });
+	const chips = h('div', { class: 'gi-chips', 'data-tut': 'inv.filters' }, FILTERS.map((f) => h('button', {
 		type: 'button', class: ['gi-chip', f.id === 'all' && 'is-on'], dataset: { f: f.id }, text: f.label,
 		onclick: () => {
 			ctx.filter.cat = f.id;
@@ -66,26 +68,29 @@ export function createBoard(ctx) {
 	})));
 	const weightText = h('span', { class: 'gi-weight__text' });
 	const weightFill = h('i', { class: 'gi-weight__fill' });
-	const money = h('span', { class: 'gi-money' });
+	const money = h('span', { class: 'gi-money', 'data-tut': 'inv.money' });
 	const head = h('header', { class: 'gi-head' },
 		h('div', { class: 'gi-brand' }, h('b', { text: 'Снаряжение' }), h('span', { text: 'укладка' })),
-		h('label', { class: 'gi-search' }, search),
+		h('label', { class: 'gi-search', 'data-tut': 'inv.search' }, search),
 		chips,
-		h('div', { class: 'gi-weight', 'data-tip': 'Вес / предел' }, h('div', { class: 'gi-weight__bar' }, weightFill), weightText),
+		h('div', { class: 'gi-weight', 'data-tip': 'Вес / предел', 'data-tut': 'inv.weight' }, h('div', { class: 'gi-weight__bar' }, weightFill), weightText),
 		money,
-		h('button', { type: 'button', class: 'gi-close', 'data-tip': 'Закрыть (Esc)', text: '✕', onclick: () => ctx.close() }));
+		kit.tutorial?.button?.() || null,
+		h('button', { type: 'button', class: 'gi-close', 'data-tip': 'Закрыть (Esc)', 'data-tut': 'inv.close', text: '✕', onclick: () => ctx.close() }));
 
 	// the equipment
-	const doll = h('div', { class: 'gi-doll', style: { width: px(8.4), height: px(DOLL_H) }, html: FIGURE });
+	const doll = h('div', { class: 'gi-doll', 'data-tut': 'inv.slots', style: { width: px(8.4), height: px(DOLL_H) }, html: FIGURE });
 	for (const g of GEAR) {
 		const box = h('div', { class: 'gi-slot', dataset: { slot: g.slot, label: g.label },
 			style: { left: px(g.x), top: px(g.y), width: px(g.w), height: px(g.h) } });
 		box.giBox = { w: g.w * CELL, h: g.h * CELL };
+		if (g.slot === 3) box.dataset.tut = 'inv.slot.primary';
+		if (g.slot === 7) box.dataset.tut = 'inv.slot.outfit';
 		refs.slots.set(g.slot, box);
 		doll.append(box);
 	}
-	const beltRow = h('div', { class: 'gi-belt', style: { top: px(BELT_Y) } });
-	const quickRow = h('div', { class: 'gi-quickrow', style: { top: px(QUICK_Y) } });
+	const beltRow = h('div', { class: 'gi-belt', 'data-tut': 'inv.belt', style: { top: px(BELT_Y) } });
+	const quickRow = h('div', { class: 'gi-quickrow', 'data-tut': 'inv.quick', style: { top: px(QUICK_Y) } });
 	doll.append(h('div', { class: 'gi-doll__label', style: { top: px(BELT_Y - 0.42) }, text: 'Контейнеры артефактов' }), beltRow,
 		h('div', { class: 'gi-doll__label', style: { top: px(QUICK_Y - 0.42) }, text: 'Быстрый доступ' }), quickRow);
 	for (let i = 0; i < 4; i++) {
@@ -96,15 +101,29 @@ export function createBoard(ctx) {
 	const gearPanel = panel('На себе', null, doll);
 	gearPanel.classList.add('gi-panel--gear');
 
-	const carry = h('section', { class: 'gi-col gi-col--carry' });
+	const carry = h('section', { class: 'gi-col gi-col--carry', 'data-tut': 'inv.carry' });
 	const details = h('div', { class: 'gi-inspect' });
 	const sideBox = h('div', { class: 'gi-side-boxes' });
-	const side = h('section', { class: 'gi-col gi-col--side' }, panel('Осмотр', null, details), sideBox, kit.slot('inventory.side'));
+	// the container the player stands at (a stash, a box, a body): its tabs, its grid, what does not fit in it
+	const nearTabs = h('div', { class: 'gi-near', 'data-tut': 'inv.near.tabs' });
+	const boxGrids = h('div', { class: 'gi-pouches gi-pouches--box' });
+	const boxLoose = h('div', { class: 'gi-grid gi-grid--over', dataset: { gk: 'boxover' }, hidden: true });
+	const boxNote = h('div', { class: 'gi-panel__empty' });
+	const boxPanel = panel('Рядом', '', h('div', { class: 'gi-boxbody' }, nearTabs, boxNote, boxGrids, boxLoose), {
+		class: 'gi-panel--box',
+		tools: h('button', { type: 'button', class: 'gi-panel__x', 'data-tip': 'Закрыть контейнер', text: '✕', onclick: () => ctx.closeBox(true) }),
+	});
+	boxPanel.dataset.tut = 'inv.near';
+	boxPanel.giSub = h('span', { class: 'gi-panel__sub' });
+	boxPanel.querySelector('.gi-panel__title').after(boxPanel.giSub);
+	const inspectPanel = panel('Осмотр', null, details);
+	inspectPanel.dataset.tut = 'inv.inspect';
+	const side = h('section', { class: 'gi-col gi-col--side' }, boxPanel, inspectPanel, sideBox, kit.slot('inventory.side'));
 	const foot = h('footer', { class: 'gi-foot' },
 		h('span', { html: '<b>ЛКМ</b> тащить · <b>R</b> повернуть · <b>Ctrl</b>+клик надеть/снять · <b>Shift</b>+клик переложить · <b>Shift</b>+тащить разделить · <b>ПКМ</b> меню · <b>2×ЛКМ</b> открыть/использовать · бросить за окно — выбросить' }),
 		kit.slot('inventory.footer'));
-	const frame = h('div', { class: 'gi-frame' }, head,
-		h('div', { class: 'gi-cols' }, h('section', { class: 'gi-col gi-col--gear' }, gearPanel), carry, side), foot);
+	const frame = h('div', { class: 'gi-frame', 'data-tut': 'inv.window' }, head,
+		h('div', { class: 'gi-cols' }, h('section', { class: 'gi-col gi-col--gear', 'data-tut': 'inv.gear' }, gearPanel), carry, side), foot);
 	const ghost = h('div', { class: 'gi-ghost', hidden: true });
 	ctx.root.append(frame, ghost);
 	refs.carry = carry;
@@ -149,7 +168,7 @@ export function createBoard(ctx) {
 	// fill an item element: o = { boxW, boxH, rot, n, inner (items inside it), mark: '' | 'dim' | 'hit' | 'inner-hit', slot }
 	function fill(el, it, o) {
 		const id = String(it.id);
-		const sig = [it.sec, it.name, it.short, it.count, it.uses, it.cond, it.mag?.n, o.n, o.rot ? 1 : 0, o.boxW, o.boxH, o.inner, o.mark, o.slot ? 1 : 0, ctx.selected === id ? 1 : 0, game.icon(it) || ''].join('|');
+		const sig = [it.sec, it.name, it.short, it.count, it.uses, it.cond, it.mag?.n, o.n, o.rot ? 1 : 0, o.boxW, o.boxH, o.inner, o.mark, o.slot ? 1 : 0, ctx.selected === id ? 1 : 0, game.icon(it) || '', o.clip === side ? 's' : o.clip === carry ? 'c' : '-'].join('|');
 		if (el.giSig === sig) return;
 		el.giSig = sig;
 		const has3d = ctx.use3d && it.sec && icons3d.hasModel(it.sec);
@@ -234,7 +253,8 @@ export function createBoard(ctx) {
 	function containerPanel(res, c, where) {
 		const key = `${where}:${c.key}:${c.grids.map((gk) => { const g = res.grids.get(gk); return `${g.cols}x${g.rows}`; }).join(',')}`;
 		let p = refs.panels.get(c.key);
-		if (!p || p.giKey !== key) {
+		// the same panel only while it holds the grid elements in use now (a grid that was gone is a new element)
+		if (!p || p.giKey !== key || c.grids.some((gk, i) => p.giGrids[i] !== gridEl(res.grids.get(gk)))) {
 			const body = h('div', { class: ['gi-pouches', c.kind === 'pack' && 'gi-pouches--pack'] }, c.grids.map((gk) => gridEl(res.grids.get(gk))));
 			let title = NAMES[c.key] || '';
 			if (c.kind === 'rig') title = 'Разгрузка';
@@ -243,6 +263,9 @@ export function createBoard(ctx) {
 			const tools = opened ? h('button', { type: 'button', class: 'gi-panel__x', 'data-tip': 'Закрыть', text: '✕', onclick: () => ctx.actions.toggleOpen(c.owner.id, false) }) : null;
 			p = panel(title, '', body, { class: `gi-panel--${c.kind}`, tools });
 			p.giKey = key;
+			p.giGrids = c.grids.map((gk) => gridEl(res.grids.get(gk)));
+			if (c.key === 'pockets') p.dataset.tut = 'inv.pockets';
+			if (c.kind === 'pack' && where === 'carry') p.dataset.tut = 'inv.backpack';
 			p.giSub = h('span', { class: 'gi-panel__sub' });
 			p.querySelector('.gi-panel__title').after(p.giSub);
 			refs.panels.set(c.key, p);
@@ -262,7 +285,7 @@ export function createBoard(ctx) {
 	}
 
 	// --------------------------------------------------------------------------------------------------- render
-	let carrySig = '', sideSig = '';
+	let carrySig = [], sideSig = [], carryOutfit = false, sideOver = false;
 	function render(res) {
 		const seen = new Set();
 		ctx.root.classList.toggle('gi--3d', ctx.use3d && icons3d.active);
@@ -319,23 +342,27 @@ export function createBoard(ctx) {
 		const rig = outfit && res.containers.get(`rig:${outfit.id}`);
 		const bp = pack && res.containers.get(`pack:${pack.id}`);
 		const carryList = [res.containers.get('pockets'), res.containers.get('lining'), rig, bp];
-		const cs = carryList.map((c) => (c ? containerPanel(res, c, 'carry').giKey : '-')).join(';');
-		if (cs !== carrySig) {
-			carrySig = cs;
+		const cp = carryList.map((c) => (c ? containerPanel(res, c, 'carry') : null));
+		if (cp.length !== carrySig.length || cp.some((x, i) => x !== carrySig[i]) || (!rig && !!outfit) !== carryOutfit) {
+			carrySig = cp;
+			carryOutfit = !rig && !!outfit;
 			const row = h('div', { class: 'gi-row' });
 			if (carryList[0]) row.append(containerPanel(res, carryList[0], 'carry'));
 			if (carryList[1]) row.append(containerPanel(res, carryList[1], 'carry'));
 			carry.replaceChildren(row,
 				rig ? containerPanel(res, rig, 'carry') : placeholder(outfit ? 'У этой брони нет подсумков' : 'Разгрузка: наденьте броню', 'gi-panel--rig'),
 				bp ? containerPanel(res, bp, 'carry') : placeholder('Рюкзака нет: перетащите рюкзак в слот «Рюкзак»', 'gi-panel--pack'));
+			const ph = carry.querySelector('.gi-panel--pack.gi-panel--empty');
+			if (ph) ph.dataset.tut = 'inv.backpack';
 		}
 
 		// the side: opened containers carried in the ruck, then what has no room
 		const opened = ctx.mem.o.map((id) => res.containers.get(`pack:${id}`) || res.containers.get(`rig:${id}`))
 			.filter((c) => c && c !== rig && c !== bp);
-		const ss = opened.map((c) => containerPanel(res, c, 'side').giKey).join(';') + `|over:${res.overflow.length > 0}`;
-		if (ss !== sideSig) {
-			sideSig = ss;
+		const sp = opened.map((c) => containerPanel(res, c, 'side'));
+		if (sp.length !== sideSig.length || sp.some((x, i) => x !== sideSig[i]) || res.overflow.length > 0 !== sideOver) {
+			sideSig = sp;
+			sideOver = res.overflow.length > 0;
 			sideBox.replaceChildren(...opened.map((c) => containerPanel(res, c, 'side')));
 			if (res.overflow.length) sideBox.append(refs.over || (refs.over = overflowPanel()));
 		}
@@ -356,27 +383,10 @@ export function createBoard(ctx) {
 		}
 		// no room: a grid that grows, not stored
 		if (res.overflow.length) {
-			const og = refs.overGrid;
-			const cols = 7;
-			const occ = [];
-			const free = (x, y, w, hh) => {
-				if (x + w > cols) return false;
-				for (let r = y; r < y + hh; r++) for (let c = x; c < x + w; c++) if (occ[r]?.[c]) return false;
-				return true;
-			};
-			for (const { it, members } of res.overflow) {
-				let rot = false;
-				let d = dims(it, false);
-				if (d.w > cols) { rot = true; d = dims(it, true); }
-				let at = null;
-				for (let y = 0; !at; y++) for (let x = 0; x + d.w <= cols && !at; x++) if (free(x, y, d.w, d.h)) at = { x, y };
-				for (let r = at.y; r < at.y + d.h; r++) { occ[r] = occ[r] || []; for (let c = at.x; c < at.x + d.w; c++) occ[r][c] = 1; }
-				placeIn(og, it, { x: at.x, y: at.y, rot, n: 1 + members.length, clip: side, mark: markOf(res, it, members) }, seen);
-			}
-			og.style.width = px(cols);
-			og.style.height = px(Math.max(1, occ.length));
+			packLoose(refs.overGrid, res.overflow, 7, res, seen);
 			refs.over.giMeta.textContent = String(res.overflow.length);
 		}
+		renderBox(seen, shownGrids);
 
 		// the items no longer shown: away (a model still on the screen is covered till the game takes it)
 		for (const [id, el] of els) {
@@ -386,7 +396,73 @@ export function createBoard(ctx) {
 			els.delete(id);
 		}
 		for (const [gk] of refs.grids) if (!shownGrids.has(gk) && !res.grids.has(gk)) refs.grids.delete(gk);
-		renderDetails(res);
+		renderDetails();
+	}
+
+	// items without a place, packed into a grid that grows (not stored)
+	function packLoose(og, list, cols, res, seen) {
+		const occ = [];
+		const free = (x, y, w, hh) => {
+			if (x + w > cols) return false;
+			for (let r = y; r < y + hh; r++) for (let c = x; c < x + w; c++) if (occ[r]?.[c]) return false;
+			return true;
+		};
+		for (const { it, members } of list) {
+			let rot = false;
+			let d = dims(it, false);
+			if (d.w > cols) { rot = true; d = dims(it, true); }
+			let at = null;
+			for (let y = 0; !at; y++) for (let x = 0; x + d.w <= cols && !at; x++) if (free(x, y, d.w, d.h)) at = { x, y };
+			for (let r = at.y; r < at.y + d.h; r++) { occ[r] = occ[r] || []; for (let c = at.x; c < at.x + d.w; c++) occ[r][c] = 1; }
+			placeIn(og, it, { x: at.x, y: at.y, rot, n: 1 + members.length, clip: side, mark: markOf(res, it, members) }, seen);
+		}
+		og.style.width = px(cols);
+		og.style.height = px(Math.max(1, occ.length));
+	}
+
+	// the container panel: tabs of what is in reach, the followed one's grid
+	let nearSig = '', boxSig = '';
+	function renderBox(seen, shownGrids) {
+		const b = ctx.box;
+		const ns = ctx.near.map((e) => `${e.id}:${e.name}`).join(',') + `|${b ? b.id : ''}`;
+		if (ns !== nearSig) {
+			nearSig = ns;
+			const list = [...ctx.near];
+			if (b && !list.some((e) => e.id === b.id)) list.unshift({ id: b.id, name: b.name, kind: b.kind });
+			nearTabs.replaceChildren(...list.map((e) => h('button', {
+				type: 'button', class: ['gi-near__tab', b && b.id === e.id && 'is-on', `gi-near__tab--${e.kind}`],
+				text: e.name, 'data-tip': e.dist != null ? `${e.dist} м` : undefined,
+				onclick: () => ctx.openBox(e),
+			})));
+			nearTabs.hidden = list.length < 2 && !!b;
+		}
+		boxPanel.giSub.textContent = b ? b.name : '';
+		boxPanel.classList.toggle('is-empty', !b);
+		const bres = b && b.res;
+		boxNote.hidden = !!bres;
+		boxNote.textContent = b ? 'Открывается…' : ctx.near.length ? 'Выберите контейнер' : 'Рядом ничего нет: подойдите к тайнику, ящику или телу (до 3 м) и откройте окно.';
+		if (!bres) {
+			if (boxSig) { boxSig = ''; boxGrids.replaceChildren(); }
+			boxLoose.hidden = true;
+			boxPanel.giMeta.textContent = '';
+			return;
+		}
+		const c = bres.containers.get('box');
+		const gels = c.grids.map((gk) => gridEl(bres.grids.get(gk)));
+		if (gels.length !== boxGrids.children.length || gels.some((el, i) => boxGrids.children[i] !== el)) boxGrids.replaceChildren(...gels);
+		boxSig = 'on';
+		let used = 0, total = 0;
+		for (const gk of c.grids) {
+			shownGrids.add(gk);
+			const g = bres.grids.get(gk);
+			total += g.cols * g.rows;
+			for (const row of g.occ) for (const v of row) if (v) used++;
+			const el = gridEl(g);
+			for (const cell of g.cells) placeIn(el, cell.it, { x: cell.x, y: cell.y, rot: cell.rot, n: cell.n, clip: side, mark: markOf(bres, cell.it, cell.members) }, seen);
+		}
+		boxPanel.giMeta.textContent = `${used}/${total}${bres.overflow.length ? ` +${bres.overflow.length}` : ''}`;
+		boxLoose.hidden = !bres.overflow.length;
+		if (bres.overflow.length) packLoose(boxLoose, bres.overflow, Math.max(4, bres.grids.get(c.grids[0]).cols), bres, seen);
 	}
 
 	function innerCount(res, it) {
@@ -399,6 +475,7 @@ export function createBoard(ctx) {
 		const og = h('div', { class: 'gi-grid gi-grid--over', dataset: { gk: 'over' } });
 		refs.overGrid = og;
 		const p = panel('Без места', '', og, { class: 'gi-panel--over' });
+		p.dataset.tut = 'inv.over';
 		p.querySelector('.gi-panel__body').prepend(h('div', { class: 'gi-over__note', text: 'Не поместилось в контейнеры. Вес считается; разложите вещи или выбросьте лишнее.' }));
 		return p;
 	}
@@ -408,8 +485,10 @@ export function createBoard(ctx) {
 	const detBox = h('div', { class: 'gi-inspect__view' });
 	const detText = h('div', { class: 'gi-inspect__text' });
 	details.append(detBox, detText);
-	function renderDetails(res) {
-		const it = ctx.selected && res.byId.get(ctx.selected);
+	function renderDetails() {
+		const f = ctx.selected && ctx.find(ctx.selected);
+		const it = f && f.it;
+		const res = f && f.res;
 		const desc = it ? ctx.descOf(it.id) : null;
 		const sig = it ? `${it.id}|${it.cond}|${it.count}|${it.uses}|${it.mag?.n}|${desc ? 1 : 0}|${ctx.use3d ? 1 : 0}|${icons3d.hasModel(it.sec) ? 1 : 0}` : '';
 		if (sig === detSig) return;
@@ -429,7 +508,7 @@ export function createBoard(ctx) {
 		const img = iconImg(it, boxW, boxH, false);
 		if (img) view.append(img);
 		detBox.append(view);
-		if (has3d) { icons3d.add(`d${it.id}`, view, { sec: it.sec, rot: false }); if (!hoverId) icons3d.hover(`d${it.id}`); }
+		if (has3d) { icons3d.add(`d${it.id}`, view, { sec: it.sec, rot: false, clip: side }); if (!hoverId) icons3d.hover(`d${it.id}`); }
 		detText.append(statsOf(it, res), desc ? h('div', { class: 'gi-inspect__desc' }, kit.gameText(desc)) : null);
 	}
 
@@ -476,6 +555,7 @@ export function createBoard(ctx) {
 	function placeName(res, gk) {
 		const c = res.containers.get(gk.replace(/#\d+$/, ''));
 		if (!c) return '';
+		if (c.kind === 'box') return ctx.box ? ctx.box.name : 'контейнер';
 		if (c.kind === 'pack') return `рюкзак${c.owner ? ` «${c.owner.short || c.owner.name}»` : ''}`;
 		if (c.kind === 'rig') return `подсумок ${Number(gk.split('#')[1]) + 1}`;
 		return (NAMES[c.key] || c.key).toLowerCase();
@@ -486,8 +566,9 @@ export function createBoard(ctx) {
 	function tipFor(id, x, y) {
 		clearTimeout(tipTimer);
 		tipTimer = setTimeout(() => {
-			const res = ctx.res;
-			const it = res && res.byId.get(id);
+			const f = ctx.find(id);
+			const it = f && f.it;
+			const res = f && f.res;
 			if (!it || drag || hoverId !== id || kit.layers.top()) return;
 			const box = statsOf(it, res);
 			const desc = ctx.descOf(it.id, () => { if (hoverId === id) tipFor(id, lastMouse.x, lastMouse.y); });
@@ -543,7 +624,7 @@ export function createBoard(ctx) {
 		const p = pressed;
 		pressed = null;
 		if (!p) return;
-		const it = ctx.res?.byId.get(p.id);
+		const it = ctx.find(p.id)?.it;
 		if (!it) return;
 		if (p.ctrl) ctx.actions.quickEquip(it);
 		else if (p.shift) ctx.actions.quickMove(it);
@@ -551,7 +632,7 @@ export function createBoard(ctx) {
 	});
 	frame.addEventListener('dblclick', (e) => {
 		const id = idOf(e.target);
-		const it = id && ctx.res?.byId.get(id);
+		const it = id && ctx.find(id)?.it;
 		if (it) ctx.actions.primary(it);
 	});
 	// the right button: the menu. An off-screen browser may give no contextmenu event: its mouseup opens it then
@@ -559,7 +640,7 @@ export function createBoard(ctx) {
 	function openMenu(target, x, y) {
 		if (drag) return;
 		const id = idOf(target);
-		const it = id && ctx.res?.byId.get(id);
+		const it = id && ctx.find(id)?.it;
 		if (it) { setHover(null); ctx.actions.menu(it, x, y); return; }
 		const q = target.closest?.('.gi-quick');
 		if (q) ctx.actions.quickMenu(Number(q.dataset.quick), x, y);
@@ -574,14 +655,27 @@ export function createBoard(ctx) {
 		const t = e.target, x = e.clientX, y = e.clientY;
 		setTimeout(() => { if (performance.now() - ctxAt > 300 && !kit.layers.top()) openMenu(t, x, y); }, 40);
 	});
+	let turnedAt = 0;
+	// an engine that forwards only the characters while a button is held: keypress turns the dragged item too
+	window.addEventListener('keypress', (e) => {
+		if (drag && performance.now() - turnedAt > 150 && (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К')) { rotateDrag(); e.preventDefault(); }
+	}, true);
+	// R by its place on the keyboard, the letter in either layout, or the key code (an engine that sends no 'code')
+	const isR = (e) => e.code === 'KeyR' || e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К' || e.keyCode === 82;
 	window.addEventListener('keydown', (e) => {
+		// in the hand: R turns it whatever has the focus
+		if (drag && isR(e)) {
+			if (!e.repeat) { rotateDrag(); turnedAt = performance.now(); }
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			return;
+		}
 		if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
 			if (e.key === 'Escape') { e.target.blur(); e.preventDefault(); }
 			return;
 		}
-		if (e.code === 'KeyR' && !e.repeat) {
-			if (drag) { rotateDrag(); e.preventDefault(); return; }
-			const it = hoverId && ctx.res?.byId.get(hoverId);
+		if (isR(e) && !e.repeat) {
+			const it = hoverId && ctx.find(hoverId)?.it;
 			if (it) { ctx.actions.rotate(it); e.preventDefault(); }
 			return;
 		}
@@ -591,8 +685,9 @@ export function createBoard(ctx) {
 
 	// ------------------------------------------------------------------------------------------- drag and drop
 	function startDrag(p) {
-		const res = ctx.res;
-		const it = res?.byId.get(p.id);
+		const f = ctx.find(p.id);
+		const res = f && f.res;
+		const it = f && f.it;
 		const el = els.get(p.id);
 		if (!it || !el) return;
 		const w = res.where.get(p.id) || {};
@@ -600,9 +695,11 @@ export function createBoard(ctx) {
 		const r0 = el.getBoundingClientRect();
 		const rot = w.kind === 'grid' ? !!w.rot : false;
 		const d = dims(it, rot);
-		drag = { id: p.id, it, from: w, rot, members, n: 1 + members.length, el, shift: p.shift, target: null,
+		drag = { id: p.id, it, from: w, owner: f.owner, rot, members, n: 1 + members.length, el, shift: p.shift, target: null,
 			dx: Math.min(p.dx, d.w * CELL - 6), dy: Math.min(p.dy, d.h * CELL - 6) };
 		setHover(null);
+		// a focused field (the search) would take the keys of the drag (R)
+		if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
 		el.classList.add('kit-item--dragging', 'gi-item--drag');
 		el.style.width = px(d.w);
 		el.style.height = px(d.h);
@@ -638,10 +735,11 @@ export function createBoard(ctx) {
 
 	function evaluate(left, top) {
 		const d = drag;
-		const res = ctx.res;
+		const res = ctx.res; // the player's: slots, belt
 		const fr = frame.getBoundingClientRect();
 		const mx = lastMouse.x, my = lastMouse.y;
-		if (mx < fr.left || mx > fr.right || my < fr.top || my > fr.bottom) return { kind: 'out', ok: d.from.kind !== 'member' };
+		// off the window: on the ground (only the player's own things)
+		if (mx < fr.left || mx > fr.right || my < fr.top || my > fr.bottom) return { kind: 'out', ok: d.owner === 'actor' && d.from.kind !== 'member' };
 		const under = document.elementFromPoint(mx, my);
 		if (!under) return null;
 		const it = d.it;
@@ -649,16 +747,17 @@ export function createBoard(ctx) {
 		// onto an item: a stack of the same, a box of the same ammo
 		const tid = idOf(under);
 		if (tid && tid !== d.id) {
-			const t = res.byId.get(tid);
-			const tw = res.where.get(tid);
+			const tf = ctx.find(tid);
+			const t = tf && tf.it;
+			const tw = tf && tf.res.where.get(tid);
 			if (t && tw && (tw.kind === 'grid' || tw.kind === 'over')) {
 				const kA = stackKey(it, inf, ctx.cfg), kB = stackKey(t, ctx.infoOf(t), ctx.cfg);
-				const tn = 1 + (res.heads.get(tid) || []).length;
+				const tn = 1 + (tf.res.heads.get(tid) || []).length;
 				if (kA && kA === kB && d.from.kind !== 'slot' && d.from.kind !== 'belt') {
 					const room = ctx.cfg.stackMax - tn;
 					return { kind: 'stack', id: tid, el: els.get(tid), ok: room > 0, room };
 				}
-				if (it.cat === 'ammo' && t.cat === 'ammo' && it.sec === t.sec) {
+				if (it.cat === 'ammo' && t.cat === 'ammo' && it.sec === t.sec && tf.owner === d.owner) {
 					const box = ctx.infoOf(t).box || 0;
 					return { kind: 'merge', id: tid, el: els.get(tid), ok: !box || (t.count ?? 0) < box };
 				}
@@ -680,15 +779,15 @@ export function createBoard(ctx) {
 		const qEl = under.closest('.gi-quick');
 		if (qEl) return { kind: 'quick', index: Number(qEl.dataset.quick), el: qEl, ok: !!inf.quick };
 		const gEl = under.closest('.gi-grid');
-		if (gEl && gEl.dataset.gk !== 'over') {
+		if (gEl && gEl.dataset.gk !== 'over' && gEl.dataset.gk !== 'boxover') {
 			const gk = gEl.dataset.gk;
-			const g = res.grids.get(gk);
+			const g = ctx.resOf(ctx.ownerOfGk(gk))?.grids.get(gk);
 			if (!g) return null;
 			const rect = gEl.getBoundingClientRect();
 			const dd = dims(it, d.rot);
 			const x = Math.max(0, Math.min(g.cols - dd.w, Math.round((left - rect.left) / CELL)));
 			const y = Math.max(0, Math.min(g.rows - dd.h, Math.round((top - rect.top) / CELL)));
-			let ok = dd.w <= g.cols && dd.h <= g.rows && !insideOf(ctx.mem, gk, d.id);
+			let ok = dd.w <= g.cols && dd.h <= g.rows && !(ctx.ownerOfGk(gk) === 'actor' && insideOf(ctx.mem, gk, d.id));
 			if (ok) {
 				for (let r = y; r < y + dd.h && ok; r++) for (let c = x; c < x + dd.w; c++) {
 					const v = g.occ[r][c];
@@ -723,12 +822,13 @@ export function createBoard(ctx) {
 		const d = drag;
 		if ((d.it.w || 1) === (d.it.h || 1)) return;
 		d.rot = !d.rot;
+		tut('inv.rotate');
 		const dd = dims(d.it, d.rot);
 		[d.dx, d.dy] = [Math.min(d.dy, dd.w * CELL - 6), Math.min(d.dx, dd.h * CELL - 6)];
 		d.el.style.width = px(dd.w);
 		d.el.style.height = px(dd.h);
 		d.el.giSig = null;
-		fill(d.el, d.it, { rot: d.rot, n: d.n, boxW: dd.w * CELL, boxH: dd.h * CELL, inner: innerCount(ctx.res, d.it) });
+		fill(d.el, d.it, { rot: d.rot, n: d.n, boxW: dd.w * CELL, boxH: dd.h * CELL, inner: innerCount(ctx.find(d.id)?.res || ctx.res, d.it) });
 		icons3d.update(`i${d.id}`, { rot: d.rot });
 		moveDrag();
 	}

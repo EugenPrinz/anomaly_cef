@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+	<string id="st_webui_wt_use">
+		<text>Работать за терминалом</text>
+	</string>
+	<string id="st_webui_wt_base_escape">
+		<text>Кордон, деревня новичков</text>
+	</string>
+	<string id="st_webui_wt_base_bar">
+		<text>Бар «100 рентген»</text>
+	</string>
+</string_table>

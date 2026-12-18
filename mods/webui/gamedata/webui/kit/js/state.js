@@ -35,6 +35,18 @@ function schedule(e) {
 const SIGNAL = Symbol('kit.signal');
 export const isSignal = (v) => !!(v && v[SIGNAL]);
 
+// Lua has one kind of table: its empty list comes as {} (and a list with holes as { "1": .., "3": .. }). asList(v) is
+// the list in it: an array as it is, null / undefined / {} -> [], an object of values -> its values in key order.
+// Use it wherever data from Lua should be a list (game.call results the catalog types as lists are shaped already).
+export function asList(v) {
+	if (Array.isArray(v)) return v;
+	if (!v || typeof v !== 'object') return [];
+	const keys = Object.keys(v);
+	if (!keys.length) return [];
+	if (keys.every((k) => /^\d+$/.test(k))) return keys.sort((a, b) => a - b).map((k) => v[k]);
+	return Object.values(v);
+}
+
 export function signal(initial, equals = Object.is) {
 	let value = initial;
 	const subs = new Set();
@@ -158,6 +170,7 @@ export function collection(keyOf = (x) => x.id) {
 		values() { return [...map.values()]; },
 		// replace all: items equal (by JSON) to the ones held are kept as they are
 		reset(items) {
+			items = asList(items);
 			const seen = new Set();
 			c.changed = new Set();
 			c.removed = new Set();
@@ -172,6 +185,8 @@ export function collection(keyOf = (x) => x.id) {
 		},
 		// a delta: items to set (new or changed), keys to remove
 		patch(set = [], del = []) {
+			set = asList(set);
+			del = asList(del);
 			c.changed = new Set();
 			c.removed = new Set();
 			for (const it of set) {

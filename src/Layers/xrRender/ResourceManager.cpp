@@ -14,6 +14,12 @@
 #include "blenders\blender.h"
 #include "blenders\blender_recorder.h"
 #include <tbb\parallel_for_each.h>
+#include "../../xrEngine/webui_textures.h" // [ext:webui] the web loading screen's frames
+#if defined(USE_DX11)
+#include <d3d11_4.h>
+#include <atomic>
+#include <thread>
+#endif
 
 //	Already defined in Texture.cpp
 void fix_texture_name(LPSTR fn);
@@ -385,6 +391,35 @@ void CResourceManager::DeferredUpload()
 	CTimer timer;
 	timer.Start();
 
+#if defined(USE_DX11)
+	// [ext:webui] a web loading screen keeps drawing: the textures load on a thread of their own (the same parallel
+	// loop), this thread presents its frames meanwhile; the immediate context is guarded for that time (the loads
+	// use it too, from the workers)
+	if (g_webui_load_active && g_webui_load_pulse && g_webui_load_active())
+	{
+		ID3D11Multithread* mt = nullptr;
+		BOOL was_protected = FALSE;
+		if (SUCCEEDED(HW.pContext->QueryInterface(__uuidof(ID3D11Multithread), (void**)&mt)) && mt)
+			was_protected = mt->SetMultithreadProtected(TRUE);
+		std::atomic<bool> done{false};
+		std::thread loader([&] {
+			tbb::parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Load(); });
+			done = true;
+		});
+		while (!done)
+		{
+			g_webui_load_pulse();
+			Sleep(4);
+		}
+		loader.join();
+		if (mt)
+		{
+			mt->SetMultithreadProtected(was_protected);
+			mt->Release();
+		}
+	}
+	else
+#endif
 	tbb::parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Load(); });
 
 	Msg("texture loading time: %d", timer.GetElapsed_ms());

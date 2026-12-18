@@ -1,5 +1,7 @@
 # Сборка и установка webui
 
+**Русский** · [Українська](uk/BUILD.md) · [English](en/BUILD.md)
+
 Модуль `src\xrGame\ext\webui` (API — его `README.md`, аддоны — `docs\webui\addon_api.md`) по умолчанию выключен.
 Включается свойством MSBuild `EnableWebUI=true`: оно действует и на `xrGame`, и на линковку exe. Без него собирается
 обычный движок xray-monolith без CEF.
@@ -40,6 +42,10 @@
    powershell -ExecutionPolicy Bypass -File tools\deploy_webui_cef.ps1 -GameDir "D:\Games\Anomaly"
    ```
    `-Remove` убирает `bin\cef\` (exe тогда работает с `webui.available() == false`, родные интерфейсы на месте).
+
+Запускать нужно именно `AnomalyDX11.exe`: AVX-версия и другие стоковые exe из лаунчера не знают ни webui, ни функций
+шейдеров форка и падают на `hud_cursor.s` (`attempt to call method 'clamp'`). В лаунчере снимите галочку AVX или
+запускайте `bin\AnomalyDX11.exe -dbg` напрямую.
 
 Профиль браузера — `<игра>\webui_cache\`, **не** под `appdata\`: движок сканирует `appdata` при старте и падает на
 файлах Chromium. Лог CEF — `appdata\logs\webui_cef.log`.

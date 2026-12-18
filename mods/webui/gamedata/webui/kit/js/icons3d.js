@@ -16,6 +16,8 @@
 //   icons3d.remove(k) / icons3d.update(k, { rot }) / icons3d.hover(k) / icons3d.dirty()
 //   icons3d.enable(bool) / icons3d.enabled / icons3d.hasModel(sec) / icons3d.onNoModel(fn(secs))
 //   icons3d.configure({ type: 'cells', minVisible: 0.0, preview: false (true: transparent windows in a browser too) })
+// A cell its scroll area cuts goes with clip: { x, y, w, h } (the visible part, fractions of the screen) - only when the
+// engine says it cuts models there (i3d { clip: true }); before that such a cell shows its flat icon.
 import * as bridge from './bridge.js';
 
 const entries = new Map(); // k -> { el, sec, rot, clip }
@@ -25,10 +27,16 @@ let drawn = new Set();      // the keys Lua says have a model on the screen
 const waitSince = new Map(); // key -> when it was first sent without a model (the cell is an empty hole meanwhile)
 const gaveUp = new Set();    // keys that got no model in time: their icon shows
 const WAIT_MS = 6000; // the game loads new models in the background (a few ms a frame): the spinner waits that long
+// clipped: keys not sent because their scroll area cuts them (the engine would draw the whole model over what is
+// around): they show the flat icon, not a spinner. engineClip: the engine cuts a model to its cell's clip rect (it says
+// so in i3d: { clip: true }) - then a partly visible cell is sent with its clip and keeps its model
+const clipped = new Set();
+let engineClip = false;
 function mark(e, k) {
-	const on = drawn.has(k);
+	const cut = clipped.has(k);
+	const on = drawn.has(k) && !cut;
 	e.el.classList.toggle('kit-item--3d-on', on);
-	e.el.classList.toggle('kit-item--3d-wait', !on && enabled && !gaveUp.has(k));
+	e.el.classList.toggle('kit-item--3d-wait', !on && !cut && enabled && !gaveUp.has(k));
 }
 let enabled = true;
 let suspended = false;       // the view is hidden (kept loaded): no windows, the models are gone
@@ -56,17 +64,25 @@ function compute() {
 			if (!e.el.isConnected || noModel.has(e.sec)) continue;
 			const r = e.el.getBoundingClientRect();
 			if (r.width < 2 || r.height < 2) continue;
+			let clip = null;
 			if (e.clip && !e.el.classList.contains('kit-item--dragging')) {
 				let c = clipRects.get(e.clip);
 				if (!c) { c = e.clip.getBoundingClientRect(); clipRects.set(e.clip, c); }
 				const visH = Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top);
 				const visW = Math.min(r.right, c.right) - Math.max(r.left, c.left);
-				if (visH <= 0 || visW <= 0 || visH < r.height * cfg.minVisible) continue;
-			}
+				const whole = visH >= r.height - 0.5 && visW >= r.width - 0.5;
+				// partly visible: only when the engine cuts the model to the clip (else it would spill over the frame)
+				const skip = visH <= 0 || visW <= 0 || visH < r.height * cfg.minVisible || (!whole && !engineClip);
+				if (skip !== clipped.has(k)) { if (skip) clipped.add(k); else clipped.delete(k); mark(e, k); }
+				if (skip) continue;
+				if (!whole) clip = { x: +(c.left / W).toFixed(5), y: +(c.top / H).toFixed(5), w: +(c.width / W).toFixed(5), h: +(c.height / H).toFixed(5) };
+			} else if (clipped.delete(k)) mark(e, k);
 			sent.add(k);
 			if (!drawn.has(k) && !gaveUp.has(k) && !waitSince.has(k)) waitSince.set(k, performance.now());
-			cells.push({ k, sec: e.sec, rot: !!e.rot,
-				x: +(r.left / W).toFixed(5), y: +(r.top / H).toFixed(5), w: +(r.width / W).toFixed(5), h: +(r.height / H).toFixed(5) });
+			const cell = { k, sec: e.sec, rot: !!e.rot,
+				x: +(r.left / W).toFixed(5), y: +(r.top / H).toFixed(5), w: +(r.width / W).toFixed(5), h: +(r.height / H).toFixed(5) };
+			if (clip) cell.clip = clip; // the visible part of the scroll area (fractions of the screen): the engine cuts there
+			cells.push(cell);
 		}
 		// not on the screen (a hidden tab, scrolled out): its wait starts again when it shows
 		for (const k of waitSince.keys()) if (!sent.has(k)) waitSince.delete(k);
@@ -126,6 +142,7 @@ export const icons3d = {
 	remove(k, { veil = false } = {}) {
 		if (veil) veilOf(k);
 		waitSince.delete(k);
+		clipped.delete(k);
 		if (entries.delete(k)) { isDirty = true; ensureLoop(); }
 	},
 	hover(k) {
@@ -166,7 +183,7 @@ export const icons3d = {
 	onNoModel(fn) { noModelFns.add(fn); return () => noModelFns.delete(fn); },
 	configure(o) { Object.assign(cfg, o); isDirty = true; },
 	// all the windows away (a page that hides its grid, a closing window)
-	clear() { entries.clear(); waitSince.clear(); hoverK = null; isDirty = true; ensureLoop(); },
+	clear() { entries.clear(); waitSince.clear(); clipped.clear(); hoverK = null; isDirty = true; ensureLoop(); },
 };
 
 // ------------------------------------------------------------------------------------------- veils
@@ -197,7 +214,10 @@ function setDrawn(keys) {
 	dropVeils();
 }
 // Lua sends an empty list as {}: anything that is not an array is "none"
-bridge.on('i3d', (m) => setDrawn(Array.isArray(m.keys) ? m.keys : []));
+bridge.on('i3d', (m) => {
+	if (m.clip === true && !engineClip) { engineClip = true; isDirty = true; ensureLoop(); } // partly visible cells go now too
+	setDrawn(Array.isArray(m.keys) ? m.keys : []);
+});
 
 bridge.on('no3d', (m) => {
 	if (!Array.isArray(m.secs)) return;

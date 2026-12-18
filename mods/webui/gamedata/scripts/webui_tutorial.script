@@ -1,0 +1,202 @@
+-- [ext:webui] webui_tutorial: the Lua side of the kit's tutorials (kit/js/tutorial.js).
+--
+-- What it does:
+--   * lists the lessons files of the ENABLED addons (the game's own lessons are the built-in addon addons/tutorial/): [tutorial] lessons = a.json, b.json in their addon.ltx (the
+--     engine's registry does not read that section: this script reads it from the file, once per registry load).
+--     A switched-off addon (webui_addon <folder> off, the addons manager) gives no lessons.
+--   * keeps a copy of the progress (seen / done / skipped per lesson) in appdata\webui_tutorial.ltx: global, not per
+--     save; the page keeps its own in localStorage (<game>\webui_cache\) and merges both.
+--   * lets other scripts poke the tutorials of open pages: webui_tutorial.event(view | nil, name),
+--     webui_tutorial.start(view, lesson_id), webui_tutorial.help(view).
+--
+-- Page <-> Lua (replies are kit.res, the page uses bridge.rpc):
+--   { type = "tut.req", rid, op = "list", args = { page } }  -> { sources = { { addon, files = { "addons/x/t.json" } } },
+--                                                               enabled = { folder, ... }, progress = { id = rec } }
+--   { type = "tut.req", rid, op = "save", args = { id, rec = { s, t, v } } }   any page: a lesson runs in pages of other
+--                                                               addons too (the game's lessons in the grid inventory);
+--                                                               a record only decides whether a lesson shows again
+--   { type = "tut.req", rid, op = "reset", args = { id? } }   any page (F1 -> "show everything again")
+--   webui_tutorial.on_ui_choice(mode): the first-start choice of the interfaces ("web": show the intro again)
+-- Lua -> page: { type = "tut.event", name }, { type = "tut.start", id }, { type = "tut.help" }
+
+local FILE = "webui_tutorial.ltx"
+local ID = "^[%w_%.%-]+$"
+local STATES = { seen = true, done = true, skipped = true }
+
+local sources_cache = nil -- { { addon, files }, ... } of the registry as it is now
+local enabled_cache = nil
+local progress = nil      -- id -> { s, t, v }
+local again = {}          -- id -> true: the pages forget their record of these and show them again (until one starts)
+
+---------------------------------------------------------------------------------------------------------------------
+-- progress: appdata\webui_tutorial.ltx, one line per lesson: <id> = <state>,<time>,<version>
+
+local function progress_path()
+	local fs = getFS()
+	return fs and fs:update_path("$app_data_root$", FILE) or nil
+end
+
+local function load_progress()
+	if progress then return progress end
+	progress = {}
+	local path = progress_path()
+	local f = path and io.open(path, "r")
+	if not f then return progress end
+	for line in f:lines() do
+		local a = line:match("^%s*@again%s*=%s*([%w_%.%-]+)")
+		if a then again[a] = true end
+		local id, s, t, v = line:match("^%s*([%w_%.%-]+)%s*=%s*(%a+)%s*,%s*(%d+)%s*,%s*(%d+)")
+		if id and STATES[s] and #id <= 96 then progress[id] = { s = s, t = tonumber(t), v = tonumber(v) } end
+	end
+	f:close()
+	return progress
+end
+
+local function save_progress()
+	local path = progress_path()
+	local f = path and io.open(path, "w")
+	if not f then return false end
+	f:write("; webui tutorials: what the player has seen (kit/js/tutorial.js). Delete the file to see them all again.\n")
+	local ids = {}
+	for id in pairs(progress or {}) do ids[#ids + 1] = id end
+	table.sort(ids)
+	for _, id in ipairs(ids) do
+		local r = progress[id]
+		f:write(string.format("%s = %s,%d,%d\n", id, r.s, r.t or 0, r.v or 1))
+	end
+	for id in pairs(again) do f:write(string.format("@again = %s\n", id)) end
+	f:close()
+	return true
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the lessons files of the addons: [tutorial] lessons = ... in addon.ltx
+
+local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+
+local function read_tutorial_section(folder)
+	local fs = getFS()
+	if not fs then return {} end
+	local path = fs:update_path("$game_data$", "webui\\addons\\" .. folder .. "\\addon.ltx")
+	local f = path and io.open(path, "r")
+	if not f then return {} end
+	local in_sec, files = false, {}
+	for line in f:lines() do
+		line = line:gsub(";.*$", "")
+		local sec = line:match("^%s*%[([^%]]+)%]")
+		if sec then
+			in_sec = trim(sec):lower() == "tutorial"
+		elseif in_sec then
+			local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+			if k and k:lower() == "lessons" then
+				for p in v:gmatch("[^,]+") do
+					p = trim(p):gsub("\\", "/")
+					-- a file of the addon's folder: no way out of it, JSON only
+					if p ~= "" and #p <= 120 and p:match("^[%w_%-%./]+%.json$") and not p:find("%.%.") and p:sub(1, 1) ~= "/" then
+						files[#files + 1] = "addons/" .. folder .. "/" .. p
+					end
+				end
+			end
+		end
+	end
+	f:close()
+	return files
+end
+
+local function scan()
+	if sources_cache then return sources_cache, enabled_cache end
+	sources_cache, enabled_cache = {}, {}
+	local list = webui_bridge.addons and webui_bridge.addons() or {}
+	for _, a in ipairs(list) do
+		local folder = type(a) == "table" and a.folder or nil
+		local on = a and a.enabled ~= false and (a.error or "") == ""
+		if folder and on and folder:match("^[%w_%-]+$") then
+			enabled_cache[#enabled_cache + 1] = folder
+			local ok, files = pcall(read_tutorial_section, folder)
+			if ok and #files > 0 then sources_cache[#sources_cache + 1] = { addon = folder, files = files } end
+		end
+	end
+	return sources_cache, enabled_cache
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the messages of the pages
+
+local function reply(view, rid, ok, data)
+	if not rid then return end
+	if ok then webui_bridge.send(view, { type = "kit.res", rid = rid, ok = true, data = data })
+	else webui_bridge.send(view, { type = "kit.res", rid = rid, ok = false, error = { code = "E_ARGS", message = tostring(data) } }) end
+end
+
+local function sender(view)
+	if webui_bridge.source then return webui_bridge.source(view) or "" end
+	return "core"
+end
+
+local function on_message(view, m)
+	if type(m) ~= "table" or m.type ~= "tut.req" then return end
+	local args = type(m.args) == "table" and m.args or {}
+	local who = sender(view)
+	local op = m.op
+	if op == "list" then
+		local ok, sources, enabled = pcall(scan)
+		if not ok then printf("! webui_tutorial: %s", tostring(sources)); sources, enabled = {}, {} end
+		local p = load_progress()
+		local again_list = {}
+		for id in pairs(again) do again_list[#again_list + 1] = id end
+		reply(view, m.rid, true, { sources = sources, enabled = enabled, progress = p, again = again_list, from = who })
+	elseif op == "save" then
+		local id, rec = args.id, args.rec
+		if type(id) ~= "string" or #id > 96 or not id:match(ID) or type(rec) ~= "table" or not STATES[rec.s] then
+			return reply(view, m.rid, false, "bad record")
+		end
+		again[id] = nil -- a page started it: shown again as asked
+		load_progress()[id] = { s = rec.s, t = math.max(0, math.floor(tonumber(rec.t) or 0)), v = math.max(1, math.floor(tonumber(rec.v) or 1)) }
+		reply(view, m.rid, save_progress())
+	elseif op == "reset" then
+		load_progress()
+		if type(args.id) == "string" then progress[args.id] = nil else progress = {} end
+		reply(view, m.rid, save_progress())
+	else
+		reply(view, m.rid, false, "unknown op")
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- for other scripts
+
+local function each_view(view, msg)
+	if view then return webui_bridge.send(view, msg) end
+	for _, v in ipairs(webui_bridge.json_decode(webui.views()) or {}) do
+		local name = type(v) == "table" and v.name or v
+		if type(name) == "string" then webui_bridge.send(name, msg) end
+	end
+end
+
+-- an event of the game for the tutorials of a view (nil: every open view): lessons triggered by it start, steps
+-- waiting for it go on
+function event(view, name) each_view(view, { type = "tut.event", name = tostring(name) }) end
+function start(view, id) each_view(view, { type = "tut.start", id = tostring(id) }) end
+function help(view) each_view(view, { type = "tut.help" }) end
+-- forget the progress (the pages keep their localStorage copy until they reset it themselves: help -> reset)
+function reset() progress = {}; save_progress() end
+
+-- the first-start choice of the interfaces (the main menu's native dialog, scripts/webui_menu*.script) calls this:
+-- "web" - the intro of the new interface shows in the first web window, even if this profile saw it before
+function on_ui_choice(mode)
+	if mode ~= "web" then return end
+	load_progress()
+	progress["tutorial.intro"] = nil
+	again["tutorial.intro"] = true
+	save_progress()
+end
+
+function on_game_start()
+	if not webui or not webui_bridge then return end
+	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("on_webui_message", on_message)
+	RegisterScriptCallback("on_webui_event", function(view, kind)
+		-- the registry again (webui_reload, an addon switched): read the [tutorial] sections again
+		if kind == "addons" or kind == "reloaded" then sources_cache = nil; enabled_cache = nil end
+	end)
+end

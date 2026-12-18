@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "webui_textures.h" // [ext:webui] the web loading screen
 #include "../xrCDB/frustum.h"
 #include "xr_ioconsole.h"
 #include "xr_input.h"
@@ -940,6 +941,8 @@ void CLoadScreenRenderer::stop()
 	Device.seqRender.Remove(this);
 	pApp->destroy_loading_shaders();
 	b_registered = false;
+	if (g_webui_load_event) // [ext:webui] the game is on the screen: the web loading screen fades out
+		g_webui_load_event(webui_load_stop, 0, 0, nullptr, nullptr, nullptr);
 	b_need_user_input = false;
 }
 

@@ -1,0 +1,109 @@
+{
+	"lessons": [
+		{
+			"id": "barter.basics",
+			"page": "barter.main",
+			"addon": "barter",
+			"order": 10,
+			"title": {
+				"ru": "Бартер",
+				"en": "Barter"
+			},
+			"steps": [
+				{
+					"target": [
+						"@barter.mine",
+						".bt-inv"
+					],
+					"title": {
+						"ru": "Вещь на вещь",
+						"en": "Item for item"
+					},
+					"text": {
+						"ru": "Слева — ваши вещи, справа — его (и вкладка «Только сегодня» — товары дня, за деньги их не купить). **Двойной клик** или перетаскивание — вещь на стол. Положите что-нибудь.",
+						"en": "Your items on the left, his on the right (and the \"Today only\" tab - goods money can't buy). **Double-click** or drag an item onto the table. Put something there."
+					},
+					"wait": [
+						{
+							"event": "barter.add"
+						}
+					]
+				},
+				{
+					"target": [
+						"@barter.wants",
+						"@barter.mine",
+						".bt-inv"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Метки на вещах",
+						"en": "Marks on items"
+					},
+					"text": {
+						"ru": "Внизу — что он ценит и чего не возьмёт. На вещах: **×1.6** — ценит, **×0.8** — не очень нужно, **✕** — не возьмёт, **★** — товар дня.",
+						"en": "At the bottom - what he values and what he won't take. On items: **×1.6** - he values it, **×0.8** - not much use, **✕** - won't take, **★** - goods of the day."
+					}
+				},
+				{
+					"target": [
+						"@barter.offer",
+						"@barter.ask"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Стол",
+						"en": "The table"
+					},
+					"text": {
+						"ru": "«Вы отдаёте» и «Вы получаете». Двойной клик по вещи на столе — убрать.",
+						"en": "\"You give\" and \"You get\". Double-click a thing on the table to take it back."
+					}
+				},
+				{
+					"target": [
+						"@barter.balance",
+						".bt-balance",
+						".bt-scale"
+					],
+					"title": {
+						"ru": "Весы сделки",
+						"en": "The scales"
+					},
+					"text": {
+						"ru": "Маркер — ваше против его. Красная зона — откажет, жёлтая — поторгуется, зелёная — согласится, золотая — щедро. Под шкалой — его вероятный ответ.",
+						"en": "The marker is yours against his. Red - he refuses, yellow - he haggles, green - he agrees, gold - generous. Under the scale - his likely answer."
+					}
+				},
+				{
+					"target": [
+						"@barter.askhim"
+					],
+					"optional": true,
+					"title": {
+						"ru": "Спросить его",
+						"en": "Ask him"
+					},
+					"text": {
+						"ru": "«Что дашь за это?» — он сам наберёт свою сторону; «Чего хочешь?» — скажет, что из ваших вещей ему подойдёт.",
+						"en": "\"What will you give?\" - he fills his side himself; \"What do you want?\" - he names what of yours he'd take."
+					}
+				},
+				{
+					"target": [
+						"@barter.deal",
+						".bt-foot"
+					],
+					"title": {
+						"ru": "Предложить",
+						"en": "Offer"
+					},
+					"text": {
+						"ru": "«Предложить обмен» ({kbd:Enter}). Почти хватает — он сделает встречное предложение. Три отказа за день — надоест до завтра.",
+						"en": "\"Offer\" ({kbd:Enter}). Almost enough - he makes a counter-offer. Three refusals a day and he is tired of you until tomorrow."
+					}
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,141 @@
+/* [ext:webui] loading_screen, theme "zone": the game's own loading screen (ui_actor_loadgame_screen, 1024x768 units,
+   the 4:3 stage centered, the widescreen side panels at the sides) with a live level picture, WebGL fog over it,
+   dust, a smooth bar in the groove of the frame and tip cards. Animations: transform/opacity only (the compositor). */
+
+.t-zone {
+	--ink: #c9c3b0; --ink-dim: #8a8475; --ink-faint: #5f5a4f; --accent: #d6aa4c; --bar: #6e9ec8;
+	--sw: calc(50vw - 512 * var(--u));
+	background: #000; color: var(--ink);
+}
+
+/* the widescreen side panels: the 128-texel columns of ui_actor_widescreen_sidepanels over the sides */
+.t-zone .side {
+	position: absolute; top: 0; bottom: 0; width: var(--sw);
+	background: #070707 url("/tex/ui/ui_actor_widescreen_sidepanels.png") no-repeat;
+	background-size: calc(var(--sw) * 8) 133.334%;
+}
+.t-zone .side--l { left: 0; background-position: 0 0; }
+.t-zone .side--r { right: 0; background-position: calc(var(--sw) * -1) 0; }
+
+.t-zone .stage {
+	position: absolute; left: 50%; top: 50%;
+	width: calc(1024 * var(--u)); height: calc(768 * var(--u));
+	transform: translate(-50%, -50%);
+}
+.t-zone .bg {
+	position: absolute; inset: 0;
+	background: #0a0a0a url("/tex/ui/ui_actor_loadgame_screen.png") 0 0 / calc(1024 * var(--u)) calc(1024 * var(--u)) no-repeat;
+}
+
+/* the window of the frame: the level picture lives here (the native one covers the frame, we stay inside it) */
+.t-zone .win {
+	position: absolute; left: calc(15 * var(--u)); top: calc(187 * var(--u));
+	width: calc(994 * var(--u)); height: calc(369 * var(--u));
+	border-radius: calc(16 * var(--u)); overflow: hidden;
+	box-shadow: inset 0 0 calc(24 * var(--u)) #000;
+}
+.t-zone .glow {
+	position: absolute; left: 50%; top: 50%; width: calc(420 * var(--u)); height: calc(420 * var(--u));
+	margin: calc(-210 * var(--u)) 0 0 calc(-210 * var(--u));
+	background: radial-gradient(closest-side, rgba(214, 170, 76, 0.26), rgba(214, 170, 76, 0.08) 55%, transparent);
+	animation: z-breathe 3.2s ease-in-out infinite; will-change: transform, opacity;
+}
+@keyframes z-breathe { 0%, 100% { opacity: 0.35; transform: scale(0.92); } 50% { opacity: 1; transform: scale(1.06); } }
+
+.t-zone .art {
+	position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%;
+	opacity: 0; transition: opacity 1.2s ease;
+	animation: z-kenburns 42s ease-in-out infinite alternate; will-change: transform, opacity;
+}
+.t-zone .art.on { opacity: 1; }
+.t-zone .art.b { animation-delay: -21s; }
+@keyframes z-kenburns {
+	from { transform: scale(1.03) translate3d(0, 0, 0); }
+	to { transform: scale(1.13) translate3d(-2.2%, -1.6%, 0); }
+}
+.t-zone .win #fx { mix-blend-mode: screen; }
+
+.t-zone .scan {
+	position: absolute; left: 0; right: 0; top: -30%; height: 30%;
+	background: linear-gradient(transparent, rgba(255, 240, 200, 0.06) 45%, rgba(255, 240, 200, 0.10) 50%, rgba(255, 240, 200, 0.06) 55%, transparent);
+	animation: z-scan 7s linear infinite; will-change: transform;
+}
+@keyframes z-scan { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 440%, 0); } }
+.t-zone .shade {
+	position: absolute; inset: 0;
+	background: linear-gradient(90deg, rgba(0,0,0,0.72), rgba(0,0,0,0.18) 38%, transparent 60%), linear-gradient(transparent 62%, rgba(0,0,0,0.65));
+	animation: z-flicker 5.3s steps(1) infinite;
+}
+@keyframes z-flicker { 0%, 100% { opacity: 1; } 41% { opacity: 0.93; } 42% { opacity: 1; } 77% { opacity: 0.96; } 78% { opacity: 1; } }
+
+.t-zone .level {
+	position: absolute; left: calc(34 * var(--u)); top: calc(26 * var(--u)); right: 40%;
+	text-shadow: 0 1px 2px #000, 0 0 calc(10 * var(--u)) #000;
+	opacity: 0; transform: translate3d(calc(-12 * var(--u)), 0, 0); transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.t-zone .level.on { opacity: 1; transform: none; }
+.t-zone .kind { font: 600 calc(12 * var(--u)) var(--font-cond); letter-spacing: 0.32em; text-transform: uppercase; color: var(--accent); }
+.t-zone .title {
+	margin: calc(4 * var(--u)) 0 0; font: 700 calc(40 * var(--u)) / 1.05 var(--font-cond);
+	letter-spacing: 0.04em; text-transform: uppercase; color: #e9e3cf;
+}
+.t-zone .line { margin-top: calc(8 * var(--u)); max-width: calc(360 * var(--u)); font-size: calc(14 * var(--u)); line-height: 1.35; color: #c4bea9; }
+.t-zone .line:empty, .t-zone .save:empty { display: none; }
+.t-zone .save { margin-top: calc(6 * var(--u)); font-size: calc(13 * var(--u)); color: var(--ink-dim); }
+
+.t-zone .press {
+	position: absolute; left: 0; right: 0; bottom: calc(22 * var(--u)); text-align: center;
+	font: 600 calc(17 * var(--u)) var(--font-cond); letter-spacing: 0.14em; text-transform: uppercase;
+	color: #ddd6c0; text-shadow: 0 1px 2px #000, 0 0 calc(12 * var(--u)) #000; opacity: 0; visibility: hidden;
+}
+body.wait .t-zone .press { visibility: visible; animation: z-blink 1.6s ease-in-out infinite; }
+@keyframes z-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+
+.t-zone .status {
+	position: absolute; left: calc(258 * var(--u)); width: calc(510 * var(--u)); top: calc(571 * var(--u));
+	height: calc(20 * var(--u)); display: flex; align-items: center; gap: calc(8 * var(--u));
+	font: 500 calc(12.5 * var(--u)) var(--font-cond); letter-spacing: 0.06em; color: var(--ink-dim); white-space: nowrap;
+}
+.t-zone .spinner { flex: none; width: calc(15 * var(--u)); height: calc(15 * var(--u)); animation: z-spin 2.4s linear infinite; will-change: transform; }
+.t-zone .spinner .ring { fill: none; stroke: var(--accent); stroke-width: 5; opacity: 0.55; }
+.t-zone .spinner .blade, .t-zone .spinner .hub { fill: var(--accent); }
+body.wait .t-zone .spinner { animation-duration: 9s; opacity: 0.5; }
+@keyframes z-spin { to { transform: rotate(360deg); } }
+.t-zone .stage-text { flex: 1; overflow: hidden; text-overflow: ellipsis; transition: color 0.3s; }
+.t-zone .stage-text.fresh { color: #ddd6c0; transition: none; }
+.t-zone .pct { flex: none; font-variant-numeric: tabular-nums; color: var(--ink); min-width: calc(34 * var(--u)); text-align: right; }
+
+.t-zone .bar {
+	--progress: 0;
+	position: absolute; left: calc(260 * var(--u)); top: calc(598 * var(--u)); width: calc(506 * var(--u)); height: calc(5 * var(--u));
+	background: rgba(0, 0, 0, 0.55);
+}
+.t-zone .fill {
+	position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(var(--progress));
+	background: linear-gradient(90deg, #36536b, var(--bar) 70%, #a9d0ef); box-shadow: 0 0 calc(6 * var(--u)) rgba(110, 158, 200, 0.55);
+}
+.t-zone .head {
+	position: absolute; top: 50%; left: 0; width: calc(28 * var(--u)); height: calc(28 * var(--u));
+	margin: calc(-14 * var(--u)) 0 0 calc(-14 * var(--u));
+	background: radial-gradient(closest-side, rgba(200, 230, 255, 0.95), rgba(110, 158, 200, 0.35) 45%, transparent);
+	transform: translate3d(calc(var(--progress) * 506 * var(--u)), 0, 0); animation: z-pulse 1.1s ease-in-out infinite;
+}
+@keyframes z-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+body.wait .t-zone .head { animation: none; opacity: 0.4; }
+
+/* the tip cards, in the lower plate of the frame */
+.t-zone .tips { position: absolute; left: calc(212 * var(--u)); width: calc(600 * var(--u)); top: calc(626 * var(--u)); height: calc(120 * var(--u)); }
+.t-zone .tips .card { position: absolute; inset: 0; text-align: center; }
+.t-zone .tip-head { font: 600 calc(11.5 * var(--u)) var(--font-cond); letter-spacing: 0.28em; text-transform: uppercase; color: var(--accent); opacity: 0.85; }
+.t-zone .tip-text { margin-top: calc(8 * var(--u)); font-size: calc(14 * var(--u)); line-height: 1.42; color: #b9b3a0; text-shadow: 0 1px 2px #000; white-space: pre-line; }
+.t-zone .version { position: absolute; right: calc(120 * var(--u)); bottom: calc(6 * var(--u)); font: calc(10 * var(--u)) var(--font-cond); letter-spacing: 0.1em; color: var(--ink-faint); }
+
+.t-zone .dust { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.mote {
+	position: absolute; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 236, 190, 0.85), transparent);
+	animation: drift var(--d) linear infinite; animation-delay: var(--delay); will-change: transform, opacity;
+}
+@keyframes drift {
+	0% { transform: translate3d(0, 0, 0); opacity: 0; } 15% { opacity: var(--o); } 85% { opacity: var(--o); }
+	100% { transform: translate3d(var(--dx), var(--dy), 0); opacity: 0; }
+}

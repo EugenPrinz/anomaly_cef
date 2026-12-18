@@ -4,6 +4,7 @@
 ; A grid is <columns>x<rows>. A container of several grids (the pouches of a vest): grids separated by commas.
 ; Vanilla Anomaly has no such data: the inventory of the game stays one "ruck" - these grids only order it. Weight is still
 ; what limits the player; an item that fits nowhere waits in "Без места" (nothing is ever lost or dropped by the addon).
+; The containers of the world ([box]) have no size in Anomaly either: what does not fit lies under the grid.
 
 [actor]                  ; the player's own, always there
 pockets = 1x1, 1x1, 1x1, 1x1
@@ -40,6 +41,12 @@ without_outfit = none
 max        = 5
 categories = consumable, misc
 never      =             ; sections that never stack, comma-separated
+
+[box]                    ; containers of the world (stash, box, dead body) -> grid: by section, else by kind
+default      = 8x12      ; boxes and stashes
+stalker      = 8x8       ; a dead stalker
+monster      = 4x3       ; a dead mutant
+inv_backpack = 8x10      ; a stash the player made of a backpack
 
 [autoplace]              ; where a new item goes: the first of these with room (else "Без места")
 ammo       = rig, pockets, backpack

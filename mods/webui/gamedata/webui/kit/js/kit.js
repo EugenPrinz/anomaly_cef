@@ -21,12 +21,14 @@ import { tooltip, initTips, contextMenu, modal, confirm, prompt, amount, toast, 
 import { gridApi } from './ui/grid.js';
 import { game } from './game.js';
 import { tex } from './textures.js';
+import { tutorial } from './tutorial.js';
 
 export const VERSION = '1.0';
 export const bridge = bridgeMod.bridge;
-export const { signal, effect, computed, batch, store, collection, untracked, isSignal, flushSync } = state;
+export const { signal, effect, computed, batch, store, collection, untracked, isSignal, flushSync, asList } = state;
 export const { h, append, textOf, $, $$, on, clear, esc, clamp, placeAt, placeBy, glyph, fmt, gameText, gameTextPlain } = dom;
 export const { ui, define, override, extend, create } = registry;
+export { tutorial };
 export { game, tex, layers, focus, icons3d, theme, slots, slot, widget, hooks, tooltip, contextMenu, modal, confirm, prompt, amount, toast, categoryName, gridApi };
 
 let booted = null;
@@ -96,16 +98,19 @@ export async function boot(opts = {}) {
 		document.documentElement.classList.toggle('kit-hidden', !m.on);
 		document.dispatchEvent(new CustomEvent('kit:visible', { detail: !!m.on }));
 	});
+	// the lessons of this page (kit/js/tutorial.js; the page opts out with ?tutorial=off) - not awaited
+	tutorial.attach(kit, page);
 	bridge.send({ type: 'kit.ready', page: page.id, addons: page.addons });
 	return page;
 }
 
 const kit = {
 	VERSION, boot, bridge, game, tex, ui, latency: bridgeMod.latency, define, override, extend, create,
-	signal, effect, computed, batch, store, collection, untracked, isSignal, flushSync,
+	signal, effect, computed, batch, store, collection, untracked, isSignal, flushSync, asList,
 	h, append, textOf, $, $$, on, clear, esc, clamp, placeAt, placeBy, glyph, fmt, gameText, gameTextPlain,
 	layers, focus, icons3d, theme, slots, slot, widget, hooks, loadedAddons,
 	tooltip, contextMenu, modal, confirm, prompt, amount, toast, categoryName, grids: gridApi, GameError: bridgeMod.GameError,
+	tutorial,
 	get page() { return booted; },
 };
 window.kit = kit; // for DevTools and classic scripts

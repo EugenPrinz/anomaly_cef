@@ -14,6 +14,7 @@
 //     },
 //   };
 import { h } from './dom.js';
+import { asList } from './state.js';
 import * as bridge from './bridge.js';
 
 // ------------------------------------------------------------------------------------------------------------- themes
@@ -138,8 +139,9 @@ export async function loadAddons(kit, page, list = null) {
 		try { list = await bridge.request('addons', { page: page.id }, { timeout: 400 }); } catch { list = []; }
 	}
 	const out = [];
-	const fits = (pages) => !Array.isArray(pages) || pages.includes('*') || pages.includes(page.id);
-	for (const a of Array.isArray(list) ? list : []) {
+	// (Lua sends an empty list as {}: asList; no pages listed - every page)
+	const fits = (pages) => { const l = asList(pages); return !l.length || l.includes('*') || l.includes(page.id); };
+	for (const a of asList(list)) {
 		if (!a || !a.module) continue;
 		// the manifest decides before any code of the module runs: [addon] pages (absent - every page)
 		if (!fits(a.pages)) continue;
@@ -148,12 +150,12 @@ export async function loadAddons(kit, page, list = null) {
 		const href = new URL(path, location.href).href;
 		if (loaded.has(href)) continue;
 		try {
-			for (const css of a.css || []) document.head.append(h('link', { rel: 'stylesheet', href: new URL(css, href).href }));
+			for (const css of asList(a.css)) document.head.append(h('link', { rel: 'stylesheet', href: new URL(css, href).href }));
 			const mod = await import(href);
 			const def = mod.default || mod;
 			// the module may only narrow the pages down
 			if (def.pages && !fits(def.pages)) continue;
-			for (const css of def.css || []) document.head.append(h('link', { rel: 'stylesheet', href: new URL(css, href).href }));
+			for (const css of asList(def.css)) document.head.append(h('link', { rel: 'stylesheet', href: new URL(css, href).href }));
 			if (a.theme || def.theme) theme.use(new URL(a.theme || def.theme, href).href);
 			// the addon id is its folder (the registry); a module from ?addons= names itself
 			const id = a.id || def.id || href;

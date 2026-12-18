@@ -1,0 +1,23 @@
+/* task_tracker: rows in the slot hud.right of the HUD page (1080 CSS px tall) */
+.ttr { display: flex; flex-direction: column; gap: 6px; width: 340px; pointer-events: none; font-family: var(--kit-font); }
+.ttr[hidden] { display: none; }
+.ttr-row { display: flex; gap: 10px; align-items: flex-start; padding: 6px 10px 7px 8px; background: rgba(12, 14, 13, 0.62);
+	border-left: 3px solid rgba(200, 200, 200, 0.35); contain: layout paint; }
+.ttr-row.story { border-left-color: rgba(242, 231, 11, 0.8); }
+.ttr-row.active { background: rgba(28, 26, 10, 0.7); }
+.ttr-arrow { width: 22px; height: 22px; flex: none; margin-top: 2px; background: rgb(230, 220, 120);
+	clip-path: polygon(50% 0, 95% 90%, 50% 70%, 5% 90%); transition: transform 0.2s linear; }
+.ttr-arrow[hidden] { visibility: hidden; display: block; }
+.ttr-text { min-width: 0; flex: 1; }
+.ttr-title { color: rgb(235, 235, 235); font-size: 18px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+	text-shadow: 0 0 3px #000; }
+.ttr-stage { color: rgb(175, 175, 175); font-size: 15px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+	text-shadow: 0 0 3px #000; }
+.ttr-meta { color: rgb(200, 190, 140); font-size: 15px; margin-top: 2px; text-shadow: 0 0 3px #000; }
+.ttr-meta.urgent { color: rgb(240, 130, 70); }
+.ttr-mark { width: 22px; flex: none; font-style: normal; font-size: 20px; text-align: center; }
+.ttr-ended.done { border-left-color: rgb(90, 210, 90); animation: ttr-flash 1s ease-in-out 3; }
+.ttr-ended.done .ttr-mark { color: rgb(90, 210, 90); }
+.ttr-ended.fail { border-left-color: rgb(230, 70, 60); animation: ttr-flash 1s ease-in-out 3; }
+.ttr-ended.fail .ttr-mark { color: rgb(230, 70, 60); }
+@keyframes ttr-flash { 50% { background: rgba(60, 60, 40, 0.85); } }

@@ -61,6 +61,7 @@ function dispatch(m) {
 		try { m = JSON.parse(m); } catch { m = { type: 'text', text: m }; }
 	}
 	if (!m || typeof m !== 'object') return;
+	hear();
 	if (log) console.debug('webui <-', m);
 	// a call waits for the player (a question of a dangerous permission): keep its promise longer
 	if (m.type === 'kit.wait' && pending.has(m.rid)) {
@@ -160,16 +161,31 @@ export function toError(e, fn) {
 }
 
 // a message with a request id -> Promise of the kit.res with that id
+// Until Lua has said anything to this page, its calls do not time out (a page that boots while the level loads gets
+// its answers when the game runs its scripts again, which can take longer than any timeout); after BOOT_MS of silence
+// they fail all the same. From the first message on, each call has its own timeout.
+const BOOT_MS = 60000;
+let heard = false;
+const unheard = []; // { id, start } of calls sent before Lua said anything
+function hear() {
+	if (heard) return;
+	heard = true;
+	for (const u of unheard.splice(0)) u.start();
+}
 export function rpc(msg, { timeout = 5000, what = msg.type } = {}) {
 	const id = ++rid;
 	return new Promise((resolve, reject) => {
 		if (!inGame && !mockFn) { reject(new GameError('E_OFFLINE', `${what}: no game`, what)); return; }
-		const timer = setTimeout(() => {
+		const fail = (ms) => () => {
 			pending.delete(id);
-			reject(new GameError('E_TIMEOUT', `${what}: no answer in ${timeout} ms`, what));
-		}, timeout);
+			reject(new GameError('E_TIMEOUT', `${what}: no answer in ${ms} ms`, what));
+		};
 		const sent = send({ ...msg, rid: id });
-		pending.set(id, { resolve, reject, timer, what, sentAt: sent.ts });
+		const p = { resolve, reject, timer: 0, what, sentAt: sent.ts };
+		pending.set(id, p);
+		if (heard || !inGame) { p.timer = setTimeout(fail(timeout), timeout); return; }
+		p.timer = setTimeout(fail(BOOT_MS), BOOT_MS);
+		unheard.push({ id, start: () => { if (!pending.has(id)) return; clearTimeout(p.timer); p.timer = setTimeout(fail(timeout), timeout); } });
 	});
 }
 

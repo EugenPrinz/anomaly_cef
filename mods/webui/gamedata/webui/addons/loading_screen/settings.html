@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- [ext:webui] loading_screen: the settings window (addon.ltx [windows] loading_screen.settings): the theme of the
+     loading screen, the WebGL effects, the addon's own tips; a live preview of the theme (index.html?demo in a frame).
+     Saved in localStorage of https://webui.local/ - the loading page reads it at the start of each load. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="webui-themes" content="off">
+<title>Loading screen settings</title>
+<link rel="stylesheet" href="settings.css">
+<script type="module" src="settings.js"></script>
+</head>
+<body>
+<div class="win">
+	<header><h1 id="h"></h1><button id="close" type="button">&#10005;</button></header>
+	<div class="cols">
+		<div class="left">
+			<div class="label" id="l-theme"></div>
+			<div id="themes"></div>
+			<label class="opt"><input type="checkbox" id="fx"><span id="l-fx"></span></label>
+			<label class="opt"><input type="checkbox" id="tips"><span id="l-tips"></span></label>
+			<div class="note" id="note"></div>
+		</div>
+		<div class="right">
+			<div class="label" id="l-preview"></div>
+			<div class="frame"><iframe id="preview" title="preview"></iframe></div>
+		</div>
+	</div>
+</div>
+</body>
+</html>

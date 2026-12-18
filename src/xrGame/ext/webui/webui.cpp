@@ -30,6 +30,8 @@
 #include "pch_script.h"
 #include "webui_hooks.h"
 #include "webui_backend.h"
+#include "webui_fx.h"
+#include "webui_anchors.h"
 #include "../../ui_defs.h"
 #include "../../ui/UIDialogWnd.h"
 #include "../../UIDialogHolder.h"
@@ -47,7 +49,15 @@
 #include "../../../Include/xrRender/RenderVisual.h"
 #include "../../../Include/xrRender/Kinematics.h"
 #include "../../../xrEngine/Render.h"
+#include "../../../xrEngine/x_ray.h"
 #include "../../ui/xrUIXmlParser.h"
+#include "../../Actor.h"
+#include "../../alife_registry_wrappers.h"
+#include "../../game_news.h"
+#include "../../date_time.h"
+#include "../../string_table.h"
+#include "../../ui/UITalkWnd.h"
+#include "../../UIGameCustom.h"
 
 #include <wincodec.h>
 #pragma comment(lib, "windowscodecs.lib")
@@ -67,6 +77,8 @@
 using namespace ::luabind;
 
 CDialogHolder* CurrentDialogHolder(); // HUDManager.cpp: the main menu when it is shown, else the UI of the game
+
+extern ENGINE_API BOOL g_appLoaded; // x_ray.cpp: the loader is done
 
 namespace webui
 {
@@ -99,18 +111,28 @@ namespace
 	{
 		double		models = 0, textures = 0, lua = 0, draw = 0;
 		unsigned	nmodels = 0, nlua = 0;
+		double		lua_max = 0;		// the slowest Lua call of the frame
+		std::string	lua_max_what;		// "message inv", "event hud/loaded", ...
 	};
 	frame_prof g_prof;
 
-	// a Lua call timed into g_prof
+	// a Lua call timed into g_prof: what - the kind of the call, view - whose
 	struct lua_timing
 	{
 		CTimer t;
-		lua_timing() { t.Start(); }
+		const char* what;
+		const std::string& view;
+		lua_timing(const char* what_, const std::string& view_) : what(what_), view(view_) { t.Start(); }
 		~lua_timing()
 		{
-			g_prof.lua += t.GetElapsed_sec() * 1000.0;
+			const double ms = t.GetElapsed_sec() * 1000.0;
+			g_prof.lua += ms;
 			++g_prof.nlua;
+			if (ms > g_prof.lua_max)
+			{
+				g_prof.lua_max = ms;
+				g_prof.lua_max_what = std::string(what) + " " + view;
+			}
 		}
 	};
 
@@ -167,6 +189,7 @@ namespace
 		float			x = 0.f, y = 0.f, w = 0.f, h = 0.f;	// the cell, fractions of the screen
 		float			hd = 0.f, pt = 0.f, bk = 0.f;		// heading, pitch, bank, degrees
 		float			light = 1.f;						// the key light (the hovered cell: more)
+		float			cx = 0.f, cy = 0.f, cw = 0.f, ch = 0.f;	// the clip (its scroll area), fractions; cw 0 - none
 		bool			loading = false;	// queued: the model loads in a later frame (a few ms a frame)
 		bool			auto_orient = false;// turned by its box (preview_auto): long side along the cell, thin to the eye
 		float			tilt_p = 0.f, tilt_y = 0.f;	// degrees, after the auto turn
@@ -178,6 +201,29 @@ namespace
 
 	struct view_state
 	{
+		int			fps_addon = 0;	// [addon] fps of the addon of its page (0 - the default)
+		int			fps_lua = 0;	// webui.frame_rate (0 - none: the addon's or the default)
+		bool		pending = false;// opened while CEF starts: its browser is made when CEF is up
+		bool		hidden = false;	// webui.hidden: no frames painted (anchors not sent)
+		bool		keep_esc = false;// webui.keep_esc: Esc goes to the page only, the focus stays
+		bool		typing = false;	// webui.typing: the page says a text field of it has the focus
+		// webui.world_surface: the page is on a model in the world - the world point of its pixel (0,0) and the vectors
+		// to (w,0) and (0,h); focused, the mouse goes to it by a ray from the camera through the cursor
+		// webui.pin: cells of the page drawn at anchors of the view (webui.anchors) in the same game frame; the atlas -
+		// the part of the page with the pinned cards, not drawn in place (CSS px)
+		struct pin_t
+		{
+			float	x = 0.f, y = 0.f, w = 0.f, h = 0.f;	// the cell, CSS px
+			float	ax = 0.5f, ay = 1.f;				// its point that goes to the anchor (fractions of the cell)
+			float	ref_dist = 0.f;						// > 0: scaled by ref_dist / distance (0.35..1.5)
+		};
+		std::map<std::string, pin_t> pins;			// anchor key (UTF-8) -> its cell
+		bool		has_atlas = false;
+		float		atlas_x = 0.f, atlas_y = 0.f, atlas_w = 0.f, atlas_h = 0.f;
+		bool		world = false;
+		Fvector		w_origin = {0.f, 0.f, 0.f}, w_du = {0.f, 0.f, 0.f}, w_dv = {0.f, 0.f, 0.f};
+		bool		w_hit = false;	// the last ray: on the page
+		float		w_u = 0.f, w_v = 0.f;
 		bool		screen = false;	// follows the size of the screen
 		int			w = 0, h = 0;	// pixels
 		float		scale = 1.f;	// pixels per CSS pixel
@@ -197,12 +243,14 @@ namespace
 		ui_shader	preview_shader;	// hud\default with the preview target
 	};
 
-	enum init_state { not_tried, working, failed };
+	enum init_state { not_tried, starting, working, failed }; // starting: CEF starts on its own thread
 	init_state										g_state = not_tried;
 	std::string										g_error;
 	std::map<std::string, std::unique_ptr<view_state>>	g_views;
 	std::string										g_focused;	// the view that holds the input
-	const char	kWarmView[] = "webui-warm";	// the hidden page that brings the page process up (preload)
+	const char	kWarmView[] = "webui-warm";
+	const char	kLoadView[] = "webui-loading";
+	const char	kTalkView[] = "talk";	// the web talk window (window id "talk"), hidden between talks	// the web loading screen (window id "loading"), hidden between loads	// the hidden page that brings the page process up (preload)
 	double		g_init_done_ms = 0;
 
 	// --- strings
@@ -384,7 +432,7 @@ namespace
 	{
 		if (g_no_lua)
 			return;
-		lua_timing timing;
+		lua_timing timing("message", view);
 		::luabind::functor<void> f;
 		if (ai().script_engine().functor("webui_bridge.on_message", f))
 			f(view.c_str(), utf8_to_game(data).c_str(), seq, source.c_str());
@@ -406,14 +454,15 @@ namespace
 	{
 		if (g_no_lua)
 			return;
-		lua_timing timing;
+		const std::string what = view + "/" + kind;
+		lua_timing timing("event", what);
 		::luabind::functor<void> f;
 		if (ai().script_engine().functor("webui_bridge.on_event", f))
 			f(view.c_str(), kind, utf8_to_game(data).c_str());
 	}
 	void lua_frame(const std::string& view, unsigned seq)
 	{
-		lua_timing timing;
+		lua_timing timing("frame", view);
 		::luabind::functor<void> f;
 		if (ai().script_engine().functor("webui_bridge.on_frame", f))
 			f(view.c_str(), seq);
@@ -430,13 +479,71 @@ namespace
 			v.shader->create("hud\\default", texture_name(name).c_str());
 		const float W = float(Device.dwWidth), H = float(Device.dwHeight);
 		const u32 c = 0xffffffff;
-		UIRender->StartPrimitive(6, IUIRender::ptTriList, IUIRender::pttTL);
-		UIRender->PushPoint(0.f, 0.f, 0.f, c, 0.f, 0.f);
-		UIRender->PushPoint(W, 0.f, 0.f, c, 1.f, 0.f);
-		UIRender->PushPoint(W, H, 0.f, c, 1.f, 1.f);
-		UIRender->PushPoint(0.f, 0.f, 0.f, c, 0.f, 0.f);
-		UIRender->PushPoint(W, H, 0.f, c, 1.f, 1.f);
-		UIRender->PushPoint(0.f, H, 0.f, c, 0.f, 1.f);
+		if (!v.has_atlas && v.pins.empty())
+		{
+			UIRender->StartPrimitive(6, IUIRender::ptTriList, IUIRender::pttTL);
+			UIRender->PushPoint(0.f, 0.f, 0.f, c, 0.f, 0.f);
+			UIRender->PushPoint(W, 0.f, 0.f, c, 1.f, 0.f);
+			UIRender->PushPoint(W, H, 0.f, c, 1.f, 1.f);
+			UIRender->PushPoint(0.f, 0.f, 0.f, c, 0.f, 0.f);
+			UIRender->PushPoint(W, H, 0.f, c, 1.f, 1.f);
+			UIRender->PushPoint(0.f, H, 0.f, c, 0.f, 1.f);
+			UIRender->SetShader(*v.shader);
+			UIRender->FlushPrimitive();
+			return;
+		}
+		// the page without its atlas (four bands around it), then the pinned cells at their anchors
+		const float cw = _max(1.f, float(v.w) / v.scale), ch = _max(1.f, float(v.h) / v.scale);
+		struct quad
+		{
+			float x0, y0, x1, y1;	// screen px
+			float u0, v0, u1, v1;
+		};
+		std::vector<quad> quads;
+		auto band = [&](float u0, float v0, float u1, float v1) {
+			if (u1 > u0 && v1 > v0)
+				quads.push_back({u0 * W, v0 * H, u1 * W, v1 * H, u0, v0, u1, v1});
+		};
+		if (v.has_atlas)
+		{
+			const float a0 = clampr(v.atlas_x / cw, 0.f, 1.f), b0 = clampr(v.atlas_y / ch, 0.f, 1.f);
+			const float a1 = clampr((v.atlas_x + v.atlas_w) / cw, 0.f, 1.f), b1 = clampr((v.atlas_y + v.atlas_h) / ch, 0.f, 1.f);
+			band(0.f, 0.f, 1.f, b0);	// above
+			band(0.f, b1, 1.f, 1.f);	// below
+			band(0.f, b0, a0, b1);		// left
+			band(a1, b0, 1.f, b1);		// right
+		}
+		else
+			band(0.f, 0.f, 1.f, 1.f);
+		const float sx = W / cw, sy = H / ch; // CSS px -> screen px
+		for (const auto& it : v.pins)
+		{
+			float ax, ay, dist;
+			int flags;
+			if (!webui_anchors::get(name, it.first, ax, ay, dist, flags))
+				continue;
+			if (!(flags & 1) || !(flags & 2) || (flags & 4))
+				continue; // off the screen, hidden, gone
+			const auto& p = it.second;
+			float k = 1.f;
+			if (p.ref_dist > 0.f && dist > 0.01f)
+				k = clampr(p.ref_dist / dist, 0.35f, 1.5f);
+			const float dw = p.w * sx * k, dh = p.h * sy * k;
+			const float x0 = ax * sx - p.ax * dw, y0 = ay * sy - p.ay * dh;
+			quads.push_back({x0, y0, x0 + dw, y0 + dh, p.x / cw, p.y / ch, (p.x + p.w) / cw, (p.y + p.h) / ch});
+		}
+		if (quads.empty())
+			return;
+		UIRender->StartPrimitive(u32(quads.size() * 6), IUIRender::ptTriList, IUIRender::pttTL);
+		for (const quad& q : quads)
+		{
+			UIRender->PushPoint(q.x0, q.y0, 0.f, c, q.u0, q.v0);
+			UIRender->PushPoint(q.x1, q.y0, 0.f, c, q.u1, q.v0);
+			UIRender->PushPoint(q.x1, q.y1, 0.f, c, q.u1, q.v1);
+			UIRender->PushPoint(q.x0, q.y0, 0.f, c, q.u0, q.v0);
+			UIRender->PushPoint(q.x1, q.y1, 0.f, c, q.u1, q.v1);
+			UIRender->PushPoint(q.x0, q.y1, 0.f, c, q.u0, q.v1);
+		}
 		UIRender->SetShader(*v.shader);
 		UIRender->FlushPrimitive();
 	}
@@ -500,6 +607,53 @@ namespace
 
 	// the dialog that gives the input of the game to the focused view; draws that view itself (over the game UI, or
 	// over the main menu: it goes to the holder of the dialogs that is shown, CurrentDialogHolder())
+	bool talk_escape();
+
+	std::string g_pda_view; // webui.pda_screen: the view on the 3D PDA's screen (never drawn over the screen)
+
+	// the cursor (UI coordinates) on a view on a model: a ray from the camera through it on the plane of the page;
+	// true - on the page, px/py its CSS pixel
+	bool world_map(view_state& v, float x, float y, int& px, int& py)
+	{
+		v.w_hit = false;
+		const float nx = x / UI_BASE_WIDTH * 2.f - 1.f, ny = 1.f - y / UI_BASE_HEIGHT * 2.f;
+		if (fis_zero(Device.mProject._11) || fis_zero(Device.mProject._22))
+			return false;
+		Fvector dv_cam;
+		dv_cam.set(nx / Device.mProject._11, ny / Device.mProject._22, 1.f);
+		Fvector dir;
+		Device.mInvView.transform_dir(dir, dv_cam);
+		dir.normalize_safe();
+		const Fvector& cam = Device.vCameraPosition;
+		Fvector n;
+		n.crossproduct(v.w_du, v.w_dv);
+		const float denom = dir.dotproduct(n);
+		if (_abs(denom) < 1e-8f)
+			return false;
+		Fvector to;
+		to.sub(v.w_origin, cam);
+		const float t = to.dotproduct(n) / denom;
+		if (t <= 0.f)
+			return false; // behind the camera
+		Fvector hit, r;
+		hit.mad(cam, dir, t);
+		r.sub(hit, v.w_origin);
+		// r = u * du + v * dv (du, dv not necessarily orthogonal)
+		const float a = v.w_du.dotproduct(v.w_du), b = v.w_du.dotproduct(v.w_dv), c = v.w_dv.dotproduct(v.w_dv);
+		const float d1 = r.dotproduct(v.w_du), d2 = r.dotproduct(v.w_dv);
+		const float det = a * c - b * b;
+		if (_abs(det) < 1e-12f)
+			return false;
+		const float u = (d1 * c - d2 * b) / det, w = (d2 * a - d1 * b) / det;
+		v.w_u = u, v.w_v = w;
+		if (u < 0.f || u > 1.f || w < 0.f || w > 1.f)
+			return false;
+		v.w_hit = true;
+		px = iFloor(u * float(v.w) / v.scale);
+		py = iFloor(w * float(v.h) / v.scale);
+		return true;
+	}
+
 	class web_dialog : public CUIDialogWnd
 	{
 	public:
@@ -519,7 +673,8 @@ namespace
 			if (in_main_menu())
 				return; // menu_render draws it there
 			if (view_state* v = find(view))
-				draw_view(view, *v);
+				if (!v->world && view != g_pda_view) // on a model in the world / the PDA: the model shows it
+					draw_view(view, *v);
 		}
 
 		void Update() override
@@ -543,10 +698,26 @@ namespace
 			view_state* v = find(view);
 			if (!v)
 				return true;
-			const int cx = iFloor(x / UI_BASE_WIDTH * (float(v->w) / v->scale));
-			const int cy = iFloor(y / UI_BASE_HEIGHT * (float(v->h) / v->scale));
+			int cx = iFloor(x / UI_BASE_WIDTH * (float(v->w) / v->scale));
+			int cy = iFloor(y / UI_BASE_HEIGHT * (float(v->h) / v->scale));
 			const int mods = key_mods() | m_buttons;
 			using namespace webui_backend;
+			if (v->world && !world_map(*v, x, y, cx, cy))
+			{
+				// off the page (or behind): the page hears the mouse leave; a press there is dropped, a release still
+				// goes (where the mouse left), so a held button is not stuck
+				if (action == WINDOW_MOUSE_MOVE)
+					mouse_move(view, -1, -1, mods, true);
+				else if (action == WINDOW_LBUTTON_UP || action == WINDOW_RBUTTON_UP || action == WINDOW_CBUTTON_UP)
+				{
+					cx = m_world_x, cy = m_world_y;
+					goto deliver;
+				}
+				return true;
+			}
+			if (v->world)
+				m_world_x = cx, m_world_y = cy;
+		deliver:
 			switch (action)
 			{
 			case WINDOW_MOUSE_MOVE:			mouse_move(view, cx, cy, mods, false); break;
@@ -570,7 +741,10 @@ namespace
 				press(dik);
 				m_repeat_dik = is_modifier(dik) ? 0 : dik;
 				m_repeat_at = Device.dwTimeContinual + 400;
-				if (dik == DIK_ESCAPE)
+				view_state* vs = find(view);
+				if (dik == DIK_ESCAPE && view == kTalkView && talk_escape())
+					; // the talk: as kQUIT (closed if it may be broken, else the focus stays)
+				else if (dik == DIK_ESCAPE && !(vs && vs->keep_esc))
 					release_focus(); // Esc gives the input back to the game (the page hears it too)
 			}
 			else if (action == WINDOW_KEY_RELEASED)
@@ -586,6 +760,8 @@ namespace
 		}
 
 		bool OnKeyboardHold(int) override { return true; }
+
+		int m_world_x = 0, m_world_y = 0; // the last point on a page on a model
 
 		void reset_input()
 		{
@@ -649,12 +825,18 @@ namespace
 	// the views over the main menu (webui.menu) and, in the menu, the focused one: drawn after the main menu in the
 	// render sequence, as the console and the cursor (Device.seqRender: 4 - the menu, 3 here, 2 - the cursor). The list
 	// of dialogs of the main menu is not drawn in all its render paths, this is
+	// the frame the main menu renders the scene for a save's thumbnail: no page over it
+	bool save_shot_frame()
+	{
+		return MainMenu() && MainMenu()->IsActive() && !MainMenu()->CanSkipSceneRendering();
+	}
+
 	class menu_render : public pureRender
 	{
 	public:
 		void _BCL OnRender() override
 		{
-			if (g_state != working || !in_main_menu())
+			if (g_state != working || !in_main_menu() || save_shot_frame())
 				return;
 			for (auto& it : g_views)
 				if (it.second->menu && it.first != g_focused)
@@ -682,13 +864,41 @@ namespace
 		lua_event(view, "blur", "");
 	}
 
+	// a view asked the focus while CEF started (its browser not made yet): it gets it when it is made; meanwhile the
+	// game keeps the input (a focus dialog over nothing froze the native menu)
+	std::string g_focus_wanted;
+
 	void set_focus(const std::string& name)
 	{
-		if (g_focused == name || !find(name) || !shown_holder())
+		view_state* fv = find(name);
+		if (fv && fv->pending)
+		{
+			g_focus_wanted = name;
 			return;
+		}
+		if (g_focused == name || !fv || !shown_holder())
+			return;
+		g_focus_wanted.clear();
 		release_focus();
 		if (!g_dialog)
 			g_dialog = xr_new<web_dialog>();
+		// still "shown" but not in the holder that is shown now (a holder gone or left: a level loaded, the main menu
+		// closed): ShowDialog would do nothing and no focused view would ever be drawn again
+		if (g_dialog->IsShown())
+		{
+			if (g_dialog->GetHolder() && g_dialog->GetHolder() == shown_holder())
+				g_dialog->HideDialog();
+			else
+			{
+				static bool told = false;
+				if (!told)
+					Msg("~ webui: the focus dialog was left shown in a holder that is gone: reset");
+				told = true;
+				g_dialog->Show(false);
+				g_dialog->SetHolder(nullptr);
+			}
+		}
+		g_dialog->Enable(true); // a hidden dialog is disabled by its holder, showing it again does not enable it
 		g_dialog->view = name;
 		g_dialog->reset_input();
 		g_focused = name;
@@ -703,8 +913,16 @@ namespace
 	extern double g_stats_from;
 	double now_ms();
 
+	// the web page on the 3D PDA's screen (webui.pda_screen): drawn by Level.cpp into the PDA's target instead of the
+	// native window, the native window's mouse and keys go to it through a focus dialog that is never shown
+	web_dialog*	g_pda_input = nullptr;
+
 	void close_view(const std::string& name)
 	{
+		if (name == g_pda_view)
+			g_pda_view.clear();
+		if (g_focus_wanted == name)
+			g_focus_wanted.clear();
 		if (g_focused == name)
 			release_focus();
 		// its numbers since the last webui_stats, for the next one (the warm-up view is not worth it)
@@ -715,6 +933,8 @@ namespace
 			view_stat_lines(name, mark.c_str(), *vit->second, _max(1.0, now_ms() - g_stats_from) / 1000.0, true,
 							g_closed_stats);
 		}
+		webui_fx::clear_view(name); // its post-process, displacement, shake
+		webui_anchors::clear(name);
 		webui_backend::destroy(name);
 		g_views.erase(name);
 	}
@@ -771,9 +991,41 @@ namespace
 		std::vector<std::string> windows;	// the window ids its [windows] gives pages for (won or lost)
 		std::vector<std::string> hud;		// the view names of its [hud] widgets
 		std::string	description;	// [addon] description
+		int			fps = 0;		// [addon] fps: the frame rate of its pages (0 - the default)
+		struct dialog_t
+		{
+			std::string	name, text, answer, window, who;	// text, answer: cp1251 (the manifest is UTF-8)
+			float		reach = 6.f;
+		};
+		std::vector<dialog_t> dialogs;	// [dialog] ("main") and [dialog:<name>]: a phrase that opens a window
 		bool		enabled = true;	// the player's switch (webui_addon): off - listed, nothing of it loaded
+		bool		builtin = false;// shipped with the mod (kBuiltinAddons): may declare the built-in-only permissions
 		std::string	error;		// why it is off, "" - it works
 	};
+
+	// the addons shipped with the mod: the game's own pages (the main menu, the PDA, the tutorial). Trusted by their folder
+	// here, never by their manifest ([addon] builtin = 1 alone gives nothing: any addon could write it). They get
+	// exactly the permissions they declare, and only they may declare the built-in-only ones; the player may switch
+	// them off (the native windows come back), the menu never offers to remove them
+	const char* const kBuiltinAddons[] = {"menu", "pda", "tutorial"};
+	// what only a built-in addon may declare (on when declared, never asked, not the player's switch)
+	const char* const kBuiltinOnly[] = {"addons.manage", "addons.host", "ui.windows", "tasks.write",
+										"options.write", "saves.write", "game.control", "map.write", "map.actions"};
+
+	bool is_builtin_folder(const std::string& folder)
+	{
+		for (const char* b : kBuiltinAddons)
+			if (folder == b)
+				return true;
+		return false;
+	}
+	bool is_builtin_only(const std::string& p)
+	{
+		for (const char* b : kBuiltinOnly)
+			if (p == b)
+				return true;
+		return false;
+	}
 
 	// the addons the player switched off (webui_addon <folder> off; on is the default), saved in user.ltx
 	std::set<std::string>	g_addon_off;
@@ -863,6 +1115,81 @@ namespace
 		return std::make_unique<CInifile>(&r, path.c_str());
 	}
 
+	// the values of a manifest as written: the ini parser of the engine drops the spaces outside quotes ("Grid
+	// inventory" -> "Gridinventory"), so the texts (name, description, dialog phrases) are read here.
+	// section (lower case) -> key (lower case) -> value (trimmed, one pair of quotes taken off, a ; comment cut)
+	typedef std::map<std::string, std::map<std::string, std::string>> manifest_texts;
+	manifest_texts read_manifest_texts(const std::string& path)
+	{
+		manifest_texts out;
+		HANDLE f = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+							   0, nullptr);
+		if (f == INVALID_HANDLE_VALUE)
+			return out;
+		std::string data;
+		LARGE_INTEGER size;
+		if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < (1 << 20))
+		{
+			data.resize(size_t(size.QuadPart));
+			DWORD got = 0;
+			if (!ReadFile(f, &data[0], DWORD(data.size()), &got, nullptr))
+				got = 0;
+			data.resize(got);
+		}
+		CloseHandle(f);
+		std::string section;
+		size_t pos = 0;
+		while (pos < data.size())
+		{
+			size_t end = data.find('\n', pos);
+			if (end == std::string::npos)
+				end = data.size();
+			std::string line = data.substr(pos, end - pos);
+			pos = end + 1;
+			// a ; comment, not inside quotes
+			bool quoted = false;
+			for (size_t i = 0; i < line.size(); ++i)
+			{
+				if (line[i] == '"')
+					quoted = !quoted;
+				else if (line[i] == ';' && !quoted)
+				{
+					line.erase(i);
+					break;
+				}
+			}
+			line = trim(line);
+			if (line.size() >= 3 && (unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB &&
+				(unsigned char)line[2] == 0xBF)
+				line = trim(line.substr(3)); // a BOM
+			if (line.empty())
+				continue;
+			if (line[0] == '[')
+			{
+				const size_t close = line.find(']');
+				section = close == std::string::npos ? std::string() : lower(trim(line.substr(1, close - 1)));
+				continue;
+			}
+			const size_t eq = line.find('=');
+			if (eq == std::string::npos || section.empty())
+				continue;
+			std::string value = trim(line.substr(eq + 1));
+			if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+				value = value.substr(1, value.size() - 2);
+			out[section][lower(trim(line.substr(0, eq)))] = value;
+		}
+		return out;
+	}
+
+	std::string manifest_text(const manifest_texts& t, const std::string& section, const char* key)
+	{
+		auto s = t.find(section);
+		if (s == t.end())
+			return std::string();
+		auto k = s->second.find(key);
+		return k == s->second.end() ? std::string() : k->second;
+	}
+
 	// a domain name: labels of [a-z0-9-], two or more, not all digits at the end (no IP), not localhost
 	bool valid_host(const std::string& h)
 	{
@@ -909,6 +1236,7 @@ namespace
 			a.folder = lower(fd.cFileName);
 			a.name = a.folder;
 			a.enabled = !g_addon_off.count(a.folder);
+			a.builtin = is_builtin_folder(a.folder);
 			std::unique_ptr<CInifile> man = read_manifest(manifest);
 			if (!man)
 				continue;
@@ -919,11 +1247,14 @@ namespace
 					return ini.line_exist("addon", key) ? trim(ini.r_string("addon", key) ? ini.r_string("addon", key) : "")
 														: std::string();
 				};
-				if (!str("name").empty())
-					a.name = str("name");
-				a.version = str("version");
-				a.author = str("author");
-				a.description = utf8_to_game(str("description"));
+				const manifest_texts texts = read_manifest_texts(manifest);
+				auto text = [&](LPCSTR key) { return manifest_text(texts, "addon", key); };
+				if (!text("name").empty())
+					a.name = text("name");
+				a.version = text("version");
+				a.author = text("author");
+				a.description = utf8_to_game(text("description"));
+				a.fps = atoi(str("fps").c_str());
 				// addon.ltx is UTF-8 (a page and the docs say so): Lua and the log want the code page of the game
 				a.name = utf8_to_game(a.name);
 				a.version = utf8_to_game(a.version);
@@ -938,8 +1269,20 @@ namespace
 					a.pages.push_back(lower(pg));
 				for (const std::string& c : split_list(str("css")))
 					a.css.push_back(addon_path(a, c));
+				if (atoi(str("builtin").c_str()) && !a.builtin)
+					Msg("! webui: the addon [%s] says builtin = 1: only the addons shipped with the mod are (it is an "
+						"ordinary addon)", a.folder.c_str());
 				for (const std::string& pm : split_list(str("permissions")))
-					a.permissions.push_back(lower(pm));
+				{
+					const std::string perm = lower(pm);
+					if (is_builtin_only(perm) && !a.builtin)
+					{
+						Msg("! webui: the addon [%s] may not have %s (the built-in addons only): refused", a.folder.c_str(),
+							perm.c_str());
+						continue;
+					}
+					a.permissions.push_back(perm);
+				}
 				for (const std::string& h : split_list(str("hosts")))
 				{
 					const std::string host = lower(h);
@@ -952,6 +1295,37 @@ namespace
 			}
 			else
 				a.error = "no [addon] section";
+			// the talk phrases that open a window of the addon (the kit's DXML script adds them to the dialogs)
+			for (const auto& sect : ini.sections())
+			{
+				const std::string sn = lower(sect.Name.c_str());
+				if (sn != "dialog" && sn.rfind("dialog:", 0) != 0)
+					continue;
+				auto val = [&](LPCSTR key) {
+					return ini.line_exist(sect.Name, key) && ini.r_string(sect.Name, key)
+							   ? trim(ini.r_string(sect.Name, key))
+							   : std::string();
+				};
+				const manifest_texts texts = read_manifest_texts(manifest); // the phrases with their spaces
+				auto text = [&](LPCSTR key) { return manifest_text(texts, sn, key); };
+				addon_t::dialog_t d;
+				d.name = sn == "dialog" ? "main" : sn.substr(7);
+				d.text = utf8_to_game(text("text"));
+				d.answer = utf8_to_game(text("answer"));
+				d.window = lower(val("window"));
+				d.who = lower(val("who"));
+				if (d.who != "stalker" && d.who != "trader" && d.who != "any")
+					d.who = "stalker";
+				const std::string reach = val("reach");
+				d.reach = reach.empty() ? 6.f : clampr(float(atof(reach.c_str())), 1.f, 50.f);
+				if (d.name.empty() || d.name.size() > 48 || d.text.empty() || window_id(d.window.c_str()).empty())
+				{
+					Msg("! webui: the addon [%s]: [%s] needs text and a window id", a.folder.c_str(), sect.Name.c_str());
+					continue;
+				}
+				if (a.dialogs.size() < 16)
+					a.dialogs.push_back(d);
+			}
 			if (a.folder == "core")
 				a.error = "the name \"core\" is reserved for the pages of the game";
 			else if (a.requires > kApiVersion)
@@ -999,7 +1373,7 @@ namespace
 	// player can switch off per addon (webui_permission), and "network" is off until the player switches it on
 	const char* const kReadPermissions[] = {"game.read", "actor.read", "inventory.read", "world.read"};
 	const char* const kDangerous[] = {"inventory.write", "money.write", "actor.write", "spawn", "world.write",
-									  "network"};
+									  "relations.write", "network"};
 	enum perm_switch { perm_off = 0, perm_on = 1, perm_ask = 2 };
 	std::map<std::string, std::map<std::string, int>> g_perm_switch; // addon -> permission -> perm_switch (the player's)
 
@@ -1040,6 +1414,8 @@ namespace
 			return "on";
 		if (std::find(a->permissions.begin(), a->permissions.end(), perm) == a->permissions.end())
 			return "undeclared";
+		if (is_builtin_only(perm))
+			return a->builtin ? "on" : "undeclared"; // never asked, not the player's switch
 		auto sw = g_perm_switch.find(addon);
 		if (sw != g_perm_switch.end())
 		{
@@ -1583,6 +1959,8 @@ namespace
 		return low == "tex-regions.json" || low.rfind("tex-region/", 0) == 0;
 	}
 
+	bool save_thumb_file(const std::string& path, std::string& name, std::string& key);
+
 	// a request -> a job for the worker (the file and the rect): 200, or a status to answer now
 	int resolve_texture(const std::string& path, tex_job& job)
 	{
@@ -1603,7 +1981,13 @@ namespace
 			return 404;
 		job.path = path;
 		const std::string low = lower(path);
-		if (low.rfind("tex/", 0) == 0)
+		if (low.rfind("save-thumb/", 0) == 0)
+		{
+			std::string name;
+			if (!save_thumb_file(path, name, job.file))
+				return 404;
+		}
+		else if (low.rfind("tex/", 0) == 0)
 		{
 			if (!texture_path(path.substr(4), job.file))
 				return 404;
@@ -1636,10 +2020,47 @@ namespace
 		return 200;
 	}
 
+	// the thumbnail of a save: save-thumb/<name>.png (the name URL-encoded UTF-8) -> "$game_saves$\\<name>.dds" in the
+	// code page of the game; no separators, no "..". The worker's key has the file's time: a save written again under
+	// the same name is decoded again (and the answer is never cached by the path)
+	bool save_thumb_file(const std::string& path, std::string& name, std::string& key)
+	{
+		std::string enc = path.substr(11);
+		if (enc.size() > 4 && lower(enc.substr(enc.size() - 4)) == ".png")
+			enc.erase(enc.size() - 4);
+		std::string utf8;
+		for (size_t i = 0; i < enc.size(); ++i)
+		{
+			if (enc[i] == '%' && i + 2 < enc.size() && isxdigit((unsigned char)enc[i + 1]) &&
+				isxdigit((unsigned char)enc[i + 2]))
+			{
+				utf8 += char(strtol(enc.substr(i + 1, 2).c_str(), nullptr, 16));
+				i += 2;
+			}
+			else
+				utf8 += enc[i];
+		}
+		name = utf8_to_game(utf8);
+		if (name.empty() || name.size() > 200 || name.find("..") != std::string::npos ||
+			name.find_first_of("/\\:*?\"<>|") != std::string::npos)
+			return false;
+		string_path fn;
+		if (!FS.exist(fn, "$game_saves$", name.c_str(), ".dds"))
+			return false;
+		key = "$saves$\\" + name + "@" + std::to_string(FS.get_file_age(fn));
+		return true;
+	}
+
 	bool read_dds(const std::string& file, std::string& out)
 	{
 		string_path fn;
-		if (!FS.exist(fn, "$game_textures$", file.c_str(), ".dds"))
+		if (file.rfind("$saves$\\", 0) == 0) // a save's thumbnail: "$saves$\\<name>@<time>"
+		{
+			const std::string name = file.substr(8, file.rfind('@') - 8);
+			if (!FS.exist(fn, "$game_saves$", name.c_str(), ".dds"))
+				return false;
+		}
+		else if (!FS.exist(fn, "$game_textures$", file.c_str(), ".dds"))
 			return false;
 		IReader* r = FS.r_open(fn);
 		if (!r)
@@ -1651,6 +2072,11 @@ namespace
 
 	void answer_png(unsigned id, const std::string& path, std::string&& png, LPCSTR mime = "image/png")
 	{
+		if (lower(path).rfind("save-thumb/", 0) == 0)
+		{
+			webui_backend::complete_request(id, 200, mime, std::move(png)); // a save may be written again
+			return;
+		}
 		if (g_png_bytes + png.size() > (96u << 20))
 		{
 			g_png.clear();
@@ -1801,6 +2227,19 @@ namespace
 	double		g_stats_from = 0;
 
 	// the counters of the views since the last call, into the log; reset - start them again
+	// the main thread time of the anchors per frame (webui_stats)
+	struct
+	{
+		double sum = 0, mx = 0;
+		unsigned n = 0;
+		void add(float ms)
+		{
+			if (ms <= 0.0005f)
+				return; // no anchors this frame
+			sum += ms, mx = _max(mx, double(ms)), ++n;
+		}
+	} g_anchors_ms;
+
 	// the stats of the views closed since the last webui_stats: printed by the next one, marked "closed"
 	std::vector<std::string> g_closed_stats;
 
@@ -1868,8 +2307,12 @@ namespace
 			Msg("%s", l.c_str());
 		for (const std::string& l : g_closed_stats)
 			Msg("%s", l.c_str());
+		if (g_anchors_ms.n)
+			Msg("*   anchors: %u frames, %.3f ms avg %.3f max on the main thread (projection, rays, the messages)",
+				g_anchors_ms.n, g_anchors_ms.sum / g_anchors_ms.n, g_anchors_ms.mx);
 		if (reset)
 		{
+			g_anchors_ms.sum = g_anchors_ms.mx = 0, g_anchors_ms.n = 0;
 			g_closed_stats.clear();
 			g_frames.clear();
 			g_stats_from = now_ms();
@@ -1960,6 +2403,487 @@ namespace
 		return at == std::string::npos ? 0.0 : atof(json.c_str() + at + 5);
 	}
 
+	// =================================================================================================================
+	// the web talk window: CUITalkWnd stays the controller (its dialog gets every call as before) and this keeps a
+	// mirror of the talk - the log, the questions, the flags - for Lua (webui.talk_state). When route("talk") gives a
+	// page at the start of a talk, the page shows this talk: view kTalkView over the screen with the focus, the native
+	// window not drawn (once the page has a frame: native until then). A window over the talk (trade, upgrade, any
+	// dialog) hides the view; back on the top, shown again. The page failing or gone: native for the rest of the talk
+	struct talk_line
+	{
+		int			n = 0;
+		std::string	who, name, text, caption, texture, templ;	// the code page of the game
+	};
+	struct talk_question_t
+	{
+		std::string	id, text;
+		int			num = 0;
+		bool		final_phrase = false;
+	};
+	struct talk_state_t
+	{
+		CUITalkWnd*	wnd = nullptr;
+		bool		web = false;		// the page is chosen for this talk
+		bool		ready = false;		// it has painted: shown instead of the native window
+		bool		failed = false;		// native for the rest of the talk
+		bool		covered = false;
+		std::vector<talk_line>		log;
+		std::vector<talk_question_t>	questions;
+		bool		trade = false, upgrade = false, can_break = true, osoznanie = false, topics = true;
+		u16			npc = u16(-1), actor = u16(-1);
+		unsigned	seq = 0;
+		std::vector<std::string>	events;	// this frame's, sent once each at the end of the frame
+	} g_talk;
+
+	void talk_changed(const char* kind)
+	{
+		++g_talk.seq;
+		if (std::find(g_talk.events.begin(), g_talk.events.end(), kind) == g_talk.events.end())
+			g_talk.events.push_back(kind);
+	}
+
+	void talk_show_view(bool on)
+	{
+		view_state* v = find(kTalkView);
+		if (!v)
+			return;
+		v->hud = on;
+		v->hidden = !on;
+		webui_backend::set_hidden(kTalkView, !on);
+		if (on)
+			set_focus(kTalkView);
+		else if (g_focused == kTalkView)
+			release_focus();
+	}
+
+	// the page went wrong: the native window takes the rest of the talk
+	void talk_fallback(const char* why)
+	{
+		if (!g_talk.web || g_talk.failed)
+			return;
+		Msg("! webui: the web talk window %s: the native one for the rest of this talk", why);
+		g_talk.failed = true;
+		g_talk.ready = false;
+		talk_show_view(false);
+	}
+
+	bool talk_escape()
+	{
+		if (!g_talk.wnd || !g_talk.web || g_talk.failed)
+			return false;
+		g_talk.wnd->WebClose(); // false: the talk may not be broken, the focus stays
+		return true;
+	}
+
+	// each frame (update): the flags, the windows over the talk, the page ready or gone, the events
+	void talk_tick()
+	{
+		if (g_talk.wnd)
+		{
+			bool trade, upgrade, can_break, oso, topics;
+			u16 npc, actor;
+			g_talk.wnd->WebInfo(trade, upgrade, can_break, oso, topics, npc, actor);
+			if (trade != g_talk.trade || upgrade != g_talk.upgrade || can_break != g_talk.can_break ||
+				oso != g_talk.osoznanie || topics != g_talk.topics || npc != g_talk.npc || actor != g_talk.actor)
+			{
+				g_talk.trade = trade, g_talk.upgrade = upgrade, g_talk.can_break = can_break;
+				g_talk.osoznanie = oso, g_talk.topics = topics, g_talk.npc = npc, g_talk.actor = actor;
+				talk_changed("update");
+			}
+			if (g_talk.web && !g_talk.failed)
+			{
+				view_state* v = find(kTalkView);
+				if (!v)
+					talk_fallback("is gone");
+				else if (!g_talk.ready)
+				{
+					webui_backend::frame_info f;
+					if (webui_backend::frame(kTalkView, f) && f.version)
+					{
+						g_talk.ready = true;
+						talk_show_view(!g_talk.covered);
+					}
+				}
+				if (g_talk.ready && !g_talk.failed)
+				{
+					// a window over the talk: the top input receiver is neither the talk nor our focus dialog
+					CUIGameCustom* ui = CurrentGameUI();
+					CUIDialogWnd* top = ui ? ui->TopInputReceiver() : nullptr;
+					const bool covered = top && top != g_talk.wnd && top != g_dialog;
+					if (covered != g_talk.covered)
+					{
+						g_talk.covered = covered;
+						talk_show_view(!covered);
+						talk_changed(covered ? "covered" : "uncovered");
+					}
+					else if (!covered && g_focused != kTalkView && top == g_talk.wnd)
+						set_focus(kTalkView); // the focus went (a blur): the talk needs the input
+				}
+			}
+		}
+		if (!g_talk.events.empty())
+		{
+			const std::vector<std::string> events = std::move(g_talk.events);
+			g_talk.events.clear();
+			for (const std::string& k : events)
+				lua_event("", "talk", k + " " + std::to_string(g_talk.seq));
+		}
+	}
+
+	std::string talk_json(int from_n)
+	{
+		if (!g_talk.wnd)
+			return "{\"open\":false}";
+		std::string j = "{\"open\":true,\"web\":" + std::string(g_talk.web && !g_talk.failed ? "true" : "false") +
+						",\"seq\":" + std::to_string(g_talk.seq) + ",\"mode\":" +
+						(g_talk.topics ? "\"topics\"" : "\"dialog\"") + ",\"npc\":" + std::to_string(g_talk.npc) +
+						",\"actor\":" + std::to_string(g_talk.actor) + ",\"trade\":" + (g_talk.trade ? "true" : "false") +
+						",\"upgrade\":" + (g_talk.upgrade ? "true" : "false") + ",\"can_break\":" +
+						(g_talk.can_break ? "true" : "false") + ",\"osoznanie\":" + (g_talk.osoznanie ? "true" : "false") +
+						",\"covered\":" + (g_talk.covered ? "true" : "false") + ",\"log\":[";
+		bool first = true;
+		for (const talk_line& l : g_talk.log)
+		{
+			if (l.n <= from_n)
+				continue;
+			j += first ? "" : ",";
+			first = false;
+			j += "{\"n\":" + std::to_string(l.n) + ",\"who\":" + json_string(l.who) + ",\"name\":" + json_string(l.name) +
+				 ",\"text\":" + json_string(l.text);
+			if (l.who == "icon")
+				j += ",\"caption\":" + json_string(l.caption) + ",\"texture\":" + json_string(l.texture) +
+					 ",\"templ\":" + json_string(l.templ);
+			j += "}";
+		}
+		j += "],\"questions\":[";
+		first = true;
+		for (const talk_question_t& q : g_talk.questions)
+		{
+			j += first ? "" : ",";
+			first = false;
+			j += "{\"id\":" + json_string(q.id) + ",\"text\":" + json_string(q.text) + ",\"num\":" +
+				 std::to_string(q.num) + ",\"final\":" + (q.final_phrase ? "true" : "false") + "}";
+		}
+		return j + "]}";
+	}
+
+	// =================================================================================================================
+	// the web loading screen: the page routed for the window id "loading" sits in the hidden view kLoadView between
+	// loads. At the first LoadBegin it is shown and drawn over the native loading screen (native until its first new
+	// frame) in LoadDraw and in the precache frames; it hears the stages as messages. When the native screen goes, it
+	// stays over the game until the page says load.done (or 800 ms) - the page fades itself out - and hides again.
+	// A blocking stage presents only at its LoadDraw (the stage rate); the pulses inside the long loops are a later step
+	bool g_load_broken = false;	// its page did not load: the native screen
+	// the page painted its next loading screen (load.ready painted:true) and the view keeps that frame: the next load
+	// draws it from its very first frame. Between loads the view paints until the page says so, then it is hidden
+	bool	g_load_primed = false;
+	bool	g_load_priming = false;
+	double	g_load_prime_until = 0;
+	struct loading_t
+	{
+		bool	on = false;			// this load shows the page
+		bool	fading = false;		// the game is on the screen; the page fades out
+		bool	done = false;		// the page said load.done
+		double	begin_ms = 0, fade_until = 0, last_draw = 0, max_gap = 0, end_ms = 0;
+		unsigned begin_version = 0, draws = 0, stages = 0;
+		bool	waiting_key = false;
+		bool	primed = false;		// at begin: the kept frame is the page's loading screen
+	} g_load;
+
+	void ensure_loading_view();
+	void load_fade(bool on);
+
+	double load_t() { return now_ms() - g_load.begin_ms; }
+
+	void load_send(const std::string& json)
+	{
+		if (find(kLoadView))
+			webui_backend::send(kLoadView, json);
+	}
+
+	// the strings of the engine (the code page of the game) as JSON (UTF-8)
+	std::string jgame(const char* s) { return json_string(game_to_utf8(s ? s : "")); }
+
+	void loading_message(const std::string& data)
+	{
+		if (data.find("\"load.ready\"") != std::string::npos)
+		{
+			if (data.find("\"painted\":true") != std::string::npos && !g_load.on)
+				g_load_primed = true; // hidden at the next tick (loading_tick)
+		}
+		else if (data.find("\"load.done\"") != std::string::npos)
+			g_load.done = true;
+		else if (data.find("\"load.stats\"") != std::string::npos)
+			Msg("~ webui: loading screen page: %s", utf8_to_game(data.substr(0, 300)).c_str());
+	}
+
+	void loading_finish(bool ok)
+	{
+		if (!g_load.on || g_load.fading)
+			return;
+		g_load.end_ms = load_t();
+		char b[96];
+		xr_sprintf(b, "{\"type\":\"load.end\",\"t\":%.0f,\"ok\":%s}", load_t(), ok ? "true" : "false");
+		load_send(b);
+		Msg("~ webui: loading screen: %.0f ms total, web ON, presents %u, the longest gap between presents %.0f ms, "
+			"stages %u%s", g_load.end_ms, g_load.draws, g_load.max_gap, g_load.stages, ok ? "" : ", the load failed");
+		if (!ok)
+		{
+			g_load.on = false;
+			if (view_state* v = find(kLoadView))
+			{
+				v->hud = false;
+				v->hidden = true;
+				webui_backend::set_hidden(kLoadView, true);
+			}
+			return;
+		}
+		// over the game now, over the HUD and its hints too (a render callback of its own, the last of the frame)
+		// until load.done or 800 ms
+		g_load_primed = false; // its frames are the outro now
+		g_load.fading = true;
+		g_load.fade_until = now_ms() + 800.0;
+		load_fade(true);
+	}
+
+	// each frame (update): the fade ends
+	void loading_tick()
+	{
+		// between loads: the view paints until the page has its next loading screen painted, then it is hidden (the
+		// frame it keeps is that screen)
+		if (g_load_priming && !g_load.on && (g_load_primed || now_ms() >= g_load_prime_until))
+		{
+			g_load_priming = false;
+			if (view_state* v = find(kLoadView))
+			{
+				v->hidden = true;
+				webui_backend::set_hidden(kLoadView, true);
+			}
+		}
+		if (!g_load.on || !g_load.fading)
+			return;
+		if (!g_load.done && now_ms() < g_load.fade_until)
+			return;
+		load_fade(false);
+		g_load = loading_t();
+		if (view_state* v = find(kLoadView))
+		{
+			v->hud = false; // not drawn; painting on until its next screen is ready
+			g_load_priming = true;
+			g_load_prime_until = now_ms() + 3000.0;
+		}
+	}
+
+	void load_event(int kind, int a, int b, const char* s1, const char* s2, const char* s3)
+	{
+		switch (kind)
+		{
+		case webui_load_begin:
+		{
+			g_load = loading_t();
+			view_state* v = g_state == working && !g_load_broken ? find(kLoadView) : nullptr;
+			if (!v || v->pending || !g_webui_update_texture)
+				return; // the native screen
+			g_load.on = true;
+			g_load.primed = g_load_primed;
+			g_load_priming = false;
+			g_load.begin_ms = now_ms();
+			webui_backend::frame_info f;
+			g_load.begin_version = webui_backend::frame(kLoadView, f) ? f.version : 0;
+			v->hud = false;
+			v->hidden = false;
+			webui_backend::set_hidden(kLoadView, false);
+			const char* lang = "rus";
+			if (pSettings->line_exist("string_table", "language"))
+				lang = pSettings->r_string("string_table", "language");
+			std::string j = "{\"type\":\"load.begin\",\"t\":0,\"from\":";
+			j += g_pGameLevel ? "\"level\"" : "\"menu\"";
+			j += ",\"kind\":" + jgame(g_pGamePersistent ? g_pGamePersistent->m_game_params.m_new_or_load : "");
+			j += ",\"save\":" + jgame(g_pGamePersistent ? g_pGamePersistent->m_game_params.m_game_or_spawn : "");
+			j += ",\"level\":\"\",\"level_title\":\"\",\"lang\":" + jgame(lang);
+			j += ",\"stages\":17,\"width\":" + std::to_string(Device.dwWidth) + ",\"height\":" +
+				 std::to_string(Device.dwHeight) + "}";
+			load_send(j);
+			break;
+		}
+		case webui_load_stage:
+			if (g_load.on && !g_load.fading)
+			{
+				g_load.stages = u32(a);
+				char j[96];
+				xr_sprintf(j, "{\"type\":\"load.stage\",\"t\":%.0f,\"stage\":%d,\"stages\":%d}", load_t(), a, b);
+				load_send(j);
+			}
+			break;
+		case webui_load_tip:
+			if (g_load.on && !g_load.fading)
+			{
+				char t[32];
+				xr_sprintf(t, "%.0f", load_t());
+				load_send(std::string("{\"type\":\"load.tip\",\"t\":") + t + ",\"header\":" + jgame(s1) +
+						  ",\"number\":" + jgame(s2) + ",\"tip\":" + jgame(s3) + "}");
+			}
+			break;
+		case webui_load_level:
+			if (g_load.on && !g_load.fading && s1)
+			{
+				std::string level = s1;
+				while (!level.empty() && (level.back() == '\\' || level.back() == '/'))
+					level.pop_back();
+				std::string logo = s2 ? s2 : "";
+				for (char& c : logo)
+					if (c == '\\')
+						c = '/';
+				char t[32];
+				xr_sprintf(t, "%.0f", load_t());
+				load_send(std::string("{\"type\":\"load.level\",\"t\":") + t + ",\"level\":" + jgame(level.c_str()) +
+						  ",\"level_title\":" + jgame(*CStringTable().translate(level.c_str())) + ",\"logo\":" +
+						  jgame(logo.c_str()) + "}");
+			}
+			break;
+		case webui_load_end:
+			if (g_load.on && !g_pGameLevel)
+				loading_finish(false); // the loader ended with no level: it failed
+			break;
+		case webui_load_stop:
+			loading_finish(true);
+			break;
+		}
+	}
+
+	// after the native loading screen is drawn: the page over it, once it painted a frame of this load
+	bool load_draw()
+	{
+		if (!g_load.on || g_load.fading)
+			return false;
+		view_state* v = find(kLoadView);
+		if (!v)
+			return false;
+		// a blocking stage runs no frame pump: the frame and the textures of the page here
+		if (g_state == working)
+			serve_textures();
+		webui_backend::latch(kLoadView, v->delivered, false);
+		if (g_webui_update_texture)
+			g_webui_update_texture(kLoadView);
+		webui_backend::frame_info f;
+		if (!webui_backend::frame(kLoadView, f) || !f.version || (f.version == g_load.begin_version && !g_load.primed))
+			return false; // nothing of this load painted yet and no loading screen kept: the native screen shows
+		draw_view(kLoadView, *v);
+		const double t = now_ms();
+		if (g_load.last_draw)
+			g_load.max_gap = _max(g_load.max_gap, t - g_load.last_draw);
+		g_load.last_draw = t;
+		++g_load.draws;
+		// the precache frames: how many are left (at most 10 a second)
+		static double next_precache = 0;
+		if (Device.dwPrecacheFrame && t >= next_precache)
+		{
+			next_precache = t + 100.0;
+			char j[128];
+			xr_sprintf(j, "{\"type\":\"load.precache\",\"t\":%.0f,\"left\":%u,\"total\":%u}", load_t(),
+					   Device.dwPrecacheFrame, Device.dwPrecacheTotal);
+			load_send(j);
+		}
+		return true;
+	}
+
+	void load_event_hook(int kind, int a, int b, const char* s1, const char* s2, const char* s3)
+	{
+		load_event(kind, a, b, s1, s2, s3);
+	}
+	bool load_draw_hook() { return load_draw(); }
+
+	// a long blocking step of the load asks for frames (the textures, the geometry): one when due, ~30 a second
+	// webui_load_pulses 1: frames of the loading page from inside the long load steps (the textures on a thread of their
+	// own, the geometry, the objects brought online). Off by default until it is proven stable: a crash in the detail
+	// render after a load was seen with it (2026-12-18)
+	int g_load_pulses = 0;
+	bool load_active_hook()
+	{
+		return g_load_pulses && g_load.on && !g_load.fading && g_state == working && find(kLoadView);
+	}
+	void load_pulse_hook()
+	{
+		if (!load_active_hook())
+			return;
+		static double last = 0;
+		const double t = now_ms();
+		if (t - last < 33.0)
+			return;
+		last = t;
+		if (!g_appLoaded)
+		{
+			pApp->LoadDraw(); // as a stage draws: the native screen, the page over it, the present
+			return;
+		}
+		// the loader is done, the first frames bring the objects online (a frame of seconds): a present of the loading
+		// screen from inside the frame. The precache frames count the presents: this one does not (and none when only
+		// the last one is left: its end does the end of the precache)
+		const u32 pre = Device.dwPrecacheFrame;
+		if (pre == 1 || !load_screen_renderer.b_registered)
+			return;
+		if (Device.Begin())
+		{
+			pApp->load_draw_internal();
+			Device.End();
+		}
+		Device.dwPrecacheFrame = pre;
+	}
+
+	// the fade into the game: the page over everything (after the HUD and the game's UI), the last of the frame
+	class load_fade_render : public pureRender
+	{
+	public:
+		bool added = false;
+		void _BCL OnRender() override
+		{
+			if (!g_load.on || !g_load.fading)
+				return;
+			if (view_state* v = find(kLoadView))
+			{
+				webui_backend::latch(kLoadView, v->delivered, false);
+				draw_view(kLoadView, *v);
+			}
+		}
+	};
+	load_fade_render g_load_fade;
+
+	void load_fade(bool on)
+	{
+		if (on && !g_load_fade.added)
+			Device.seqRender.Add(&g_load_fade, 0);
+		else if (!on && g_load_fade.added)
+			Device.seqRender.Remove(&g_load_fade);
+		g_load_fade.added = on;
+	}
+
+	// the page for "loading" in the hidden view, made (or made again) when it changed; not during a load
+	void ensure_loading_view()
+	{
+		if (g_state != working || g_load.on)
+			return;
+		const std::string page = route("loading");
+		view_state* v = find(kLoadView);
+		if (page.empty())
+		{
+			if (v)
+				close_view(kLoadView);
+			return;
+		}
+		if (v && v->page == page && !g_load_broken)
+			return;
+		if (v)
+			close_view(kLoadView);
+		g_load_broken = false;
+		g_load_primed = false;
+		if (open_view(kLoadView, page.c_str(), 0, 0))
+		{
+			// painting (not drawn) until the page has its loading screen ready, then hidden (loading_tick)
+			g_load_priming = true;
+			g_load_prime_until = now_ms() + 5000.0;
+		}
+	}
+
 	void drain_events()
 	{
 		webui_backend::event e;
@@ -1972,6 +2896,8 @@ namespace
 				view_state* v = find(e.view);
 				if (e.seq && v)
 					v->delivered = e.seq; // a new page counts from 1 again: the last one, not the most
+				if (e.view == kLoadView)
+					loading_message(e.data); // load.done, load.stats: the engine's (Lua hears them too)
 				const double before = epoch_ms();
 				lua_message(e.view, e.data, e.seq, addon_of_url(e.url));
 				if ((v = find(e.view)) != nullptr) // the hops of this message (Lua may have closed the view)
@@ -2010,6 +2936,10 @@ namespace
 				break;
 			case webui_backend::ev_load_error:
 				Msg("! webui [%s]: can't load %s", e.view.c_str(), utf8_to_game(e.data).c_str());
+				if (e.view == kLoadView)
+					g_load_broken = true; // the native loading screen then
+				if (e.view == kTalkView)
+					talk_fallback("did not load");
 				lua_event(e.view, "load_error", e.data);
 				break;
 			case webui_backend::ev_console:
@@ -2033,9 +2963,10 @@ namespace
 			{
 				next_log = t + 500;
 				const double ours = g_prof.models + g_prof.textures + g_prof.lua + g_prof.draw;
-				Msg("~ webui: long frame %.0f ms: models %u (%.1f ms), textures %.1f ms, Lua %u calls (%.1f ms), "
-					"preview draw %.1f ms; the rest %.0f ms is not webui", dt, g_prof.nmodels, g_prof.models,
-					g_prof.textures, g_prof.nlua, g_prof.lua, g_prof.draw, _max(0.0, double(dt) - ours));
+				Msg("~ webui: long frame %.0f ms: models %u (%.1f ms), textures %.1f ms, Lua %u calls (%.1f ms; the slowest "
+					"%s %.1f ms), preview draw %.1f ms; the rest %.0f ms is not webui", dt, g_prof.nmodels, g_prof.models,
+					g_prof.textures, g_prof.nlua, g_prof.lua, g_prof.lua_max_what.empty() ? "-" : g_prof.lua_max_what.c_str(),
+					g_prof.lua_max, g_prof.draw, _max(0.0, double(dt) - ours));
 			}
 		}
 		g_last_frame = t;
@@ -2080,6 +3011,17 @@ namespace
 		}
 
 		drain_events();
+		webui_fx::update();
+		loading_tick();
+		talk_tick();
+		{
+			static double next_check = 0;
+			if (t >= next_check) // the mode of the window "loading" or its page may change (webui_mode, an addon)
+			{
+				next_check = t + 1000.0;
+				ensure_loading_view();
+			}
+		}
 
 		// the frames of this game frame; Lua hears the tags that reach the screen (Lua may close views here)
 		std::vector<std::pair<std::string, unsigned>> shown;
@@ -2136,6 +3078,7 @@ namespace
 
 	void preview_tick();
 
+
 	class late_pump : public pureFrame
 	{
 	public:
@@ -2143,6 +3086,18 @@ namespace
 		{
 			drain_events();
 			preview_tick();
+			// the anchors: the camera of this frame is set (the level updated), the render is next
+			CTimer at;
+			at.Start();
+			webui_anchors::tick([](const std::string& name, float& w, float& h) {
+				view_state* v = find(name);
+				if (!v || v->pending || v->hidden)
+					return false;
+				w = float(v->w) / v->scale;
+				h = float(v->h) / v->scale;
+				return true;
+			});
+			g_anchors_ms.add(float(at.GetElapsed_sec() * 1000.0));
 		}
 	};
 	late_pump g_late_pump;
@@ -2155,52 +3110,86 @@ namespace
 		return false;
 	}
 
-	// loads libcef from bin\cef\ and starts the browser, once
+	// loads libcef from bin\cef\ and starts the browser, once - on a thread of its own: true when it works; while it
+	// starts false (g_state starting: views opened meanwhile wait, windows are native), a frame callback asks again
+	int default_fps();
+	int view_fps(const view_state& v);
+	int addon_fps(const char* page);
+	std::string	g_start_content;
+	CTimer		g_start_timer;
+	void finish_start();
+	bool ensure_init();
+
+	class start_poll : public pureFrame
+	{
+	public:
+		void _BCL OnFrame() override
+		{
+			ensure_init();
+			if (g_state != starting)
+				Device.seqFrame.Remove(this);
+		}
+	};
+	start_poll g_start_poll;
+
 	bool ensure_init()
 	{
-		if (g_state != not_tried)
-			return g_state == working;
+		if (g_state == working)
+			return true;
+		if (g_state == failed)
+			return false;
+		if (g_state == starting)
+		{
+			const int st = webui_backend::start_state();
+			if (st == 1)
+				return false;
+			if (st != 2)
+				return fail(webui_backend::start_error());
+			finish_start();
+			return true;
+		}
 
 		const std::wstring cef = module_dir() + L"\\cef";
-		const std::wstring dll = cef + L"\\libcef.dll";
-		if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES)
+		if (GetFileAttributesW((cef + L"\\libcef.dll").c_str()) == INVALID_FILE_ATTRIBUTES)
 			return fail("no bin\\cef\\libcef.dll: the CEF runtime of webui is not installed");
-		// the delay-loaded imports of libcef.dll find it loaded; its own DLLs come from its folder
-		if (!LoadLibraryExW(dll.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH))
-		{
-			string256 why;
-			xr_sprintf(why, "bin\\cef\\libcef.dll does not load (error %u)", GetLastError());
-			return fail(why);
-		}
 
 		string_path content, cache, log;
 		FS.update_path(content, "$game_data$", "webui");
-		// not under appdata\: $app_data_root$ is scanned recursively at the start of the game, and the profile of
+		// not under appdata\ : $app_data_root$ is scanned recursively at the start of the game, and the profile of
 		// Chromium there (its folders and files) kills the start before the log opens; the root of the game is not
 		// scanned
 		FS.update_path(cache, "$fs_root$", "webui_cache");
 		FS.update_path(log, "$logs$", "webui_cef.log");
+		g_start_content = content;
 
 		webui_backend::config cfg;
 		cfg.cef_dir = cef;
 		cfg.content_dir = to_wide(content, CP_ACP);
 		cfg.cache_dir = to_wide(cache, CP_ACP);
 		cfg.log_file = to_wide(log, CP_ACP);
-		cfg.frame_rate = 60;
+		cfg.frame_rate = default_fps(); // the screen's rate up to 60
 		cfg.devtools = dbg_mode();
 		if (g_webui_adapter_luid)
 			cfg.has_adapter = g_webui_adapter_luid(cfg.adapter_low, cfg.adapter_high);
 
 		std::string error;
-		CTimer timer;
-		timer.Start();
-		Msg("* webui: starting CEF (%s)...", cfg.has_adapter ? "the adapter of the game known" : "no adapter: cpu");
+		g_start_timer.Start();
+		Msg("* webui: starting CEF on its own thread (%s)...",
+			cfg.has_adapter ? "the adapter of the game known" : "no adapter: cpu");
 		FlushLog(); // a start that hangs shows where
-		if (!webui_backend::init(cfg, error))
+		if (!webui_backend::start(cfg, error))
 			return fail(error.c_str());
-		Msg("* webui: CEF initialized in %u ms (%s)", timer.GetElapsed_ms(), webui_backend::init_report());
+		g_state = starting;
+		Device.seqFrame.Add(&g_start_poll, REG_PRIORITY_HIGH);
+		return false;
+	}
+
+	// CEF is up (its thread said so): the rest of the start, on the game's thread
+	void finish_start()
+	{
+		Msg("* webui: CEF initialized in %u ms (%s)", g_start_timer.GetElapsed_ms(), webui_backend::init_report());
 		FlushLog();
-		for (const char* prefix : {"tex/", "tex-region/", "tex-regions.json", "icon/"})
+		for (const char* prefix : {"tex/", "tex-region/", "tex-regions.json", "icon/", "save-thumb/"})
 			webui_backend::add_deferred(prefix);
 
 		g_webui_textures = &g_texture_source;
@@ -2209,13 +3198,63 @@ namespace
 		Device.seqRender.Add(&g_menu_render, 3);			 // after the main menu, under the cursor
 		g_state = working;
 		g_stats_from = now_ms();
+		g_init_done_ms = now_ms();
 		ensure_registry();
 		const webui_backend::paint_mode best = webui_backend::supported_mode(webui_backend::paint_gpu);
 		Msg("* webui: CEF works (started in %u ms), the pages of %s are in [%s]; paint modes up to [%s]%s%s",
-			timer.GetElapsed_ms(), kContentUrl, content, paint_name(best), *webui_backend::gpu_error() ? ": " : "",
-			webui_backend::gpu_error());
+			g_start_timer.GetElapsed_ms(), kContentUrl, g_start_content.c_str(), paint_name(best),
+			*webui_backend::gpu_error() ? ": " : "", webui_backend::gpu_error());
+		// the views opened while it started
+		for (auto& it : g_views)
+		{
+			view_state& v = *it.second;
+			if (!v.pending)
+				continue;
+			v.pending = false;
+			v.fps_addon = addon_fps(v.page.c_str());
+			if (!webui_backend::create(it.first, page_url(v.page.c_str()), v.w, v.h, v.scale,
+									   webui_backend::paint_mode(g_paint), view_fps(v)))
+				Msg("! webui.open [%s]: the browser was not created", it.first.c_str());
+		}
+		g_webui_load_event = &load_event_hook; // the web loading screen
+		g_webui_load_draw = &load_draw_hook;
+		g_webui_load_active = &load_active_hook;
+		g_webui_load_pulse = &load_pulse_hook;
+		ensure_loading_view();
+		if (!g_focus_wanted.empty())
+		{
+			const std::string f = g_focus_wanted;
+			g_focus_wanted.clear();
+			if (find(f))
+				set_focus(f); // asked while CEF started
+		}
 		FlushLog(); // the log file is written only on a freeze, `flush` or the exit: these lines matter
-		return true;
+	}
+
+	// the refresh rate of the screen of the game (Hz; 60 when unknown)
+	int screen_hz()
+	{
+		DEVMODEA dm = {};
+		dm.dmSize = sizeof(dm);
+		if (EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+			return int(dm.dmDisplayFrequency);
+		return 60;
+	}
+	// a view's default: the screen's rate up to 60; asked for: 1..the screen's rate (over 60 on a fast screen), 240 most
+	int default_fps() { return _min(60, screen_hz()); }
+	int max_fps() { return _min(240, _max(60, screen_hz())); }
+
+	// the frame rate of a view now: webui.frame_rate, else [addon] fps of its page's addon, else 0 (the default)
+	int view_fps(const view_state& v)
+	{
+		const int f = v.fps_lua > 0 ? v.fps_lua : v.fps_addon;
+		return f > 0 ? clampr(f, 1, max_fps()) : 0;
+	}
+
+	int addon_fps(const char* page)
+	{
+		const addon_t* a = find_addon(webui_backend::addon_of_url(page_url(page)));
+		return a && a->enabled ? a->fps : 0;
 	}
 
 	bool open_view(LPCSTR name_, LPCSTR page, int w, int h)
@@ -2226,7 +3265,8 @@ namespace
 			Msg("! webui.open: the name [%s] is not [a-z0-9_-]{1,48}", name_ ? name_ : "");
 			return false;
 		}
-		if (!ensure_init())
+		const bool ready = ensure_init();
+		if (!ready && g_state != starting)
 			return false;
 		if (find(name))
 			close_view(name);
@@ -2242,7 +3282,15 @@ namespace
 			v->h = _min(_max(h, 16), 4096);
 			v->scale = 1.f;
 		}
-		if (!webui_backend::create(name, page_url(page), v->w, v->h, v->scale, webui_backend::paint_mode(g_paint)))
+		v->fps_addon = addon_fps(page);
+		if (!ready)
+		{
+			v->pending = true; // made when CEF is up (finish_start)
+			g_views[name] = std::move(v);
+			return true;
+		}
+		if (!webui_backend::create(name, page_url(page), v->w, v->h, v->scale, webui_backend::paint_mode(g_paint),
+								   view_fps(*v)))
 		{
 			Msg("! webui.open [%s]: the browser was not created", name.c_str());
 			return false;
@@ -2264,7 +3312,7 @@ namespace
 			const std::string url = webui_backend::url(it.first);
 			webui_backend::destroy(it.first);
 			webui_backend::create(it.first, url.empty() ? page_url(v.page.c_str()) : url, v.w, v.h, v.scale,
-								  webui_backend::paint_mode(g_paint));
+								  webui_backend::paint_mode(g_paint), view_fps(v));
 			v.delivered = v.shown = 0;
 		}
 		if (!focused.empty() && find(focused))
@@ -2274,17 +3322,31 @@ namespace
 	// webui_reload: the addons again, every page again
 	void reload_all()
 	{
+		webui_fx::clear_all(); // the pages start again (and an addon may be off now)
+		for (auto& it : g_views)
+		{
+			it.second->pins.clear();
+			it.second->has_atlas = false;
+		}
+		webui_anchors::clear_all();
 		clear_textures();
 		build_registry();
 		std::vector<std::string> names;
 		for (auto& it : g_views)
+		{
 			names.push_back(it.first);
+			const int was = view_fps(*it.second);
+			it.second->fps_addon = addon_fps(it.second->page.c_str()); // [addon] fps edited, or the addon switched
+			if (view_fps(*it.second) != was)
+				webui_backend::set_frame_rate(it.first, view_fps(*it.second));
+		}
 		for (const std::string& name : names)
 			if (find(name))
 				webui_backend::reload(name);
 		for (const std::string& name : names) // Lua may close or open views here
 			if (find(name))
 				lua_event(name, "reloaded", "");
+		ensure_loading_view(); // the page of "loading" may be another one now (or none)
 	}
 
 	void bench_tick()
@@ -2297,6 +3359,8 @@ namespace
 				return;
 			if (!ensure_init())
 			{
+				if (g_state == starting)
+					return;
 				Msg("! webui bench: %s", g_error.c_str());
 				Console->Execute("quit");
 				g_bench.on = false;
@@ -2463,6 +3527,16 @@ namespace
 				publish_hosts();
 				// a page of the addons shows it (not for the lines of user.ltx at the start: nothing is built then)
 				lua_event("", "permission", a + " " + pm + " " + permission_state(a, pm));
+				// the effects of its views stop with the permission
+				if ((pm == "screen.fx" || pm == "camera.fx") && !permitted(a, pm))
+					for (auto& it : g_views)
+						if (webui_backend::addon_of_url(webui_backend::url(it.first)) == a)
+						{
+							if (pm == "screen.fx")
+								webui_fx::clear_screen(it.first);
+							else
+								webui_fx::clear_camera(it.first);
+						}
 			}
 		}
 		void Save(IWriter* F) override
@@ -2633,6 +3707,7 @@ namespace
 		Console->AddCommand(&c_permission);
 		CMD4(CCC_Integer, "webui_autoreload", &g_autoreload, 0, 1);
 		CMD4(CCC_Integer, "webui_preload", &g_preload, 0, 1);
+		CMD4(CCC_Integer, "webui_load_pulses", &g_load_pulses, 0, 1);
 		static CCC_WebUI c_stats("webui_stats", &cmd_stats, "the counters of the views since the last call, in the log");
 		static CCC_WebUI c_reload("webui_reload", &cmd_reload, "[view]: the addons and every page again (or one view)");
 		static CCC_WebUI c_open("webui_open", &cmd_open, "<view> <page>: a view of the screen over the HUD and the menu");
@@ -2671,7 +3746,7 @@ namespace
 			if (0 == strncmp(line, "webui_mode ", 11) || 0 == strncmp(line, "webui_paint ", 12) ||
 				0 == strncmp(line, "webui_window ", 13) || 0 == strncmp(line, "webui_autoreload ", 17) ||
 				0 == strncmp(line, "webui_permission ", 17) || 0 == strncmp(line, "webui_preload ", 14) ||
-				0 == strncmp(line, "webui_addon ", 12))
+				0 == strncmp(line, "webui_addon ", 12) || 0 == strncmp(line, "webui_load_pulses ", 18))
 				Console->Execute(line);
 		}
 		FS.r_close(F);
@@ -2747,9 +3822,9 @@ namespace
 		if (++menu_frames < 60 || !g_warm_done)
 			return;
 		g_preload_done = true;
-		if (!ensure_init())
+		ensure_init(); // starts it on its thread; the warm-up view waits for it
+		if (g_state == failed)
 			return;
-		g_init_done_ms = now_ms();
 		if (!find(kWarmView))
 			open_view(kWarmView, "core/warm.html", 64, 64); // not drawn anywhere; closes itself when loaded
 	}
@@ -2787,7 +3862,12 @@ namespace
 	// =================================================================================================================
 	// the Lua module
 
-	bool l_available() { return ensure_init(); }
+	// true while CEF starts too: the views opened then appear when it is up
+	bool l_available()
+	{
+		ensure_init();
+		return g_state == working || g_state == starting;
+	}
 	LPCSTR l_last_error() { return g_error.c_str(); }
 	bool l_open(LPCSTR name, LPCSTR page) { return open_view(name, page, 0, 0); }
 	bool l_open_sized(LPCSTR name, LPCSTR page, int w, int h) { return open_view(name, page, w, h); }
@@ -2870,8 +3950,13 @@ namespace
 		const std::string n = view_name(name);
 		if (on)
 			set_focus(n);
-		else if (g_focused == n)
-			release_focus();
+		else
+		{
+			if (g_focus_wanted == n)
+				g_focus_wanted.clear();
+			if (g_focused == n)
+				release_focus();
+		}
 	}
 
 	bool l_is_focused(LPCSTR name) { return !g_focused.empty() && g_focused == view_name(name); }
@@ -2888,8 +3973,19 @@ namespace
 	void l_hidden(LPCSTR name, bool hidden)
 	{
 		const std::string n = view_name(name);
-		if (find(n))
+		if (view_state* v = find(n))
+		{
+			v->hidden = hidden;
 			webui_backend::set_hidden(n, hidden);
+		}
+	}
+
+	// webui.keep_esc(view, on): Esc goes to the page only and the focus stays (a page with its own "back"; the page
+	// gives the input back with webui.blur())
+	void l_keep_esc(LPCSTR name, bool on)
+	{
+		if (view_state* v = find(view_name(name)))
+			v->keep_esc = on;
 	}
 
 	void l_devtools(LPCSTR name)
@@ -3002,6 +4098,20 @@ namespace
 		return r;
 	}
 
+	std::string dialogs_json(const addon_t& a)
+	{
+		std::string r = "[";
+		for (const addon_t::dialog_t& d : a.dialogs)
+		{
+			char reach[32];
+			xr_sprintf(reach, "%.2f", d.reach);
+			r += (r.size() > 1 ? "," : "") + std::string("{\"name\":") + json_string(d.name) + ",\"text\":" +
+				 json_string(d.text) + ",\"answer\":" + json_string(d.answer) + ",\"window\":" +
+				 json_string(d.window) + ",\"who\":" + json_string(d.who) + ",\"reach\":" + reach + "}";
+		}
+		return r + "]";
+	}
+
 	LPCSTR l_addons()
 	{
 		ensure_registry();
@@ -3018,7 +4128,8 @@ namespace
 				 ",\"permissions\":" + json_list(a.permissions) + ",\"granted\":" + json_list(granted_of(a.folder)) +
 				 ",\"extends\":" + json_list(a.extends) + ",\"windows\":" + json_list(a.windows) +
 				 ",\"hud\":" + json_list(a.hud) + ",\"enabled\":" + (a.enabled ? "true" : "false") +
-				 ",\"description\":" + json_string(a.description) +
+				 ",\"builtin\":" + (a.builtin ? "true" : "false") +
+				 ",\"description\":" + json_string(a.description) + ",\"fps\":" + std::to_string(a.fps) + ",\"dialogs\":" + dialogs_json(a) +
 				 ",\"hosts\":" + json_list(a.hosts) + ",\"error\":" + json_string(a.error) + "}";
 		}
 		s += "]";
@@ -3079,6 +4190,333 @@ namespace
 		ensure_registry();
 		return permitted(lower(addon ? addon : ""), lower(perm ? perm : ""));
 	}
+	// webui.frame_rate(view, n): the most frames a second of the view (1..the screen's rate, 240 most; over 60 only in
+	// the gpu paint mode - CEF); 0 - back to [addon] fps or the default. webui.frame_rate(view): the rate now
+	void l_frame_rate_set(LPCSTR name, int fps)
+	{
+		const std::string n = view_name(name);
+		view_state* v = find(n);
+		if (!v)
+			return;
+		v->fps_lua = fps > 0 ? fps : 0;
+		webui_backend::set_frame_rate(n, view_fps(*v));
+	}
+	int l_frame_rate_get(LPCSTR name)
+	{
+		view_state* v = find(view_name(name));
+		if (!v)
+			return 0;
+		const int f = view_fps(*v);
+		return f ? f : default_fps();
+	}
+
+	// webui.anchors(view, { {key=, id=, bone=, center=, pos=, up=, los=, use=}, ... }): points of the world the engine
+	// projects each frame and sends to the page itself ({type:"anchors", f, a:[[key, x, y, dist, flags], ...]}, x, y in
+	// the view's CSS px; flags 1 on the screen, 2 line of sight, 4 gone, 8 usable now). At most 32; nil or {} - none.
+	// key: a string or a number; id: an object (else pos: a vector or {x, y, z}); bone: its bone (else center = true:
+	// the centre of its bounds, else its position); up: metres up; los: the line of sight wanted; use: flag 8
+	float lua_num(const ::luabind::object& o, float def);
+
+	void l_anchors(LPCSTR view, const ::luabind::object& list)
+	{
+		const std::string n = view_name(view);
+		if (!find(n))
+			return;
+		std::vector<webui_anchors::anchor> out;
+		if (list.is_valid() && list.type() == LUA_TTABLE)
+			for (int i = 1; i <= 32; ++i)
+			{
+				::luabind::object e = list[i];
+				if (!e.is_valid() || e.type() != LUA_TTABLE)
+					break;
+				webui_anchors::anchor a;
+				::luabind::object k = e["key"];
+				if (k.is_valid() && k.type() == LUA_TSTRING)
+					a.key = game_to_utf8(::luabind::object_cast<LPCSTR>(k));
+				else if (k.is_valid() && k.type() == LUA_TNUMBER)
+				{
+					char b[32];
+					xr_sprintf(b, "%.0f", ::luabind::object_cast<double>(k));
+					a.key = b;
+				}
+				if (a.key.empty() || a.key.size() > 64)
+					continue;
+				::luabind::object id = e["id"];
+				::luabind::object pos = e["pos"];
+				if (id.is_valid() && id.type() == LUA_TNUMBER)
+					a.id = u16(clampr(::luabind::object_cast<int>(id), 0, 0xFFFE));
+				else if (pos.is_valid() && pos.type() == LUA_TUSERDATA)
+					a.pos = ::luabind::object_cast<Fvector>(pos);
+				else if (pos.is_valid() && pos.type() == LUA_TTABLE)
+				{
+					a.pos.x = lua_num(pos["x"], lua_num(pos[1], 0.f));
+					a.pos.y = lua_num(pos["y"], lua_num(pos[2], 0.f));
+					a.pos.z = lua_num(pos["z"], lua_num(pos[3], 0.f));
+				}
+				else
+					continue; // neither an object nor a point
+				::luabind::object bone = e["bone"];
+				if (bone.is_valid() && bone.type() == LUA_TSTRING)
+					a.bone = ::luabind::object_cast<LPCSTR>(bone);
+				auto flag = [&](LPCSTR key) {
+					::luabind::object f = e[key];
+					return f.is_valid() && f.type() == LUA_TBOOLEAN && ::luabind::object_cast<bool>(f);
+				};
+				a.center = flag("center");
+				a.los = flag("los");
+				a.use = flag("use");
+				a.up = clampr(lua_num(e["up"], 0.f), -5.f, 5.f);
+				out.push_back(std::move(a));
+			}
+		webui_anchors::set(n, std::move(out));
+	}
+
+	// webui.pin(view, key, x, y, w, h, ax, ay): the cell (x, y, w, h CSS px) of the page drawn with its point (ax, ay,
+	// fractions of the cell) at the anchor key of the view (webui.anchors), in the same game frame; hidden when the
+	// anchor is off the screen, out of sight or gone. A pin of the key again: its cell changes. webui.unpin(view, key);
+	// webui.unpin(view): all. webui.pin_scale(view, key, ref_dist): scaled by ref_dist / distance (0 - not).
+	// webui.pin_atlas(view, x, y, w, h): the part of the page with the cards, not drawn in place (w 0 - none)
+	void l_pin(LPCSTR view, LPCSTR key, float x, float y, float w, float h, float ax, float ay)
+	{
+		view_state* v = find(view_name(view));
+		if (!v || !key || !*key || w <= 0.f || h <= 0.f || (v->pins.size() >= 32 && !v->pins.count(game_to_utf8(key))))
+			return;
+		auto& p = v->pins[game_to_utf8(key)];
+		p.x = x, p.y = y, p.w = w, p.h = h;
+		p.ax = clampr(ax, -1.f, 2.f), p.ay = clampr(ay, -1.f, 2.f);
+	}
+	void l_pin_scale(LPCSTR view, LPCSTR key, float ref_dist)
+	{
+		view_state* v = find(view_name(view));
+		if (!v || !key)
+			return;
+		auto it = v->pins.find(game_to_utf8(key));
+		if (it != v->pins.end())
+			it->second.ref_dist = _max(0.f, ref_dist);
+	}
+	void l_unpin(LPCSTR view, LPCSTR key)
+	{
+		if (view_state* v = find(view_name(view)))
+			v->pins.erase(game_to_utf8(key ? key : ""));
+	}
+	void l_unpin_all(LPCSTR view)
+	{
+		if (view_state* v = find(view_name(view)))
+			v->pins.clear();
+	}
+	void l_pin_atlas(LPCSTR view, float x, float y, float w, float h)
+	{
+		view_state* v = find(view_name(view));
+		if (!v)
+			return;
+		v->has_atlas = w > 0.f && h > 0.f;
+		v->atlas_x = x, v->atlas_y = y, v->atlas_w = w, v->atlas_h = h;
+	}
+
+	// webui.world_surface(view, origin, du, dv): the page is on a model - the world point of its pixel (0,0), the vectors
+	// to (w,0) and (0,h) (call it each frame if the model moves); focused, the mouse goes to it by a ray, the view is
+	// not drawn on the screen. webui.world_surface(view, nil): a screen view again
+	void l_world_surface(LPCSTR view, const ::luabind::object& origin, const ::luabind::object& du,
+						 const ::luabind::object& dv)
+	{
+		view_state* v = find(view_name(view));
+		if (!v)
+			return;
+		if (!origin.is_valid() || origin.type() != LUA_TUSERDATA || !du.is_valid() || du.type() != LUA_TUSERDATA ||
+			!dv.is_valid() || dv.type() != LUA_TUSERDATA)
+		{
+			v->world = false;
+			return;
+		}
+		v->w_origin = ::luabind::object_cast<Fvector>(origin);
+		v->w_du = ::luabind::object_cast<Fvector>(du);
+		v->w_dv = ::luabind::object_cast<Fvector>(dv);
+		v->world = true;
+	}
+	void l_world_surface_nil(LPCSTR view, const ::luabind::object&) // world_surface(view, nil)
+	{
+		if (view_state* v = find(view_name(view)))
+			v->world = false;
+	}
+	void l_world_surface_off(LPCSTR view)
+	{
+		if (view_state* v = find(view_name(view)))
+			v->world = false;
+	}
+	// webui.world_hit(view): vector(u, v, 1 on the page | 0) of the last ray (the cursor while focused)
+	Fvector l_world_hit(LPCSTR view)
+	{
+		Fvector r;
+		r.set(0.f, 0.f, 0.f);
+		if (view_state* v = find(view_name(view)))
+			r.set(v->w_u, v->w_v, v->w_hit ? 1.f : 0.f);
+		return r;
+	}
+
+	// webui.pda_screen(view, on): the page of view is the screen of the PDA in the hands (3D PDA): drawn on it instead
+	// of the native window, the mouse on the PDA and the keys go to it (the keys also to the PDA, as before); not drawn
+	// over the screen meanwhile. Off: a view as before
+	void l_pda_screen(LPCSTR view, bool on)
+	{
+		const std::string n = view_name(view);
+		view_state* v = find(n);
+		if (on)
+		{
+			if (!v)
+				return;
+			g_pda_view = n;
+			v->keep_esc = true;
+			v->hud = false;
+			if (g_focused == n)
+				release_focus(); // the PDA's own dialog takes the input; no focus dialog of the view on the screen
+			webui_backend::focus(n, true); // the caret and :focus in the page
+		}
+		else if (g_pda_view == n)
+		{
+			g_pda_view.clear();
+			if (v && g_focused != n)
+				webui_backend::focus(n, false);
+		}
+	}
+
+	// webui.typing(view, on): the page says a text field of it has the focus (for a page whose focus CEF does not
+	// report); webui.is_typing(view): that, or CEF says an editable element has the focus
+	void l_typing(LPCSTR view, bool on)
+	{
+		if (view_state* v = find(view_name(view)))
+			v->typing = on;
+	}
+	bool l_is_typing(LPCSTR view)
+	{
+		const std::string n = view_name(view);
+		view_state* v = find(n);
+		return v && (v->typing || webui_backend::text_input(n));
+	}
+
+	// --- the web talk window (window id "talk"): webui.talk_state(from_n) - the talk as JSON (the log after line from_n);
+	// talk_ask(id) - a question of the list now; talk_trade / talk_upgrade / talk_close - as the native buttons and kQUIT
+	LPCSTR l_talk_state(int from_n)
+	{
+		static std::string s;
+		s = talk_json(from_n);
+		return s.c_str();
+	}
+	LPCSTR l_talk_state0() { return l_talk_state(0); }
+	bool l_talk_ask(LPCSTR id)
+	{
+		if (!g_talk.wnd || !id)
+			return false;
+		for (const talk_question_t& q : g_talk.questions)
+			if (q.id == id)
+				return g_talk.wnd->WebAsk(id);
+		return false;
+	}
+	bool l_talk_trade()
+	{
+		if (!g_talk.wnd || !g_talk.trade)
+			return false;
+		g_talk.wnd->SwitchToTrade();
+		return true;
+	}
+	bool l_talk_upgrade()
+	{
+		if (!g_talk.wnd || !g_talk.upgrade)
+			return false;
+		g_talk.wnd->SwitchToUpgrade();
+		return true;
+	}
+	bool l_talk_close() { return g_talk.wnd && g_talk.wnd->WebClose(); }
+
+	// --- the screen effects (webui_fx): the kit's SDK calls them for pages with screen.fx / camera.fx
+	float lua_num(const ::luabind::object& o, float def)
+	{
+		return o.is_valid() && o.type() == LUA_TNUMBER ? ::luabind::object_cast<float>(o) : def;
+	}
+	// a field: {a, b, c} or {name_a=, name_b=, name_c=}
+	void lua_vec(const ::luabind::object& t, const char* key, float* out, int n, const char* const* names)
+	{
+		if (!t.is_valid() || t.type() != LUA_TTABLE)
+			return;
+		::luabind::object f = t[key];
+		if (!f.is_valid() || f.type() != LUA_TTABLE)
+			return;
+		for (int i = 0; i < n; ++i)
+			out[i] = lua_num(f[i + 1], lua_num(f[names[i]], out[i]));
+	}
+	// webui.pp_set(view, slot 0..3, { blur, gray, duality = {h, v}, noise = {intensity, grain, fps},
+	//                                 color_base / color_gray / color_add = {r, g, b} }, fade_ms)
+	void l_pp_set(LPCSTR view, int slot, const ::luabind::object& t, float fade_ms)
+	{
+		const std::string n = view_name(view);
+		if (!find(n) || !t.is_valid() || t.type() != LUA_TTABLE)
+			return;
+		webui_fx::pp_params p;
+		p.blur = lua_num(t["blur"], p.blur);
+		p.gray = lua_num(t["gray"], p.gray);
+		static const char* const hv[] = {"h", "v"};
+		static const char* const noise[] = {"intensity", "grain", "fps"};
+		static const char* const rgb[] = {"r", "g", "b"};
+		float d[2] = {p.dual_h, p.dual_v};
+		lua_vec(t, "duality", d, 2, hv);
+		p.dual_h = d[0], p.dual_v = d[1];
+		float nz[3] = {p.noise_intensity, p.noise_grain, p.noise_fps};
+		lua_vec(t, "noise", nz, 3, noise);
+		p.noise_intensity = nz[0], p.noise_grain = nz[1], p.noise_fps = nz[2];
+		lua_vec(t, "color_base", p.base, 3, rgb);
+		lua_vec(t, "color_gray", p.gray_c, 3, rgb);
+		lua_vec(t, "color_add", p.add, 3, rgb);
+		webui_fx::pp_set(n, slot, p, fade_ms);
+	}
+	void l_pp_clear(LPCSTR view, int slot, float fade_ms) { webui_fx::pp_clear(view_name(view), slot, fade_ms); }
+	// webui.displace(map_view, strength 0..1): the page of map_view is the displacement of the frame; 0 - off
+	void l_displace(LPCSTR view, float strength)
+	{
+		const std::string n = view_name(view);
+		if (find(n) || strength <= 0.f)
+			webui_fx::displace(n, strength);
+	}
+	// webui.cam_shake(view, amplitude 0..1, period_ms, duration_ms)
+	void l_cam_shake(LPCSTR view, float amplitude, float period_ms, float duration_ms)
+	{
+		const std::string n = view_name(view);
+		if (find(n))
+			webui_fx::shake(n, amplitude, period_ms, duration_ms);
+	}
+
+	// webui.game_news(from): the game's news log of the actor (the PDA's Logs tab) from index from (0 - all) as JSON:
+	// [{"i":n,"type":"news"|"talk","caption":"...","text":"...","texture":"...","time":"dd.mm.yyyy hh:mm"}], at most 500
+	// a call; the texts translated, in the code page of the game
+	LPCSTR l_game_news(int from)
+	{
+		static std::string s;
+		s = "[";
+		CActor* actor = g_pGameLevel ? g_actor : nullptr; // not Actor(): no game object in the main menu
+		if (actor && actor->game_news_registry)
+		{
+			const GAME_NEWS_VECTOR& news = actor->game_news_registry->registry().objects();
+			const size_t first = size_t(_max(0, from));
+			for (size_t i = first; i < news.size() && i < first + 500; ++i)
+			{
+				const GAME_NEWS_DATA& n = news[i];
+				u32 y, mo, d, h, mi, sec, ms;
+				split_time(n.receive_time, y, mo, d, h, mi, sec, ms);
+				char when[32];
+				xr_sprintf(when, "%02u.%02u.%04u %02u:%02u", d, mo, y, h, mi);
+				const LPCSTR caption = n.news_caption.size() ? *CStringTable().translate(n.news_caption) : "";
+				const LPCSTR text = n.news_text.size() ? *CStringTable().translate(n.news_text) : "";
+				if (s.size() > 1)
+					s += ",";
+				s += "{\"i\":" + std::to_string(i) + ",\"type\":" +
+					 json_string(n.m_type == GAME_NEWS_DATA::eTalk ? "talk" : "news") + ",\"caption\":" +
+					 json_string(caption ? caption : "") + ",\"text\":" + json_string(text ? text : "") +
+					 ",\"texture\":" + json_string(n.texture_name.size() ? n.texture_name.c_str() : "") +
+					 ",\"time\":" + json_string(when) + "}";
+			}
+		}
+		s += "]";
+		return s.c_str();
+	}
+
 	// the player's switch of an addon (on unless switched off; a missing addon is "on")
 	bool l_addon_enabled(LPCSTR folder) { return !g_addon_off.count(lower(folder ? folder : "")); }
 	// saved like webui_addon; applied at the next update (the registry and the pages again), then
@@ -3270,6 +4708,7 @@ namespace
 			p->x = slot->x, p->y = slot->y, p->w = slot->w, p->h = slot->h;
 			p->hd = slot->hd, p->pt = slot->pt, p->bk = slot->bk, p->light = slot->light;
 			p->auto_orient = slot->auto_orient, p->tilt_p = slot->tilt_p, p->tilt_y = slot->tilt_y;
+			p->cx = slot->cx, p->cy = slot->cy, p->cw = slot->cw, p->ch = slot->ch;
 		}
 		if (IRenderVisual* pooled = pool_take(visual))
 		{
@@ -3351,7 +4790,8 @@ namespace
 		}
 		if (done.empty())
 			return;
-		lua_timing timing;
+		const std::string who = "models";
+		lua_timing timing("preview", who);
 		std::vector<std::string> views;
 		::luabind::functor<void> loaded;
 		if (ai().script_engine().functor("webui_bridge.preview_loaded", loaded))
@@ -3374,6 +4814,22 @@ namespace
 		{
 			p->x = clampr(x, -1.f, 2.f), p->y = clampr(y, -1.f, 2.f);
 			p->w = clampr(w, 0.f, 1.f), p->h = clampr(h, 0.f, 1.f);
+		}
+	}
+
+	// webui.preview_clip(view, key, x, y, w, h): only this part of the screen (fractions) shows the model - the visible
+	// part of its scroll area; w or h <= 0 - none
+	void l_preview_clip(LPCSTR view, LPCSTR key, float x, float y, float w, float h)
+	{
+		if (preview_t* p = find_preview(view, key))
+		{
+			if (w <= 0.f || h <= 0.f)
+			{
+				p->cx = p->cy = p->cw = p->ch = 0.f;
+				return;
+			}
+			p->cx = clampr(x, -1.f, 2.f), p->cy = clampr(y, -1.f, 2.f);
+			p->cw = clampr(w, 0.f, 1.f), p->ch = clampr(h, 0.f, 1.f);
 		}
 	}
 
@@ -3499,6 +4955,15 @@ namespace
 			item.znear = _max(0.005f, front * 0.5f);
 			item.zfar = dist + ez + 1.f;
 			item.key = p.light;
+			if (p.cw > 0.f && p.ch > 0.f)
+			{
+				item.cx = iFloor(p.cx * SW + .5f);
+				item.cy = iFloor(p.cy * SH + .5f);
+				item.cw = iFloor(p.cw * SW + .5f);
+				item.ch = iFloor(p.ch * SH + .5f);
+				if (item.cw <= 0 || item.ch <= 0)
+					continue; // nothing of it shows
+			}
 			items.push_back(item);
 		}
 		if (items.empty())
@@ -3542,6 +5007,33 @@ void script_register(lua_State* L)
 		def("send", &l_send),
 		def("send_timed", &l_send_timed),
 		def("addon_enabled", &l_addon_enabled),
+		def("pin", &l_pin),
+		def("pin_scale", &l_pin_scale),
+		def("unpin", &l_unpin),
+		def("unpin", &l_unpin_all),
+		def("pin_atlas", &l_pin_atlas),
+		def("world_surface", &l_world_surface),
+		def("world_surface", &l_world_surface_off),
+		def("world_surface", &l_world_surface_nil),
+		def("world_hit", &l_world_hit),
+		def("pda_screen", &l_pda_screen),
+		def("typing", &l_typing),
+		def("is_typing", &l_is_typing),
+		def("talk_state", &l_talk_state),
+		def("talk_state", &l_talk_state0),
+		def("talk_ask", &l_talk_ask),
+		def("talk_trade", &l_talk_trade),
+		def("talk_upgrade", &l_talk_upgrade),
+		def("talk_close", &l_talk_close),
+		def("anchors", &l_anchors),
+		def("keep_esc", &l_keep_esc),
+		def("game_news", &l_game_news),
+		def("pp_set", &l_pp_set),
+		def("pp_clear", &l_pp_clear),
+		def("displace", &l_displace),
+		def("cam_shake", &l_cam_shake),
+		def("frame_rate", &l_frame_rate_set),
+		def("frame_rate", &l_frame_rate_get),
 		def("set_addon_enabled", &l_set_addon_enabled),
 		def("now_ms", &l_now_ms),
 		def("eval", &l_eval),
@@ -3586,6 +5078,7 @@ void script_register(lua_State* L)
 		def("preview_place", &l_preview_place),
 		def("preview_rotate", &l_preview_rotate),
 		def("preview_auto", &l_preview_auto),
+		def("preview_clip", &l_preview_clip),
 		def("preview_prewarm", &l_preview_prewarm),
 		def("preview_light", &l_preview_light),
 		def("preview_remove", &l_preview_remove),
@@ -3615,14 +5108,163 @@ void script_register(lua_State* L)
 	}
 }
 
+// --- the web talk window (ui\UITalkWnd.cpp)
+// --- the web page on the 3D PDA's screen (Level.cpp, ui/UIPdaWnd.cpp)
+bool pda_draw()
+{
+	if (g_state != working || g_pda_view.empty())
+		return false;
+	view_state* v = find(g_pda_view);
+	if (!v)
+		return false;
+	if (g_pda_input)
+		g_pda_input->Update(); // the repeat of a held key
+	draw_view(g_pda_view, *v);
+	return true;
+}
+
+static web_dialog* pda_input()
+{
+	if (!g_pda_input)
+		g_pda_input = xr_new<web_dialog>();
+	g_pda_input->view = g_pda_view;
+	return g_pda_input;
+}
+
+bool pda_mouse(float x, float y, int action)
+{
+	if (g_state != working || g_pda_view.empty() || !find(g_pda_view))
+		return false;
+	pda_input()->OnMouseAction(x, y, EUIMessages(action));
+	return true;
+}
+
+bool pda_key(int dik, int action)
+{
+	view_state* v = g_state == working && !g_pda_view.empty() ? find(g_pda_view) : nullptr;
+	if (!v)
+		return false;
+	pda_input()->OnKeyboardAction(dik, EUIMessages(action));
+	// a text field of the page has the focus: the keys type, the PDA and the actor do not get them (Esc does)
+	return dik != DIK_ESCAPE && (v->typing || webui_backend::text_input(g_pda_view));
+}
+
+void talk_begin(CUITalkWnd* wnd)
+{
+	g_talk.log.clear();
+	g_talk.questions.clear();
+	g_talk.wnd = wnd;
+	g_talk.web = g_talk.ready = g_talk.failed = g_talk.covered = false;
+	g_talk.events.clear();
+	if (g_state == working)
+	{
+		const std::string page = route("talk");
+		view_state* v = find(kTalkView);
+		if (!page.empty())
+		{
+			if (v && v->page != page)
+			{
+				close_view(kTalkView);
+				v = nullptr;
+			}
+			if (!v && open_view(kTalkView, page.c_str(), 0, 0))
+				v = find(kTalkView);
+			if (v && !v->pending)
+			{
+				g_talk.web = true;
+				v->keep_esc = true; // Esc: the talk's (talk_escape)
+				webui_backend::set_hidden(kTalkView, false); // painting; shown once it has a frame (talk_tick)
+				v->hidden = false;
+			}
+		}
+	}
+	talk_changed("open");
+}
+
+void talk_end()
+{
+	if (!g_talk.wnd)
+		return;
+	if (g_talk.web && find(kTalkView))
+		talk_show_view(false); // kept loaded and hidden: the next talk opens at once
+	g_talk.wnd = nullptr;
+	g_talk.web = g_talk.ready = false;
+	talk_changed("close");
+}
+
+bool talk_web() { return g_talk.wnd && g_talk.web && g_talk.ready && !g_talk.failed && !g_talk.covered; }
+
+void talk_questions_clear()
+{
+	if (!g_talk.wnd)
+		return;
+	g_talk.questions.clear();
+	talk_changed("update");
+}
+
+void talk_question(const char* text, const char* id, int number, bool final_phrase)
+{
+	if (!g_talk.wnd || g_talk.questions.size() >= 64)
+		return;
+	talk_question_t q;
+	q.text = text ? text : "";
+	q.id = id ? id : "";
+	q.num = number + 1;
+	q.final_phrase = final_phrase;
+	g_talk.questions.push_back(q);
+	talk_changed("update");
+}
+
+void talk_answer(const char* speaker, const char* text, bool actor)
+{
+	if (!g_talk.wnd)
+		return;
+	talk_line l;
+	l.n = int(g_talk.log.size()) + 1;
+	l.who = actor ? "actor" : "npc";
+	l.name = speaker ? speaker : "";
+	l.text = text ? text : "";
+	g_talk.log.push_back(l);
+	if (g_talk.log.size() > 400)
+		g_talk.log.erase(g_talk.log.begin());
+	talk_changed("update");
+}
+
+void talk_iconed(const char* caption, const char* text, const char* texture, const char* templ)
+{
+	if (!g_talk.wnd)
+		return;
+	talk_line l;
+	l.n = g_talk.log.empty() ? 1 : g_talk.log.back().n + 1;
+	l.who = "icon";
+	l.caption = caption ? caption : "";
+	l.text = text ? text : "";
+	l.texture = texture ? texture : "";
+	l.templ = templ ? templ : "";
+	g_talk.log.push_back(l);
+	talk_changed("update");
+}
+
+bool loading_on() { return g_load.on; }
+
+void loading_key(bool waiting)
+{
+	if (!g_load.on)
+		return;
+	g_load.waiting_key = waiting;
+	char j[96];
+	xr_sprintf(j, "{\"type\":\"%s\",\"t\":%.0f}", waiting ? "load.wait_key" : "load.dismissed", load_t());
+	load_send(j);
+}
+
 void render_hud()
 {
-	if (g_state != working)
+	if (g_state != working || save_shot_frame())
 		return;
 	const bool menu = in_main_menu();
 	for (auto& it : g_views)
-		if (it.second->hud && it.first != g_focused && !(menu && it.second->menu)) // the focused one: its dialog
-			draw_view(it.first, *it.second);
+		if (it.second->hud && it.first != g_focused && it.first != g_pda_view && !(menu && it.second->menu))
+			draw_view(it.first, *it.second); // the focused one: its dialog; the PDA's: on the PDA
 }
 
 void on_level_destroy()
@@ -3630,9 +5272,16 @@ void on_level_destroy()
 	// ~CLevel: Lua is not called from here (the scripts close their views in on_before_level_changing)
 	g_no_lua = true;
 	release_focus();
+	if (g_dialog && g_dialog->IsShown()) // the holder of the level goes with it
+	{
+		g_dialog->Show(false);
+		g_dialog->SetHolder(nullptr);
+	}
 	close_widgets();
 	g_no_lua = false;
 	clear_textures(); // up to ~0.5 GB of decoded atlases and PNGs: not across levels
+	webui_fx::level_end();
+	webui_anchors::clear_all();
 	for (auto& it : g_views)
 		it.second->previews.clear(); // the models of the level's resources
 	g_preview_jobs.clear();
@@ -3646,6 +5295,15 @@ void on_app_end()
 		FindCloseChangeNotification(g_watch);
 		g_watch = INVALID_HANDLE_VALUE;
 	}
+	if (g_state == starting)
+	{
+		// quitting while CEF starts on its thread: the start ends, then CEF shuts down there
+		Device.seqFrame.Remove(&g_start_poll);
+		g_views.clear();
+		webui_backend::shutdown();
+		g_state = failed;
+		return;
+	}
 	if (g_state != working)
 		return;
 	release_focus();
@@ -3654,6 +5312,13 @@ void on_app_end()
 	Device.seqFrame.Remove(&g_pump);
 	Device.seqFrame.Remove(&g_late_pump);
 	g_webui_textures = nullptr;
+	g_webui_load_event = nullptr;
+	g_webui_load_draw = nullptr;
+	g_webui_load_active = nullptr;
+	g_webui_load_pulse = nullptr;
+	load_fade(false);
+	g_pda_view.clear();
+	xr_delete(g_pda_input);
 	g_views.clear();
 	g_preview_jobs.clear();
 	pool_clear();

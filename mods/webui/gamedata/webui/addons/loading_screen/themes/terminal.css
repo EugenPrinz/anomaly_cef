@@ -1,0 +1,63 @@
+/* [ext:webui] loading_screen, theme "terminal": an old amber CRT terminal of a Zone research station. The boot log
+   types itself in with timestamps, a text progress bar, the level card, tips as transmissions. Behind the text: the
+   WebGL radio static; over it: scan lines, the curvature shade, a flicker and now and then a horizontal glitch. */
+
+.t-terminal {
+	--ph: #ffb040; --ph-dim: #a8701f; --ph-faint: #5a3c12; --ph-hot: #ffe2a0;
+	background: #0b0702; color: var(--ph); font-family: var(--mono);
+	font-size: min(1.9vh, 1.25vw); line-height: 1.5;
+}
+.t-terminal > #fx { opacity: 0.9; }
+.t-terminal .crt { position: absolute; inset: 0; overflow: hidden; text-shadow: 0 0 0.35em rgba(255, 160, 50, 0.55); }
+.t-terminal .crt::before { /* scan lines */
+	content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none;
+	background: repeating-linear-gradient(0deg, rgba(0,0,0,0.28) 0 1px, transparent 1px 3px);
+}
+.t-terminal .crt::after { /* the curved glass: dark corners, a soft glare */
+	content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+	background:
+		radial-gradient(ellipse at 50% 40%, rgba(255, 190, 110, 0.06), transparent 60%),
+		radial-gradient(ellipse at 50% 50%, transparent 58%, rgba(0,0,0,0.55) 85%, #000 100%);
+	animation: t-flicker 4.7s steps(1) infinite;
+}
+@keyframes t-flicker { 0%, 100% { opacity: 1; } 33% { opacity: 0.86; } 34% { opacity: 1; } 71% { opacity: 0.92; } 72% { opacity: 1; } }
+
+.t-terminal .text {
+	position: absolute; left: 7vw; right: 7vw; top: 6vh; bottom: 6vh;
+	animation: t-glitch 7.3s steps(1) infinite; will-change: transform;
+}
+@keyframes t-glitch {
+	0%, 100% { transform: none; } 61% { transform: translate3d(0.6vw, 0, 0) skewX(-2deg); }
+	61.6% { transform: translate3d(-0.3vw, 0, 0); } 62.2% { transform: none; } 88% { transform: translate3d(0, -0.15vh, 0); } 88.4% { transform: none; }
+}
+.t-terminal pre { margin: 0; font: inherit; white-space: pre; }
+.t-terminal .banner { color: var(--ph-hot); }
+.t-terminal .info { margin-top: 1.2em; }
+.t-terminal .info .k { color: var(--ph-dim); }
+.t-terminal .info .v { color: var(--ph-hot); }
+.t-terminal .info .d { color: var(--ph); opacity: 0.8; white-space: pre-wrap; }
+.t-terminal .log { margin-top: 1.2em; height: 15.5em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
+	-webkit-mask-image: linear-gradient(transparent, #000 30%); }
+.t-terminal .row { display: flex; white-space: pre; }
+.t-terminal .row .ts { color: var(--ph-faint); }
+.t-terminal .row .nm { padding-left: 0.6em; flex: none; }
+.t-terminal .row .dots { flex: 1; overflow: hidden; color: var(--ph-faint); padding: 0 0.4em; }
+.t-terminal .row .dots::before { content: "................................................................................................................"; }
+.t-terminal .row .res { color: var(--ph-hot); flex: none; }
+.t-terminal .row.sys { color: var(--ph-dim); }
+.t-terminal .bar { margin-top: 1em; color: var(--ph-hot); }
+.t-terminal .bar .rest { color: var(--ph-faint); }
+.t-terminal .sub { color: var(--ph-dim); }
+.t-terminal .msg {
+	position: absolute; right: 0; bottom: 0; width: min(46em, 48%); height: 9.5em;
+}
+.t-terminal .msg .card { position: absolute; inset: 0; border: 1px solid var(--ph-dim); padding: 0.6em 0.9em; background: rgba(11, 7, 2, 0.8); }
+.t-terminal .msg .mh { color: var(--ph-hot); }
+.t-terminal .msg .mt { margin-top: 0.3em; white-space: pre-wrap; color: var(--ph); }
+.t-terminal .press { position: absolute; left: 0; bottom: 0; color: var(--ph-hot); visibility: hidden; }
+body.wait .t-terminal .press { visibility: visible; }
+.t-terminal .cursor { display: inline-block; width: 0.6em; height: 1.05em; vertical-align: -0.18em; background: var(--ph); animation: t-cur 1s steps(1) infinite; box-shadow: 0 0 0.4em rgba(255,160,50,0.6); }
+@keyframes t-cur { 50% { opacity: 0; } }
+
+body[data-theme="terminal"].outro .t-terminal .crt { animation: crt-off 0.5s ease-in forwards; }
+body[data-theme="terminal"].outro #app { animation: out-fade 0.3s 0.4s linear forwards; }
