@@ -3,113 +3,82 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Окно за минуту — anomaly_cef</title>
-<meta name="description" content="UI-кит webui - окна, списки и сетка предметов в виде игры, без сборки и npm. Первое окно и предпросмотр в браузере.">
+<title>Быстрый старт с UI-китом — anomaly_cef</title>
+<meta name="description" content="Создание окна на UI-ките webui - подключение, первое окно обмена предметами, просмотр в браузере, состав файлов.">
 <meta name="color-scheme" content="light dark">
 <script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
-<meta property="og:title" content="Окно за минуту — anomaly_cef">
-<meta property="og:description" content="UI-кит webui - окна, списки и сетка предметов в виде игры, без сборки и npm. Первое окно и предпросмотр в браузере.">
+<meta property="og:title" content="Быстрый старт с UI-китом — anomaly_cef">
+<meta property="og:description" content="Создание окна на UI-ките webui - подключение, первое окно обмена предметами, просмотр в браузере, состав файлов.">
 <meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
 <link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/wiki/kit/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/kit/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/kit/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/kit/">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/style.css">
 <script src="../../assets/site.js" defer></script>
 </head>
-<body class="wiki" data-search="../../assets/search-ru.json" data-root="../../" data-t='{"copy": "Копировать", "copied": "Скопировано", "nothing": "Ничего не нашлось", "loading": "Загрузка…", "hint": "↑ ↓ выбрать, Enter открыть, Esc закрыть", "stop": "Остановить", "run": "Запустить", "shown": "Показано"}'>
-<a class="skip" href="#main">К тексту</a>
+<body class="wiki" data-search="../../assets/search-ru.json" data-root="../../" data-t='{"copy": "Копировать", "copied": "Скопировано", "nothing": "Ничего не найдено", "loading": "Загрузка…", "hint": "↑ ↓ — выбор, Enter — открыть, Esc — закрыть", "stop": "Остановить", "run": "Запустить", "shown": "Показано"}'>
+<a class="skip" href="#main">Перейти к содержимому</a>
 <header class="top">
 <button type="button" class="burger" aria-label="Разделы" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
-<nav class="top-nav"><a href="../" aria-current="page">Вики</a><a href="../sdk-reference/">Справочник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
-<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Поиск по вики…</span><kbd>/</kbd></button>
+<nav class="top-nav"><a href="../" aria-current="page">Документация</a><a href="../sdk-reference/">Справочник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Поиск…</span><kbd>/</kbd></button>
 <div class="langs" role="group" aria-label="Язык"><a href="./" hreflang="ru" lang="ru" title="Русский" aria-current=true>RU</a><a href="../../uk/wiki/kit/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="../../en/wiki/kit/" hreflang="en" lang="en" title="English">EN</a></div>
 <button type="button" class="icon theme" aria-label="Сменить тему" title="Сменить тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
 </header>
-<dialog class="search" aria-label="Поиск по вики"><div class="search-box"><input type="search" placeholder="Поиск по вики" aria-label="Поиск по вики" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрыть</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ выбрать, Enter открыть, Esc закрыть</p></dialog>
-<div class="wrap"><nav class="side" id="side" aria-label="Разделы"><h2>Начало</h2><ul><li><a href="../">Обзор</a></li><li><a href="../install/">Установка</a></li><li><a href="../build/">Сборка из исходников</a></li><li><a href="../first-addon/">Первый аддон</a></li><li><a href="../faq/">Вопросы и проблемы</a></li></ul><h2>Аддоны</h2><ul><li><a href="../manifest/">Манифест addon.ltx</a></li><li><a href="../windows/">Окна, HUD, разговоры</a></li><li><a href="../extend/">Дополнить чужую страницу</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Права и безопасность</a></li><li><a href="../network/">Сеть</a></li></ul><h2>UI-кит</h2><ul><li><a href="./" aria-current=page>Окно за минуту</a></li><li><a href="../kit-components/">Компоненты</a></li><li><a href="../kit-state/">Состояние и фокус</a></li><li><a href="../kit-grid/">Сетка предметов и 3D</a></li><li><a href="../kit-data/">Данные игры</a></li><li><a href="../kit-themes/">Темы и текстуры</a></li><li><a href="../../demo/kit/showcase.html">Витрина кита</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Как пользоваться</a></li><li><a href="../sdk-reference/">Справочник функций</a></li></ul><h2>Встроенное</h2><ul><li><a href="../addons/">Аддоны в комплекте</a></li><li><a href="../builtin/">Меню, КПК, обучение</a></li></ul><h2>Справка</h2><ul><li><a href="../console/">Консольные команды</a></li><li><a href="../lua/">Lua API движка</a></li><li><a href="../internals/">Как это устроено</a></li><li><a href="../roadmap/">Планы</a></li><li><a href="../license/">Лицензии</a></li></ul></nav><main id="main"><article><h1>Окно за минуту</h1><p class="lead">Кит — набор готовых частей для окон в виде самой игры. Это обычные ES-модули и CSS: ни сборки, ни npm, ни интернета не нужно.</p><figure class="demo" data-src="../../demo/kit/showcase.html" style="--w:1400;--h:820"><div class="demo-screen"><img src="../../img/kit-components.webp" width="1400" height="452" alt=""><button type="button" class="demo-run">Запустить</button></div><figcaption><code>https://webui.local/kit/showcase.html</code><span>Витрина кита. На сайте нет текстур игры, поэтому вид плоский; в игре она открывается клавишей Scroll Lock.</span><a href="../../demo/kit/showcase.html">Открыть отдельно</a></figcaption></figure>
-<h2 id="quick">Окно из кита за минуту<a class="anchor" href="#quick" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Страница <code>gamedata\webui\mymod\shop.html</code>. Движок отдаёт страницы с CSP <code>script-src 'self' 'wasm-unsafe-eval'</code>:
-встроенный <code>&lt;script&gt;…&lt;/script&gt;</code>, <code>eval</code> и <code>new Function</code> не работают, код — только файлами (inline-стили можно).</p>
+<dialog class="search" aria-label="Поиск по документации"><div class="search-box"><input type="search" placeholder="Поиск по документации" aria-label="Поиск по документации" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрыть</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ — выбор, Enter — открыть, Esc — закрыть</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Разделы"><h2>Начало</h2><ul><li><a href="../">Обзор</a></li><li><a href="../install/">Установка</a></li><li><a href="../build/">Сборка из исходного кода</a></li><li><a href="../first-addon/">Первый аддон</a></li><li><a href="../faq/">Вопросы и неполадки</a></li></ul><h2>Разработка аддонов</h2><ul><li><a href="../manifest/">Манифест addon.ltx</a></li><li><a href="../windows/">Окна, HUD и диалоги</a></li><li><a href="../extend/">Расширение страниц</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Права и безопасность</a></li><li><a href="../network/">Сеть</a></li></ul><h2>UI-кит</h2><ul><li><a href="./" aria-current=page>Быстрый старт</a></li><li><a href="../kit-components/">Компоненты</a></li><li><a href="../kit-state/">Состояние и фокус</a></li><li><a href="../kit-grid/">Сетка предметов и 3D</a></li><li><a href="../kit-data/">Данные игры</a></li><li><a href="../kit-themes/">Темы и текстуры</a></li><li><a href="../../demo/kit/showcase.html">Витрина UI-кита</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Работа с SDK</a></li><li><a href="../sdk-reference/">Справочник функций</a></li></ul><h2>Аддоны проекта</h2><ul><li><a href="../addons/">Аддоны в комплекте</a></li><li><a href="../builtin/">Меню, КПК и обучение</a></li></ul><h2>Справка</h2><ul><li><a href="../console/">Консольные команды</a></li><li><a href="../lua/">Lua API движка</a></li><li><a href="../internals/">Архитектура</a></li><li><a href="../roadmap/">План развития</a></li><li><a href="../license/">Лицензии</a></li></ul></nav><main id="main"><article><h1>Быстрый старт с UI-китом</h1><p class="lead">UI-кит — это набор компонентов, оформленных в стиле игры. Он состоит из модулей ES и файлов CSS, не требует сборки, npm и подключения к интернету.</p><figure class="demo" data-src="../../demo/kit/showcase.html" style="--w:1400;--h:820"><div class="demo-screen"><img src="../../img/kit-components.webp" width="1400" height="452" alt=""><button type="button" class="demo-run">Запустить</button></div><figcaption><code>https://webui.local/kit/showcase.html</code><span>Витрина UI-кита. На сайте используется упрощённое оформление без текстур игры. В игре витрина открывается клавишей Scroll Lock.</span><a href="../../demo/kit/showcase.html">Открыть в новой вкладке</a></figcaption></figure>
+<h2 id="quick">Первое окно<a class="anchor" href="#quick" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>В примере создаётся окно торговца с двумя сетками предметов. Страница <code>gamedata\webui\mymod\shop.html</code> подключает стили UI-кита и модуль:</p>
 <figure class="code"><pre tabindex="0"><code><span class="tk">&lt;!doctype</span> html<span class="tk">&gt;</span>
-<span class="tk">&lt;html</span> <span class="tf">lang</span>=<span class="ts">&quot;ru&quot;</span><span class="tk">&gt;</span><span class="tk">&lt;head</span><span class="tk">&gt;</span><span class="tk">&lt;meta</span> <span class="tf">charset</span>=<span class="ts">&quot;utf-8&quot;</span><span class="tk">&gt;</span>
-<span class="tk">&lt;link</span> <span class="tf">rel</span>=<span class="ts">&quot;stylesheet&quot;</span> <span class="tf">href</span>=<span class="ts">&quot;/kit/kit.css&quot;</span><span class="tk">&gt;</span>
-<span class="tk">&lt;script</span> <span class="tf">type</span>=<span class="ts">&quot;module&quot;</span> <span class="tf">src</span>=<span class="ts">&quot;shop.js&quot;</span><span class="tk">&gt;</span><span class="tk">&lt;/script</span><span class="tk">&gt;</span>
-<span class="tk">&lt;/head</span><span class="tk">&gt;</span><span class="tk">&lt;body</span><span class="tk">&gt;</span><span class="tk">&lt;/body</span><span class="tk">&gt;</span><span class="tk">&lt;/html</span><span class="tk">&gt;</span></code></pre></figure>
-<p><code>gamedata\webui\mymod\shop.js</code>:</p>
-<figure class="code"><pre tabindex="0"><code><span class="tk">import</span> kit, { ui, h, game, computed, toast, confirm } <span class="tk">from</span> <span class="ts">'/kit/js/kit.js'</span>;
+<span class="tk">&lt;html</span> <span class="tf">lang</span>=<span class="ts">&quot;ru&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;head</span><span class="tk">&gt;</span>
+	<span class="tk">&lt;meta</span> <span class="tf">charset</span>=<span class="ts">&quot;utf-8&quot;</span><span class="tk">&gt;</span>
+	<span class="tk">&lt;link</span> <span class="tf">rel</span>=<span class="ts">&quot;stylesheet&quot;</span> <span class="tf">href</span>=<span class="ts">&quot;/kit/kit.css&quot;</span><span class="tk">&gt;</span>
+	<span class="tk">&lt;script</span> <span class="tf">type</span>=<span class="ts">&quot;module&quot;</span> <span class="tf">src</span>=<span class="ts">&quot;shop.js&quot;</span><span class="tk">&gt;</span><span class="tk">&lt;/script</span><span class="tk">&gt;</span>
+<span class="tk">&lt;/head</span><span class="tk">&gt;</span>
+<span class="tk">&lt;body</span><span class="tk">&gt;</span><span class="tk">&lt;/body</span><span class="tk">&gt;</span>
+<span class="tk">&lt;/html</span><span class="tk">&gt;</span></code></pre></figure>
+<p>Файл <code>gamedata\webui\mymod\shop.js</code> описывает содержимое окна:</p>
+<figure class="code"><pre tabindex="0"><code><span class="tk">import</span> kit, { ui, h, game, computed } <span class="tk">from</span> <span class="ts">'/kit/js/kit.js'</span>;
 
-<span class="tk">await</span> kit.<span class="tf">boot</span>({ page: <span class="ts">'mymod.shop'</span> });          <span class="tc">// фокус, подсказки, тема (?theme=pda), аддоны страницы; в браузере — mock</span>
+<span class="tk">await</span> kit.<span class="tf">boot</span>({ page: <span class="ts">'mymod.shop'</span> });
 
-<span class="tk">const</span> me = game.<span class="tf">inventory</span>(<span class="ts">'actor'</span>);               <span class="tc">// collection предметов + info (money, weight, ...)</span>
-<span class="tk">const</span> npc = game.<span class="tf">inventory</span>(<span class="ts">'trader'</span>);             <span class="tc">// имя 'trader' Lua связал с id торговца (webui_kit.allow)</span>
+<span class="tk">const</span> player = game.<span class="tf">inventory</span>(<span class="ts">'actor'</span>);
+<span class="tk">const</span> trader = game.<span class="tf">inventory</span>(<span class="ts">'trader'</span>);
 
-<span class="tk">const</span> grid = (inv, id, to) =&gt; ui.<span class="tf">itemGrid</span>({
-  id, cols: <span class="tn">10</span>, rows: <span class="tn">8</span>, items: inv.items,
-  onMove: <span class="tk">async</span> ({ item, <span class="tk">from</span>, to: target }) =&gt; <span class="tk">from</span> === target || (<span class="tk">await</span> game.<span class="tf">act</span>(<span class="ts">'move'</span>, item.id, { to })).ok,
-  onContext: (item, x, y) =&gt; kit.<span class="tf">contextMenu</span>({ title: item.name, x, y, items: [
-    { id: <span class="ts">'use'</span>, label: <span class="ts">'Использовать'</span>, disabled: item.cat !== <span class="ts">'consumable'</span>, onSelect: () =&gt; game.<span class="tf">act</span>(<span class="ts">'use'</span>, item.id) },
-  ] }),
+<span class="tk">const</span> grid = (inventory, id) =&gt; ui.<span class="tf">itemGrid</span>({
+	id, cols: <span class="tn">10</span>, rows: <span class="tn">8</span>, items: inventory.items,
+	onMove: <span class="tk">async</span> ({ item, <span class="tk">from</span> }) =&gt; <span class="tk">from</span> === id || (<span class="tk">await</span> game.<span class="tf">act</span>(<span class="ts">'move'</span>, item.id, { to: id })).ok,
+	onContext: (item, x, y) =&gt; kit.<span class="tf">contextMenu</span>({ title: item.name, x, y, items: [
+		{ id: <span class="ts">'use'</span>, label: <span class="ts">'Использовать'</span>, disabled: item.cat !== <span class="ts">'consumable'</span>, onSelect: () =&gt; game.<span class="tf">act</span>(<span class="ts">'use'</span>, item.id) },
+	] }),
 });
 
 document.body.<span class="tf">append</span>(ui.<span class="tf">window</span>({
-  title: <span class="ts">'Торговец'</span>, center: <span class="tk">true</span>, width: <span class="tn">1400</span>, height: <span class="tn">820</span>,
-  body: <span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-row'</span>, style: <span class="ts">'align-items:flex-start'</span> },
-    <span class="tf">grid</span>(me, <span class="ts">'actor'</span>, <span class="ts">'actor'</span>), <span class="tf">grid</span>(npc, <span class="ts">'trader'</span>, <span class="ts">'trader'</span>),
-    ui.<span class="tf">panel</span>({ title: <span class="ts">'Деньги'</span>, body: <span class="tf">h</span>(<span class="ts">'b'</span>, { <span class="tk">class</span>: <span class="ts">'kit-accent'</span>, text: <span class="tf">computed</span>(() =&gt; kit.fmt.<span class="tf">money</span>(me.info.money.value)) }) })),
-  onClose: () =&gt; { kit.bridge.<span class="tf">send</span>(<span class="ts">'close'</span>); <span class="tk">return</span> <span class="tk">false</span>; },   <span class="tc">// Lua закроет вид</span>
+	title: <span class="ts">'Торговец'</span>, center: <span class="tk">true</span>, width: <span class="tn">1400</span>, height: <span class="tn">820</span>,
+	body: <span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-row'</span>, style: <span class="ts">'align-items: flex-start'</span> },
+		<span class="tf">grid</span>(player, <span class="ts">'actor'</span>),
+		<span class="tf">grid</span>(trader, <span class="ts">'trader'</span>),
+		ui.<span class="tf">panel</span>({ title: <span class="ts">'Деньги'</span>, body: <span class="tf">h</span>(<span class="ts">'b'</span>, { text: <span class="tf">computed</span>(() =&gt; kit.fmt.<span class="tf">money</span>(player.info.money.value)) }) })),
+	onClose: () =&gt; { kit.bridge.<span class="tf">send</span>(<span class="ts">'close'</span>); <span class="tk">return</span> <span class="tk">false</span>; },
 }));</code></pre></figure>
-<p>Lua:</p>
-<figure class="code"><pre tabindex="0"><code>webui_kit.<span class="tf">allow</span>(<span class="ts">&quot;shop&quot;</span>, trader:<span class="tf">id</span>(), <span class="ts">&quot;trader&quot;</span>)      <span class="tc">-- странице можно читать и менять инвентарь торговца</span>
-webui.<span class="tf">open</span>(<span class="ts">&quot;shop&quot;</span>, <span class="ts">&quot;mymod/shop.html&quot;</span>); webui.<span class="tf">hud</span>(<span class="ts">&quot;shop&quot;</span>, <span class="tk">true</span>); webui.<span class="tf">focus</span>(<span class="ts">&quot;shop&quot;</span>, <span class="tk">true</span>)
-webui_bridge.<span class="tf">on</span>(<span class="ts">&quot;shop&quot;</span>, <span class="tk">function</span>(m) <span class="tk">if</span> m.type == <span class="ts">&quot;close&quot;</span> <span class="tk">then</span> webui.<span class="tf">close</span>(<span class="ts">&quot;shop&quot;</span>) <span class="tk">end</span> <span class="tk">end</span>)</code></pre></figure>
-<p>Больше ничего не нужно: подписки, дельты, перерисовка только изменившихся предметов, 3D-окна, тултипы, меню,
-перетаскивание между сетками, клавиатура и геймпад — внутри кита.</p>
-<h2 id="preview">Предпросмотр в браузере<a class="anchor" href="#preview" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Модули ES не грузятся с <code>file://</code>: нужен любой локальный сервер с корнем в <code>gamedata\webui\</code> (тот же корень, что
-<code>https://webui.local/</code> в игре, поэтому пути <code>/kit/...</code> одинаковы):</p>
-<figure class="code"><pre tabindex="0"><code>python -m http.server 8080 -d mods\webui\gamedata\webui</code></pre></figure>
-<p>и <code>http://localhost:8080/kit/showcase.html</code>. Без <code>window.webui</code> кит включает <code>html.kit-preview</code> (фон за прозрачными
-частями) и <code>js/mock.js</code> — «игру понарошку», отвечающую на тот же протокол. Параметры адреса: <code>?theme=pda</code>,
-<code>?tab=grid</code> (витрина), <code>?debug=1</code> (лог сообщений в консоль), <code>?addons=addons/x/main.js,...</code> (аддоны без Lua).
-Страница может дать свой mock: <code>kit.boot({ mock: (msg, emit) =&gt; ... })</code> или отключить его: <code>mock: false</code>.</p>
-<div class="callout note"><p class=callout-title>Настоящие текстуры в браузере</p><p>Сервер <code>kit\tools\preview_server.py</code> из репозитория отдаёт текстуры и иконки вашей установки Anomaly. Нужны Python и Pillow: <code>python preview_server.py --game &quot;D:\Games\Anomaly&quot; --port 8080</code>.</p></div>
+<p>Lua-скрипт разрешает странице доступ к инвентарю торговца и открывает окно:</p>
+<figure class="code"><pre tabindex="0"><code>webui_kit.<span class="tf">allow</span>(<span class="ts">&quot;shop&quot;</span>, trader:<span class="tf">id</span>(), <span class="ts">&quot;trader&quot;</span>)
+webui.<span class="tf">open</span>(<span class="ts">&quot;shop&quot;</span>, <span class="ts">&quot;mymod/shop.html&quot;</span>)
+webui.<span class="tf">hud</span>(<span class="ts">&quot;shop&quot;</span>, <span class="tk">true</span>)
+webui.<span class="tf">focus</span>(<span class="ts">&quot;shop&quot;</span>, <span class="tk">true</span>)
+webui_bridge.<span class="tf">on</span>(<span class="ts">&quot;shop&quot;</span>, <span class="tk">function</span>(msg)
+	<span class="tk">if</span> msg.type == <span class="ts">&quot;close&quot;</span> <span class="tk">then</span> webui.<span class="tf">close</span>(<span class="ts">&quot;shop&quot;</span>) <span class="tk">end</span>
+<span class="tk">end</span>)</code></pre></figure>
+<p>UI-кит самостоятельно получает изменения данных, обновляет изменившиеся предметы, отображает 3D-модели, подсказки и меню, обрабатывает перетаскивание, клавиатуру и геймпад.</p>
+<h2 id="preview">Просмотр в браузере<a class="anchor" href="#preview" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Страницы можно разрабатывать без запуска игры. Запустите локальный веб-сервер с корнем в папке <code>gamedata\webui\</code>:</p>
+<figure class="code"><pre tabindex="0"><code>python <span class="tk">-m</span> http.server 8080 <span class="tk">-d</span> mods\webui\gamedata\webui</code></pre></figure>
+<p>Витрина доступна по адресу <code>http://localhost:8080/kit/showcase.html</code>. Вне игры UI-кит использует имитацию: встроенный модуль отвечает на запросы страницы тестовыми данными.</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Параметр адреса</th><th>Действие</th></tr></thead><tbody><tr><td><code>?theme=pda</code></td><td>Включает тему</td></tr><tr><td><code>?tab=grid</code></td><td>Открывает указанную вкладку витрины</td></tr><tr><td><code>?addons=addons/x/main.js</code></td><td>Загружает модули аддонов</td></tr><tr><td><code>?debug=1</code></td><td>Записывает сообщения в консоль браузера</td></tr></tbody></table></div>
+<p>Собственные тестовые данные задаёт параметр <code>kit.boot({ mock: (msg, emit) =&gt; … })</code>.</p>
+<div class="callout note"><p class=callout-title>Просмотр с текстурами игры</p><p>Скрипт <code>kit\tools\preview_server.py</code> передаёт странице текстуры и значки из установленной игры. Для работы требуются Python и библиотека Pillow: <code>python preview_server.py --game &quot;D:\Games\Anomaly&quot; --port 8080</code>.</p></div>
 <h2 id="files">Состав<a class="anchor" href="#files" aria-hidden="true" tabindex="-1">#</a></h2>
-<figure class="code"><pre tabindex="0"><code>kit/
-  kit.css                 одна ссылка на весь CSS (tokens + base + components + grid)
-  css/tokens.css          ВСЕ цвета, размеры, шрифты, анимации — переменные --kit-*
-  css/base.css            основа страницы (прозрачный фон, фокус-рамка, скроллбары, утилиты .kit-row/.kit-col/...)
-  css/components.css      окна, вкладки, кнопки, поля, список, оверлеи, тосты
-  css/grid.css            сетка предметов
-  css/skin.css            родной вид: компоненты в текстурах игры (только когда движок их отдаёт)
-  themes/pda.css          зелёный экран КПК        themes/contrast.css  крупно и контрастно
-  themes/compact.css      мельче и плотнее, без анимаций (сочетается с любой цветовой темой)
-  js/kit.js               точка входа: import kit from '/kit/js/kit.js'
-  js/state.js             signal / effect / computed / batch / store / collection
-  js/dom.js               h() — построение элементов, fmt, placeAt/placeBy
-  js/bridge.js            сообщения с Lua (window.webui), запрос-ответ, подписки, mock
-  js/game.js              данные игры: game.actor(), game.inventory(id), game.act(), game.item(), game.t(), game.key()
-  js/focus.js             клавиатура и геймпад (пространственная навигация)
-  js/layers.js            стек слоёв (меню, диалоги): Esc, клик мимо, ловушка фокуса
-  js/registry.js          реестр компонентов: define / override / extend / ui.&lt;имя&gt;
-  js/addons.js            темы, слоты виджетов, хуки, загрузчик аддонов
-  js/textures.js          текстуры игры: регионы атласов, склейка рамок, переменные скина (kit.tex)
-  js/icons3d.js           прозрачные окна под 3D-модели предметов (конвенция 'cells' / 'no3d' / 'i3d')
-  js/tutorial.js          обучение: уроки со спотлайтом по данным (JSON), F1 — уроки окна; css/tutorial.css
-  js/mock.js              «игра понарошку» для браузера (актор, рюкзак, тайник, торговец, склад на 3000, API игры)
-  js/api_catalog.js       белый список API игры как данные (генерируется tools/gen_api.lua)
-  game.d.ts               типы JS SDK для VS Code (генерируется)
-  tools/gen_api.lua       генератор api_catalog.js и game.d.ts из scripts/webui_kit_api.script
-  tools/preview_server.py предпросмотр в браузере с настоящими текстурами игры (эмулирует URL движка)
-  examples/addon/         пример модуля аддона (виджет, хук, extend)
-  examples/lockpick/      пример аддона на JS SDK без Lua: мини-игра «Взлом замка»
-  js/ui/controls.js       button, closeButton, input, textarea, select, checkbox, toggle, slider, progress, field,
-                          badge, kv, key, text, spinner
-  js/ui/window.js         window, panel, card, tabs
-  js/ui/list.js           list — виртуальный список
-  js/ui/overlays.js       tooltip, itemTooltip, contextMenu, modal/confirm/prompt/amount, toast
-  js/ui/grid.js           itemGrid — сетка предметов (DnD между сетками, поворот, слоты, клавиатура/геймпад, 3D)
-  showcase.html/.js       витрина
-scripts/webui_kit.script  Lua: сериализаторы, протокол kit.*, действия, права, витрина
-scripts/webui_kit_api.script  Lua: белый список API игры для JS (права, схемы, лимиты), диспетчер, события, хранилище</code></pre></figure></article><nav class="pn"><a class="prev" href="../network/"><small>Назад</small>Сеть</a><a class="next" href="../kit-components/"><small>Дальше</small>Компоненты</a></nav></main><nav class="toc" aria-label="На этой странице"><details open><summary>На этой странице</summary><ul><li class="l2"><a href="#quick">Окно из кита за минуту</a></li><li class="l2"><a href="#preview">Предпросмотр в браузере</a></li><li class="l2"><a href="#files">Состав</a></li></ul></details></nav></div>
-<footer class="foot"><p>Некоммерческий проект, не связан с GSC Game World. S.T.A.L.K.E.R. — торговая марка GSC Game World.</p><p><a href="../license/">Лицензии</a> <a href="../roadmap/">Планы</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+<div class="table" tabindex="0"><table><thead><tr><th>Файл или папка</th><th>Назначение</th></tr></thead><tbody><tr><td><code>kit.css</code></td><td>Единая точка подключения стилей</td></tr><tr><td><code>css/tokens.css</code></td><td>Переменные оформления: цвета, размеры, шрифты, анимация</td></tr><tr><td><code>themes/</code></td><td>Готовые темы: <code>pda</code>, <code>contrast</code>, <code>compact</code></td></tr><tr><td><code>js/kit.js</code></td><td>Точка входа. Экспортирует все модули UI-кита</td></tr><tr><td><code>js/state.js</code></td><td><a href="../kit-state/">Сигналы и коллекции</a></td></tr><tr><td><code>js/game.js</code></td><td><a href="../kit-data/">Данные игры</a> и вызовы <a href="../sdk/">JS SDK</a></td></tr><tr><td><code>js/ui/</code></td><td><a href="../kit-components/">Компоненты</a> и <a href="../kit-grid/">сетка предметов</a></td></tr><tr><td><code>js/addons.js</code></td><td><a href="../extend/">Слоты, хуки и загрузка модулей</a></td></tr><tr><td><code>js/tutorial.js</code></td><td><a href="../tutorials/">Уроки</a></td></tr><tr><td><code>js/mock.js</code></td><td>Имитация игры для просмотра в браузере</td></tr><tr><td><a href="../sdk-reference/"><code>game.d.ts</code></a></td><td><a href="../sdk/#types">Описания типов</a> для редактора кода</td></tr><tr><td><code>examples/</code></td><td>Примеры: модуль аддона и мини-игра на JS SDK</td></tr><tr><td><code>showcase.html</code></td><td>Витрина компонентов</td></tr></tbody></table></div></article><nav class="pn"><a class="prev" href="../network/"><small>Назад</small>Сеть</a><a class="next" href="../kit-components/"><small>Дальше</small>Компоненты</a></nav></main><nav class="toc" aria-label="На этой странице"><details open><summary>На этой странице</summary><ul><li class="l2"><a href="#quick">Первое окно</a></li><li class="l2"><a href="#preview">Просмотр в браузере</a></li><li class="l2"><a href="#files">Состав</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некоммерческий проект, не связан с GSC Game World. S.T.A.L.K.E.R. — торговая марка GSC Game World.</p><p><a href="../license/">Лицензии</a> <a href="../roadmap/">План развития</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
 </body>
 </html>

@@ -3,68 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Extending a page — anomaly_cef</title>
-<meta name="description" content="Kit modules, slots, hooks and [extend] - how to add your own things to someone else&#x27;s webui window without rewriting its files.">
+<title>Extending pages — anomaly_cef</title>
+<meta name="description" content="Adding elements to pages of the game and other webui addons - UI kit modules, slots, hooks and the [extend] section.">
 <meta name="color-scheme" content="light dark">
 <script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
-<meta property="og:title" content="Extending a page — anomaly_cef">
-<meta property="og:description" content="Kit modules, slots, hooks and [extend] - how to add your own things to someone else&#x27;s webui window without rewriting its files.">
+<meta property="og:title" content="Extending pages — anomaly_cef">
+<meta property="og:description" content="Adding elements to pages of the game and other webui addons - UI kit modules, slots, hooks and the [extend] section.">
 <meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
 <link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/extend/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/extend/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/extend/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/extend/">
 <link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../../assets/style.css">
 <script src="../../../assets/site.js" defer></script>
 </head>
-<body class="wiki" data-search="../../../assets/search-en.json" data-root="../../../" data-t='{"copy": "Copy", "copied": "Copied", "nothing": "Nothing found", "loading": "Loading…", "hint": "↑ ↓ to choose, Enter to open, Esc to close", "stop": "Stop", "run": "Run it", "shown": "Shown"}'>
-<a class="skip" href="#main">Skip to the text</a>
+<body class="wiki" data-search="../../../assets/search-en.json" data-root="../../../" data-t='{"copy": "Copy", "copied": "Copied", "nothing": "Nothing found", "loading": "Loading…", "hint": "↑ ↓ to select, Enter to open, Esc to close", "stop": "Stop", "run": "Run it", "shown": "Shown"}'>
+<a class="skip" href="#main">Skip to content</a>
 <header class="top">
 <button type="button" class="burger" aria-label="Sections" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
-<nav class="top-nav"><a href="../" aria-current="page">Wiki</a><a href="../sdk-reference/">SDK reference</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
-<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Search the wiki…</span><kbd>/</kbd></button>
+<nav class="top-nav"><a href="../" aria-current="page">Documentation</a><a href="../sdk-reference/">SDK reference</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Search…</span><kbd>/</kbd></button>
 <div class="langs" role="group" aria-label="Language"><a href="../../../wiki/extend/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="../../../uk/wiki/extend/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="./" hreflang="en" lang="en" title="English" aria-current=true>EN</a></div>
 <button type="button" class="icon theme" aria-label="Toggle theme" title="Toggle theme"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
 </header>
-<dialog class="search" aria-label="Search the wiki"><div class="search-box"><input type="search" placeholder="Search the wiki" aria-label="Search the wiki" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Close</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ to choose, Enter to open, Esc to close</p></dialog>
-<div class="wrap"><nav class="side" id="side" aria-label="Sections"><h2>Start</h2><ul><li><a href="../">Overview</a></li><li><a href="../install/">Installation</a></li><li><a href="../build/">Building from source</a></li><li><a href="../first-addon/">Your first addon</a></li><li><a href="../faq/">FAQ and troubleshooting</a></li></ul><h2>Addons</h2><ul><li><a href="../manifest/">The addon.ltx manifest</a></li><li><a href="../windows/">Windows, HUD, dialogue</a></li><li><a href="./" aria-current=page>Extending a page</a></li><li><a href="../tutorials/">Lessons</a></li><li><a href="../permissions/">Permissions and security</a></li><li><a href="../network/">Network</a></li></ul><h2>UI kit</h2><ul><li><a href="../kit/">A window in a minute</a></li><li><a href="../kit-components/">Components</a></li><li><a href="../kit-state/">State and focus</a></li><li><a href="../kit-grid/">Item grid and 3D</a></li><li><a href="../kit-data/">Game data</a></li><li><a href="../kit-themes/">Themes and textures</a></li><li><a href="../../../demo/kit/showcase.html">Kit showcase</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">How to use it</a></li><li><a href="../sdk-reference/">Function reference</a></li></ul><h2>Built in</h2><ul><li><a href="../addons/">Bundled addons</a></li><li><a href="../builtin/">Menu, PDA, lessons</a></li></ul><h2>Reference</h2><ul><li><a href="../console/">Console commands</a></li><li><a href="../lua/">Engine Lua API</a></li><li><a href="../internals/">How it works</a></li><li><a href="../roadmap/">Plans</a></li><li><a href="../license/">Licences</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>This translation was made from a snapshot and may lag behind. Where they differ, the Russian text is right.</p></div><article><h1>Extending a page</h1><p class="lead">You can add a column, a menu item or a tab to a window of another addon or of the game itself. Its files do not change, and several extensions live together.</p><p>There are two ways:</p>
-<div class="table" tabindex="0"><table><thead><tr><th>Way</th><th>For what</th><th>In the manifest</th></tr></thead><tbody><tr><td>Module</td><td>Pages built on the kit: slots, hooks, replacing components</td><td><code>module = main.js</code>, <code>pages = inventory</code></td></tr><tr><td><code>[extend]</code></td><td>Any window page: your script and styles</td><td><code>inventory = extra.js, extra.css</code></td></tr></tbody></table></div>
-<p>If the page is built on the kit, take the module.</p>
-<h2 id="module">A kit module<a class="anchor" href="#module" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>Addon module</strong> — <code>gamedata\webui\addons\&lt;аддон&gt;\main.js</code> (any path under <code>gamedata\webui\</code>):</p>
+<dialog class="search" aria-label="Search the documentation"><div class="search-box"><input type="search" placeholder="Search the documentation" aria-label="Search the documentation" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Close</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ to select, Enter to open, Esc to close</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Sections"><h2>Start</h2><ul><li><a href="../">Overview</a></li><li><a href="../install/">Installation</a></li><li><a href="../build/">Building from source</a></li><li><a href="../first-addon/">Your first addon</a></li><li><a href="../faq/">FAQ and troubleshooting</a></li></ul><h2>Addon development</h2><ul><li><a href="../manifest/">The addon.ltx manifest</a></li><li><a href="../windows/">Windows, HUD and dialogue</a></li><li><a href="./" aria-current=page>Extending pages</a></li><li><a href="../tutorials/">Tutorials</a></li><li><a href="../permissions/">Permissions and security</a></li><li><a href="../network/">Network</a></li></ul><h2>UI kit</h2><ul><li><a href="../kit/">Quick start</a></li><li><a href="../kit-components/">Components</a></li><li><a href="../kit-state/">State and focus</a></li><li><a href="../kit-grid/">Item grid and 3D</a></li><li><a href="../kit-data/">Game data</a></li><li><a href="../kit-themes/">Themes and textures</a></li><li><a href="../../../demo/kit/showcase.html">Kit showcase</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Using the SDK</a></li><li><a href="../sdk-reference/">Function reference</a></li></ul><h2>Included addons</h2><ul><li><a href="../addons/">Bundled addons</a></li><li><a href="../builtin/">Menu, PDA and tutorials</a></li></ul><h2>Reference</h2><ul><li><a href="../console/">Console commands</a></li><li><a href="../lua/">Engine Lua API</a></li><li><a href="../internals/">Architecture</a></li><li><a href="../roadmap/">Roadmap</a></li><li><a href="../license/">Licences</a></li></ul></nav><main id="main"><article><h1>Extending pages</h1><p class="lead">An addon can add a panel, a tab or a menu item to a page of the game or of another addon without changing its files. Several addons can extend the same page at once.</p><p>There are two ways to extend a page:</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Method</th><th>Use</th><th>Manifest declaration</th></tr></thead><tbody><tr><td>UI kit module</td><td>Pages based on the UI kit. Slots, hooks and component replacement are available</td><td><code>module = main.js</code>, <code>pages = inventory</code></td></tr><tr><td><code>[extend]</code> section</td><td>Any window pages. Separate scripts and styles are added</td><td><code>inventory = extra.js, extra.css</code></td></tr></tbody></table></div>
+<p>A module is recommended for pages based on the UI kit.</p>
+<h2 id="module">UI kit module<a class="anchor" href="#module" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A module is a JavaScript file that exports a description of the extension. The <code>setup</code> function is called before the page is built, so changes to components affect all elements of the page.</p>
 <figure class="code"><pre tabindex="0"><code><span class="tk">export</span> <span class="tk">default</span> {
-  id: <span class="ts">'my_addon'</span>,
-  pages: [<span class="ts">'inventory'</span>, <span class="ts">'trade'</span>],          <span class="tc">// page ids ('*' — all)</span>
-  css: [<span class="ts">'style.css'</span>],                     <span class="tc">// relative to the module</span>
-  <span class="tk">async</span> <span class="tf">setup</span>(kit, page) {                <span class="tc">// page: { id, params, url, inGame }</span>
-    <span class="tc">// 1. change a component for all windows that use it</span>
-    kit.<span class="tf">override</span>(<span class="ts">'itemTooltip'</span>, (item, base) =&gt; {
-      <span class="tk">const</span> el = <span class="tf">base</span>(item);
-      el.<span class="tf">append</span>(kit.<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-accent'</span>, text: <span class="ts">`★ ${Math.round(item.cost / item.weight)} RU/кг`</span> }));
-      <span class="tk">return</span> el;
-    });
-    kit.<span class="tf">extend</span>(<span class="ts">'window'</span>, (el, props) =&gt; { <span class="tc">/* after creation: add a button to the header, etc. */</span> });
-    <span class="tc">// 2. a widget in a page slot (order by order; the slot may appear later — the widget will take its place by itself)</span>
-    kit.<span class="tf">widget</span>({ id: <span class="ts">'my_addon.rad'</span>, slot: <span class="ts">'hud.right'</span>, order: <span class="tn">10</span>, create: () =&gt; kit.ui.<span class="tf">panel</span>({ title: <span class="ts">'Радиация'</span>, body: <span class="ts">'…'</span> }) });
-    <span class="tc">// 3. page extension points (hooks): an entry in the item menu</span>
-    kit.hooks.<span class="tf">add</span>(<span class="ts">'inventory.itemMenu'</span>, (items, ctx) =&gt; { items.<span class="tf">push</span>({ id: <span class="ts">'x'</span>, label: <span class="ts">'Моё'</span>, <span class="tf">onSelect</span>() {} }); });
-    <span class="tc">// 4. theme</span>
-    kit.theme.<span class="tf">set</span>({ <span class="ts">'--kit-accent'</span>: <span class="ts">'#4fb3b0'</span> });        <span class="tc">// or kit.theme.use('/addons/my_addon/theme.css')</span>
-    <span class="tc">// 5. your own messages with Lua — the type prefixed with the addon id</span>
-    kit.bridge.<span class="tf">on</span>(<span class="ts">'my_addon.data'</span>, (m) =&gt; …); kit.bridge.<span class="tf">send</span>(<span class="ts">'my_addon.ask'</span>, { … });
-  },
+	id: <span class="ts">'my_addon'</span>,
+	pages: [<span class="ts">'inventory'</span>, <span class="ts">'trade'</span>],      <span class="tc">// '*' for all pages</span>
+	css: [<span class="ts">'style.css'</span>],                 <span class="tc">// paths relative to the module</span>
+	<span class="tk">async</span> <span class="tf">setup</span>(kit, page) {            <span class="tc">// page: { id, params, url, inGame }</span>
+		<span class="tc">// replacing a component</span>
+		kit.<span class="tf">override</span>(<span class="ts">'itemTooltip'</span>, (item, base) =&gt; {
+			<span class="tk">const</span> el = <span class="tf">base</span>(item);
+			el.<span class="tf">append</span>(kit.<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-accent'</span>, text: <span class="ts">`${Math.round(item.cost / item.weight)} RU/kg`</span> }));
+			<span class="tk">return</span> el;
+		});
+
+		<span class="tc">// a widget in a slot of the page</span>
+		kit.<span class="tf">widget</span>({
+			id: <span class="ts">'my_addon.radiation'</span>, slot: <span class="ts">'hud.right'</span>, order: <span class="tn">10</span>,
+			create: () =&gt; kit.ui.<span class="tf">panel</span>({ title: <span class="ts">'Radiation'</span>, body: <span class="ts">'…'</span> }),
+		});
+
+		<span class="tc">// an item of the context menu</span>
+		kit.hooks.<span class="tf">add</span>(<span class="ts">'inventory.itemMenu'</span>, (items, ctx) =&gt; {
+			items.<span class="tf">push</span>({ id: <span class="ts">'my_addon.info'</span>, label: <span class="ts">'Details'</span>, onSelect: () =&gt; <span class="tf">showInfo</span>(ctx.item) });
+		});
+
+		<span class="tc">// messages from a Lua script</span>
+		kit.bridge.<span class="tf">on</span>(<span class="ts">'my_addon.data'</span>, (m) =&gt; <span class="tf">update</span>(m));
+	},
 };</code></pre></figure>
-<p><strong>How a page loads addons.</strong> <code>kit.boot({ page: '&lt;id&gt;' })</code> asks Lua <code>kit.req op='addons' {page}</code> and for
-each entry <code>{ id, module, css, theme }</code> attaches the CSS and <code>import()</code>s the module, calls <code>setup(kit, page)</code> before
-<code>boot</code> returns (so the overrides apply to everything the page builds after <code>boot</code>). The order is
-the order of the list (the Lua registry decides priorities/before/after). An error in one addon is logged and does not break the page.
-Without Lua: <code>?addons=a.js,b.js</code> in the URL or <code>kit.boot({ addonList: [...] })</code>.</p>
-<p>Who answers <code>addons</code>: <code>webui_kit.addons_provider(page)</code> if set, otherwise the engine registry —
-<code>webui_addons.page_list(page)</code>, installed by <code>webui_bridge.script</code> (<code>webui_bridge.addons_for_page</code>: the addons from
-<code>addon.ltx</code> with a <code>module</code> that match by <code>pages</code>, in load order) — an array <code>{ id, module, css = {...}, pages }</code>.</p>
-<p><strong>What a page must give addons</strong> (a convention for all windows):</p>
-<ul><li>the <code>page</code> id in <code>kit.boot</code> (as the window roles in the catalog: <code>inventory</code>, <code>trade</code>, <code>loot</code>, <code>pda</code>, <code>main_menu</code>, <code>hud</code>…);</li><li><strong>slots</strong> <code>kit.slot('&lt;page&gt;.&lt;место&gt;')</code> in places where adding makes sense (side panel, header, bottom); for the HUD — <code>hud.left</code>, <code>hud.right</code>, <code>hud.top</code>, <code>hud.bottom</code>;</li><li><strong>hooks</strong> before showing lists that mods will want to extend: <code>&lt;page&gt;.itemMenu</code> (item menu entries, ctx <code>{ item, grid }</code>), <code>&lt;page&gt;.itemStats</code> (stat rows), <code>&lt;page&gt;.tabs</code> (tabs) — <code>kit.hooks.run(name, value, ctx)</code>;</li><li>build with <code>ui.*</code> (not by hand) everything an addon may want to replace.</li></ul>
-<h2 id="points">Extension points of the game's pages<a class="anchor" href="#points" aria-hidden="true" tabindex="-1">#</a></h2>
-<div class="table" tabindex="0"><table><thead><tr><th>Where</th><th>Name</th><th>What you can do</th></tr></thead><tbody><tr><td>PDA</td><td>hook <code>pda.tabs</code></td><td>Add a tab or replace <code>create</code> of an existing one</td></tr><tr><td>PDA</td><td>hook <code>pda.tasksTab</code></td><td>Change the tasks tab after it is built</td></tr><tr><td>PDA</td><td>slots <code>pda.header</code>, <code>pda.overlay</code></td><td>Put your widget there</td></tr><tr><td>Web HUD (addon <code>hud_web</code>)</td><td>slot <code>hud.free</code></td><td>Put a widget the player can move in the layout editor</td></tr><tr><td>Any item grid</td><td>component <code>itemTooltip</code></td><td>Add to the item tooltip with <code>kit.override</code></td></tr></tbody></table></div>
-<p>A whole PDA tab:</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Method</th><th>Purpose</th></tr></thead><tbody><tr><td><code>kit.override(name, fn(props, base))</code></td><td>Replaces a component. The original version is available as <code>base</code></td></tr><tr><td><code>kit.extend(name, fn(el, props))</code></td><td>Modifies a created component element</td></tr><tr><td><code>kit.widget({ id, slot, order, create })</code></td><td>Places an element in a slot of the page. If the slot is created later, the element is added at that moment</td></tr><tr><td><code>kit.hooks.add(name, fn(value, ctx))</code></td><td>Changes data before it is displayed: menu items, tabs, item parameters</td></tr><tr><td><code>kit.theme.set({ … })</code></td><td>Sets the values of theme variables</td></tr></tbody></table></div>
+<p>Modules are loaded in the order set by <a href="../manifest/#order">addon priorities</a>. An error in one module is written to the log and does not affect the page or the other modules.</p>
+<h2 id="points">Extension points<a class="anchor" href="#points" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table" tabindex="0"><table><thead><tr><th>Page</th><th>Name</th><th>Purpose</th></tr></thead><tbody><tr><td>PDA</td><td><code>pda.tabs</code> hook</td><td>Adding a tab or replacing the <code>create</code> function of an existing one</td></tr><tr><td>PDA</td><td><code>pda.tasksTab</code> hook</td><td>Modifying the task tab after it is built</td></tr><tr><td>PDA</td><td><code>pda.header</code>, <code>pda.overlay</code> slots</td><td>Placing widgets</td></tr><tr><td>Web HUD (the <code>hud_web</code> addon)</td><td><code>hud.free</code> slot</td><td>Placing a widget that the player can move in the layout editor</td></tr><tr><td>All item grids</td><td><code>itemTooltip</code> component</td><td>Extending the item card with <code>kit.override</code></td></tr></tbody></table></div>
+<p>An example of a module that adds a tab to the PDA:</p>
 <figure class="code"><pre tabindex="0"><code><span class="tk">export</span> <span class="tk">default</span> {
 	id: <span class="ts">'my_addon'</span>,
 	pages: [<span class="ts">'pda'</span>],
@@ -73,22 +70,25 @@ Without Lua: <code>?addons=a.js,b.js</code> in the URL or <code>kit.boot({ addon
 			tabs.<span class="tf">push</span>({
 				id: <span class="ts">'my_addon'</span>,
 				label: <span class="ts">'Notes'</span>,
-				create: () =&gt; kit.<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-col'</span>, text: <span class="ts">'My tab'</span> }),
+				create: () =&gt; kit.<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-col'</span>, text: <span class="ts">'Tab content'</span> }),
 			});
 		});
 	},
 };</code></pre></figure>
-<p><strong><code>[extend]</code> — for any window page.</strong> The engine inserts into the <code>&lt;head&gt;</code> of the window's winning page (after the
-themes link): <code>&lt;link rel=&quot;stylesheet&quot; href=&quot;/addons/…/x.css&quot; data-webui-extend&gt;</code> for <code>.css</code> and
-<code>&lt;script defer src=&quot;/addons/…/x.js&quot; data-webui-extend&gt;&lt;/script&gt;</code> for everything else. The scripts are classic, <code>defer</code>:
-they run after the document has been parsed, in insertion order, <strong>before</strong> the page's modules declared in <code>&lt;body&gt;</code>.
-To wait until a kit page is ready, the extension pushes a function onto a queue:</p>
+<h2 id="extend">The <code>[extend]</code> section<a class="anchor" href="#extend" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The engine adds the listed files to the <code>&lt;head&gt;</code> element of the window page. Styles are placed after the theme. Scripts are loaded as classic scripts with the <code>defer</code> attribute, so they run before the modules of the page.</p>
+<p>To access the UI kit, a script adds a function to the <code>webuiExtend</code> queue. The function is called when the page is ready:</p>
 <figure class="code"><pre tabindex="0"><code>(window.webuiExtend = window.webuiExtend || []).<span class="tf">push</span>((kit, page) =&gt; {
-	kit.hooks.<span class="tf">add</span>(<span class="ts">'inventory.itemMenu'</span>, (items, ctx) =&gt; items.<span class="tf">push</span>({ id: <span class="ts">'x'</span>, label: <span class="ts">'Моё'</span>, <span class="tf">onSelect</span>() {} }));
+	kit.hooks.<span class="tf">add</span>(<span class="ts">'inventory.itemMenu'</span>, (items) =&gt; {
+		items.<span class="tf">push</span>({ id: <span class="ts">'my_addon.info'</span>, label: <span class="ts">'Details'</span>, <span class="tf">onSelect</span>() {} });
+	});
 });</code></pre></figure>
-<div class="callout warn"><p class=callout-title>An extension runs with the rights of the host page</p><p>A module lives in the same JavaScript context as the other page. Calls through its own <code>kit.game</code> are checked against your addon's permissions, but that protects from mistakes, not from bad intent. To install such an addon is to trust it.</p></div>
-<h2 id="do-not-break-other-addons">Do not break other addons<a class="anchor" href="#do-not-break-other-addons" aria-hidden="true" tabindex="-1">#</a></h2>
-<ul><li>Start the ids of widgets, hooks and messages with your folder name.</li><li>Change colours through the <code>--kit-*</code> variables, not through inner classes of the page.</li><li>Do not assume an element of another page is always there: check before you use it.</li></ul></article><nav class="pn"><a class="prev" href="../windows/"><small>Back</small>Windows, HUD, dialogue</a><a class="next" href="../tutorials/"><small>Next</small>Lessons</a></nav></main><nav class="toc" aria-label="On this page"><details open><summary>On this page</summary><ul><li class="l2"><a href="#module">A kit module</a></li><li class="l2"><a href="#points">Extension points of the game's pages</a></li><li class="l2"><a href="#do-not-break-other-addons">Do not break other addons</a></li></ul></details></nav></div>
-<footer class="foot"><p>A non-commercial project, not affiliated with GSC Game World. S.T.A.L.K.E.R. is a trademark of GSC Game World.</p><p><a href="../license/">Licences</a> <a href="../roadmap/">Plans</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+<div class="callout warn"><p class=callout-title>An extension runs in the context of the page</p><p>A module and the page share the same JavaScript environment. Calls through the provided <code>kit.game</code> object are checked against the permissions of your addon, but this check prevents mistakes rather than deliberate interference. Install extensions only from sources you trust.</p></div>
+<h2 id="host">Supporting extensions on your page<a class="anchor" href="#host" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>To let other addons extend your page, follow these rules:</p>
+<ul><li>pass the page identifier during initialization: <code>kit.boot({ page: 'my_addon.main' })</code>;</li><li>create slots where elements may be added: <code>kit.slot('my_addon.sidebar')</code>;</li><li>pass lists through hooks before displaying them: <code>kit.hooks.run('my_addon.itemMenu', items, ctx)</code>;</li><li>use <code>ui.*</code> components instead of your own markup, because such elements can be replaced.</li></ul>
+<h2 id="recommendations">Recommendations<a class="anchor" href="#recommendations" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>Start the identifiers of widgets, hooks and messages with the addon folder name.</li><li>Change the appearance with <code>--kit-*</code> variables. Internal classes of pages may change in new versions.</li><li>Check that elements of another page exist before accessing them.</li></ul></article><nav class="pn"><a class="prev" href="../windows/"><small>Back</small>Windows, HUD and dialogue</a><a class="next" href="../tutorials/"><small>Next</small>Tutorials</a></nav></main><nav class="toc" aria-label="On this page"><details open><summary>On this page</summary><ul><li class="l2"><a href="#module">UI kit module</a></li><li class="l2"><a href="#points">Extension points</a></li><li class="l2"><a href="#extend">The [extend] section</a></li><li class="l2"><a href="#host">Supporting extensions on your page</a></li><li class="l2"><a href="#recommendations">Recommendations</a></li></ul></details></nav></div>
+<footer class="foot"><p>A non-commercial project, not affiliated with GSC Game World. S.T.A.L.K.E.R. is a trademark of GSC Game World.</p><p><a href="../license/">Licences</a> <a href="../roadmap/">Roadmap</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
 </body>
 </html>

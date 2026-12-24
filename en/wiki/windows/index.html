@@ -3,94 +3,83 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Windows, HUD, dialogue — anomaly_cef</title>
-<meta name="description" content="How to replace an Anomaly window with your page, open your own window, put a widget on the HUD and add a line to a talk.">
+<title>Windows, HUD and dialogue — anomaly_cef</title>
+<meta name="description" content="Replacing S.T.A.L.K.E.R. Anomaly windows with web pages, creating new windows, HUD widgets, phrases in NPC conversations, interface modes.">
 <meta name="color-scheme" content="light dark">
 <script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
-<meta property="og:title" content="Windows, HUD, dialogue — anomaly_cef">
-<meta property="og:description" content="How to replace an Anomaly window with your page, open your own window, put a widget on the HUD and add a line to a talk.">
+<meta property="og:title" content="Windows, HUD and dialogue — anomaly_cef">
+<meta property="og:description" content="Replacing S.T.A.L.K.E.R. Anomaly windows with web pages, creating new windows, HUD widgets, phrases in NPC conversations, interface modes.">
 <meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
 <link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/windows/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/windows/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/windows/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/windows/">
 <link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../../assets/style.css">
 <script src="../../../assets/site.js" defer></script>
 </head>
-<body class="wiki" data-search="../../../assets/search-en.json" data-root="../../../" data-t='{"copy": "Copy", "copied": "Copied", "nothing": "Nothing found", "loading": "Loading…", "hint": "↑ ↓ to choose, Enter to open, Esc to close", "stop": "Stop", "run": "Run it", "shown": "Shown"}'>
-<a class="skip" href="#main">Skip to the text</a>
+<body class="wiki" data-search="../../../assets/search-en.json" data-root="../../../" data-t='{"copy": "Copy", "copied": "Copied", "nothing": "Nothing found", "loading": "Loading…", "hint": "↑ ↓ to select, Enter to open, Esc to close", "stop": "Stop", "run": "Run it", "shown": "Shown"}'>
+<a class="skip" href="#main">Skip to content</a>
 <header class="top">
 <button type="button" class="burger" aria-label="Sections" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
-<nav class="top-nav"><a href="../" aria-current="page">Wiki</a><a href="../sdk-reference/">SDK reference</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
-<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Search the wiki…</span><kbd>/</kbd></button>
+<nav class="top-nav"><a href="../" aria-current="page">Documentation</a><a href="../sdk-reference/">SDK reference</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Search…</span><kbd>/</kbd></button>
 <div class="langs" role="group" aria-label="Language"><a href="../../../wiki/windows/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="../../../uk/wiki/windows/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="./" hreflang="en" lang="en" title="English" aria-current=true>EN</a></div>
 <button type="button" class="icon theme" aria-label="Toggle theme" title="Toggle theme"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
 </header>
-<dialog class="search" aria-label="Search the wiki"><div class="search-box"><input type="search" placeholder="Search the wiki" aria-label="Search the wiki" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Close</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ to choose, Enter to open, Esc to close</p></dialog>
-<div class="wrap"><nav class="side" id="side" aria-label="Sections"><h2>Start</h2><ul><li><a href="../">Overview</a></li><li><a href="../install/">Installation</a></li><li><a href="../build/">Building from source</a></li><li><a href="../first-addon/">Your first addon</a></li><li><a href="../faq/">FAQ and troubleshooting</a></li></ul><h2>Addons</h2><ul><li><a href="../manifest/">The addon.ltx manifest</a></li><li><a href="./" aria-current=page>Windows, HUD, dialogue</a></li><li><a href="../extend/">Extending a page</a></li><li><a href="../tutorials/">Lessons</a></li><li><a href="../permissions/">Permissions and security</a></li><li><a href="../network/">Network</a></li></ul><h2>UI kit</h2><ul><li><a href="../kit/">A window in a minute</a></li><li><a href="../kit-components/">Components</a></li><li><a href="../kit-state/">State and focus</a></li><li><a href="../kit-grid/">Item grid and 3D</a></li><li><a href="../kit-data/">Game data</a></li><li><a href="../kit-themes/">Themes and textures</a></li><li><a href="../../../demo/kit/showcase.html">Kit showcase</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">How to use it</a></li><li><a href="../sdk-reference/">Function reference</a></li></ul><h2>Built in</h2><ul><li><a href="../addons/">Bundled addons</a></li><li><a href="../builtin/">Menu, PDA, lessons</a></li></ul><h2>Reference</h2><ul><li><a href="../console/">Console commands</a></li><li><a href="../lua/">Engine Lua API</a></li><li><a href="../internals/">How it works</a></li><li><a href="../roadmap/">Plans</a></li><li><a href="../license/">Licences</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>This translation was made from a snapshot and may lag behind. Where they differ, the Russian text is right.</p></div><article><h1>Windows, HUD, dialogue</h1><p class="lead">An addon can replace a window of the game, add its own or put a widget on the HUD. In each case one line in the manifest is enough.</p><h2 id="replace">Replace a window of the game<a class="anchor" href="#replace" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Name the window id and your page:</p>
+<dialog class="search" aria-label="Search the documentation"><div class="search-box"><input type="search" placeholder="Search the documentation" aria-label="Search the documentation" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Close</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ to select, Enter to open, Esc to close</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Sections"><h2>Start</h2><ul><li><a href="../">Overview</a></li><li><a href="../install/">Installation</a></li><li><a href="../build/">Building from source</a></li><li><a href="../first-addon/">Your first addon</a></li><li><a href="../faq/">FAQ and troubleshooting</a></li></ul><h2>Addon development</h2><ul><li><a href="../manifest/">The addon.ltx manifest</a></li><li><a href="./" aria-current=page>Windows, HUD and dialogue</a></li><li><a href="../extend/">Extending pages</a></li><li><a href="../tutorials/">Tutorials</a></li><li><a href="../permissions/">Permissions and security</a></li><li><a href="../network/">Network</a></li></ul><h2>UI kit</h2><ul><li><a href="../kit/">Quick start</a></li><li><a href="../kit-components/">Components</a></li><li><a href="../kit-state/">State and focus</a></li><li><a href="../kit-grid/">Item grid and 3D</a></li><li><a href="../kit-data/">Game data</a></li><li><a href="../kit-themes/">Themes and textures</a></li><li><a href="../../../demo/kit/showcase.html">Kit showcase</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Using the SDK</a></li><li><a href="../sdk-reference/">Function reference</a></li></ul><h2>Included addons</h2><ul><li><a href="../addons/">Bundled addons</a></li><li><a href="../builtin/">Menu, PDA and tutorials</a></li></ul><h2>Reference</h2><ul><li><a href="../console/">Console commands</a></li><li><a href="../lua/">Engine Lua API</a></li><li><a href="../internals/">Architecture</a></li><li><a href="../roadmap/">Roadmap</a></li><li><a href="../license/">Licences</a></li></ul></nav><main id="main"><article><h1>Windows, HUD and dialogue</h1><p class="lead">An addon can replace a game window, register a new window or place a widget on the HUD. In each case it is enough to specify a page in the manifest.</p><h2 id="replace">Replacing a game window<a class="anchor" href="#replace" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Specify the window identifier and the path to the page:</p>
 <figure class="code"><pre tabindex="0"><code><span class="tk">[addon]</span>
 <span class="tf">priority</span> = 50
 <span class="tk">
 [windows]</span>
 <span class="tf">pda</span> = my_pda.html</code></pre></figure>
-<p>The standard pages of the game are registered with priority −100, so an ordinary addon overrides them. If the page does not open, the game shows the native window.</p>
-<h2 id="own">Add your own window<a class="anchor" href="#own" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Give the window an id with your folder as the prefix, for example <code>my_addon.log</code>. There are four ways to open it:</p>
-<ul><li><strong>From a talk</strong>, with the <a href="#dialog"><code>[dialog]</code></a> section and no Lua.</li><li><strong>From the addon list</strong>: a window with the id <code>&lt;folder&gt;.settings</code> gets a Settings button.</li><li><strong>From your page</strong>: <code>game.ui.open_window('my_addon.log')</code>, needs the <code>ui.window</code> permission.</li><li><strong>From Lua</strong>: <code>webui_kit_api.open_window(&quot;my_addon.log&quot;, { npc = id, reach = 6 })</code>. The parameters arrive in <code>kit.page.params</code>.</li></ul>
-<p>The close button on the page asks the game to close the window:</p>
+<p>The built-in pages are registered with priority <code>-100</code>, so a page of an addon with the default priority is used instead of them. If the page fails to load, the game opens the original window.</p>
+<h2 id="own">Creating a window<a class="anchor" href="#own" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The identifier of a new window starts with the addon folder name, for example <code>my_addon.log</code>. The window can be opened in the following ways:</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Source</th><th>Method</th></tr></thead><tbody><tr><td>Conversation with an NPC</td><td>The <a href="#dialog"><code>[dialog]</code></a> section of the manifest</td></tr><tr><td>Addon list</td><td>A window with the identifier <code>&lt;folder&gt;.settings</code> opens with the Settings button</td></tr><tr><td>Page of the addon</td><td><code>game.ui.open_window('my_addon.log')</code>, requires the <code>ui.window</code> permission</td></tr><tr><td>Lua script</td><td><code>webui_kit_api.open_window(&quot;my_addon.log&quot;, { npc = id, reach = 6 })</code>. The parameters are available on the page as <code>kit.page.params</code></td></tr></tbody></table></div>
+<p>To close the window, the page sends the <code>close</code> message to the game:</p>
 <figure class="code"><pre tabindex="0"><code>ui.<span class="tf">window</span>({
-	title: <span class="ts">'Log'</span>,
+	title: <span class="ts">'Journal'</span>,
 	body: <span class="ts">'…'</span>,
 	onClose: () =&gt; { kit.bridge.<span class="tf">send</span>(<span class="ts">'close'</span>); <span class="tk">return</span> <span class="tk">false</span>; },
 });</code></pre></figure>
-<p><code>return false</code> keeps the window on the screen until the game itself closes it.</p>
-<h2 id="dialog">Dialogue lines: <code>[dialog]</code><a class="anchor" href="#dialog" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>An addon can open its own window from a conversation with an NPC without any Lua of its own. For this, <code>addon.ltx</code> has these sections:</p>
-<ul><li><code>[dialog]</code> — the line named <code>main</code>;</li><li><code>[dialog:&lt;name&gt;]</code> — additional lines, no more than 16 per addon.</li></ul>
+<p>The value <code>false</code> cancels closing of the component on the page: the window stays on the screen until the game closes it.</p>
+<h2 id="dialog">Dialogue phrases<a class="anchor" href="#dialog" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The <code>[dialog]</code> section adds a phrase that opens a window of the addon to conversations with NPCs. Additional phrases are described in <code>[dialog:&lt;name&gt;]</code> sections, up to 16 in total.</p>
 <figure class="code"><pre tabindex="0"><code><span class="tk">[dialog]</span>
-<span class="tf">text</span>   = Давай поторгуемся      <span class="tc">; the player's line (text or a st_... string id)</span>
-<span class="tf">answer</span> = Ну, показывай          <span class="tc">; the NPC's answer, optional</span>
-<span class="tf">window</span> = barter                 <span class="tc">; a window id of this same addon</span>
-<span class="tf">who</span>    = trader                 <span class="tc">; stalker | trader | any, default stalker</span>
-<span class="tf">reach</span>  = 6                      <span class="tc">; metres, default 6 (1..50)</span></code></pre></figure>
-<p>The engine reads these sections into <code>webui.addons()</code> as the field <code>dialogs = [{ name, text, answer, window, who, reach }]</code>. <code>text</code> and <code>answer</code> are converted from UTF-8 to the game's encoding, like <code>name</code>. A section without <code>text</code> or without a valid window id is skipped, and an error is written to the log. A disabled addon still shows its lines; whether to add them to the conversation is decided by the kit script (DXML), which checks <code>enabled</code>.</p>
-<p>On the page of such a window the NPC is <code>kit.page.params.npc</code>, and their inventory is <code>game.inventory('npc')</code>. If the NPC leaves, dies or turns hostile, the <code>npc_gone</code> event comes, and the window closes by itself a second later.</p>
+<span class="tf">text</span>   = Let's trade
+<span class="tf">answer</span> = Show me what you have
+<span class="tf">window</span> = barter
+<span class="tf">who</span>    = trader
+<span class="tf">reach</span>  = 6</code></pre></figure>
+<div class="table" tabindex="0"><table><thead><tr><th>Key</th><th>Description</th></tr></thead><tbody><tr><td><code>text</code></td><td>The player's phrase: text or the identifier of a game string. Required</td></tr><tr><td><code>answer</code></td><td>The NPC's answer</td></tr><tr><td><code>window</code></td><td>The identifier of a window of the same addon. Required</td></tr><tr><td><code>who</code></td><td>The speaker: <code>stalker</code> (default), <code>trader</code> or <code>any</code></td></tr><tr><td><code>reach</code></td><td>The maximum distance to the NPC in metres, from 1 to 50. The default is 6</td></tr></tbody></table></div>
+<p>On the page, the NPC identifier is available as <code>kit.page.params.npc</code>, and the NPC's inventory as <code>game.inventory('npc')</code>. If the NPC walks away, dies or becomes hostile, the page receives the <code>npc_gone</code> event, and the window closes a second later.</p>
+<p>A section with an error is skipped, and a message is written to the log.</p>
 <h2 id="hud">HUD widgets<a class="anchor" href="#hud" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><code>[hud] view_name = page.html</code> — the engine opens the view fullscreen with <code>webui.hud(name, true)</code> while the player is in
-a level and closes it when the player leaves the level. The widget page:</p>
-<ul><li>is transparent (<code>html, body { background: transparent }</code>) and draws only its own element;</li><li>talks to Lua by the view name: <code>webui_bridge.on(&quot;better_inv_compass&quot;, fn)</code>, <code>webui_bridge.send(...)</code>;</li><li>gets no input (the HUD doesn't take the mouse); if you need input, that's a window, not a widget.</li></ul>
-<p>The cost: every widget is a separate browser and a screen-sized texture. For a couple of widgets that's fine; for many
-small ones, kit slots in a single HUD page are better (<code>kit.widget({ slot: 'hud.right', ... })</code>, <a href="../extend/">§9</a>), as soon as the HUD
-porting stages provide such a page.</p>
-<h2 id="modes">Two modes: web and native<a class="anchor" href="#modes" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Native windows (CUI, Lua <code>CUIScriptWnd</code>) remain in the game. The player decides which window opens:</p>
-<div class="table" tabindex="0"><table><thead><tr><th>Where</th><th>What</th></tr></thead><tbody><tr><td>console <code>webui_mode web|native</code></td><td>the mode of the whole game (default <code>web</code>), saved in <code>user.ltx</code></td></tr><tr><td>console <code>webui_window &lt;id&gt; web|native|default</code></td><td>the mode of a single window, overriding the global one (<code>default</code> — clear it), saved; without arguments — a list</td></tr><tr><td>Lua <code>webui.set_mode(m)</code>, <code>webui.set_window_mode(id, m)</code></td><td>the same from a script (for the future options tab)</td></tr></tbody></table></div>
-<p><strong>The convention for every window that is ported to web</strong> (stages 2+ and addons with their own windows):</p>
-<figure class="code"><pre tabindex="0"><code><span class="tc">-- at the point where the game opens window X (key, callback, replaced start(), C++ gateway):</span>
-webui_bridge.<span class="tf">open_window</span>(<span class="ts">&quot;X&quot;</span>, {
-	web = <span class="tk">function</span>(page)           <span class="tc">-- the page of window X: the standard one or the winning addon's</span>
-		webui.<span class="tf">open</span>(VIEW, page)
-		webui.<span class="tf">focus</span>(VIEW, <span class="tk">true</span>)
-		<span class="tc">-- + whatever the native window does: Register_UI, actor_menu_mode(N), sounds ... (catalog, section 3)</span>
+<figure class="code"><pre tabindex="0"><code><span class="tk">[hud]</span>
+<span class="tf">my_addon_compass</span> = compass.html</code></pre></figure>
+<p>The engine opens a widget when a level is loaded and closes it when the player leaves the level. The page of a widget covers the whole screen and must meet the following requirements:</p>
+<ul><li>the page background is transparent: <code>html, body { background: transparent }</code>;</li><li>the page does not need input, because widgets do not receive mouse and keyboard events;</li><li>the view name starts with the addon folder name.</li></ul>
+<p>Each widget uses its own browser instance and a texture the size of the screen. If you have several small elements, combine them on one page or place them in <a href="../extend/#points">slots</a> of the Web HUD.</p>
+<h2 id="modes">Interface modes<a class="anchor" href="#modes" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The original windows remain in the game, and the player chooses between them and web pages.</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Method</th><th>Scope</th></tr></thead><tbody><tr><td><code>webui_mode web|native</code></td><td>All windows. The default value is <code>web</code></td></tr><tr><td><code>webui_window &lt;id&gt; web|native|default</code></td><td>A single window. The value <code>default</code> returns it to the common mode</td></tr><tr><td><code>webui_window hud:&lt;name&gt; web|native</code></td><td>A single HUD widget</td></tr></tbody></table></div>
+<p>The settings are saved in <code>user.ltx</code>. The mode is checked when a window opens, so an open window has to be closed and opened again after switching.</p>
+<p>If a page replaces a window opened by your Lua script, use the <code>webui_bridge.open_window</code> function. It takes the selected mode and the availability of the browser into account and opens the original window in case of an error:</p>
+<figure class="code"><pre tabindex="0"><code>webui_bridge.<span class="tf">open_window</span>(<span class="ts">&quot;my_addon.log&quot;</span>, {
+	web = <span class="tk">function</span>(page)
+		webui.<span class="tf">open</span>(<span class="ts">&quot;my_addon_log&quot;</span>, page)
+		webui.<span class="tf">focus</span>(<span class="ts">&quot;my_addon_log&quot;</span>, <span class="tk">true</span>)
 	<span class="tk">end</span>,
-	native = <span class="tk">function</span>()            <span class="tc">-- the old code, untouched</span>
-		...
+	native = <span class="tk">function</span>()
+		<span class="tf">open_native_log</span>()
 	<span class="tk">end</span>,
 })</code></pre></figure>
-<p><code>webui.route(id)</code> (as well as <code>webui_bridge.route</code> and C++ <code>webui::route</code>) returns a page only if: the window's mode is
-web, the window has a page (an addon or <code>webui.register_window</code>), and the browser is running. Otherwise — the native
-window. If <code>web(page)</code> throws an error, <code>open_window</code> writes it to the log and opens the native window. The choice is made
-<strong>when the window opens</strong>: to change the mode of an open window, close it and open it again.</p>
-<p>The standard stage pages are registered the same way as addons, but with a low priority:
-<code>webui.register_window(&quot;inventory&quot;, &quot;demo/grid.html&quot;, -100, &quot;webui demo&quot;)</code> (this is what the demo does).</p>
-<h2 id="reload">Hot reload<a class="anchor" href="#reload" aria-hidden="true" tabindex="-1">#</a></h2>
-<ul><li><code>webui_reload</code> — re-read all manifests, rebuild the registry (themes, extensions, winners), reload the pages of all
-open views from disk; HUD widgets are closed and reopened with the new winners.
-<code>webui_reload &lt;view&gt;</code> — reload a single page. From Lua: <code>webui.reload_addons()</code>, <code>webui.reload(name)</code>.</li><li><code>webui_autoreload 1</code> — the same, automatically, whenever any file under <code>gamedata\webui\</code> changes (0.3 s after the
-last write). For development; saved.</li><li>After a reload the page starts from scratch: its Lua side receives the <code>&quot;loaded&quot;</code> event, and after <code>webui_reload</code> also
-<code>&quot;reloaded&quot;</code> (<code>webui_bridge.on_events</code>), and must send the page its data again (as on the first open).</li><li>The addon's Lua scripts are not reloaded (this is a game, not a browser); <code>[windows]</code> changes added from Lua via
-<code>webui.register_window</code> survive <code>webui_reload</code>.</li></ul>
-<h2 id="hidden">A hidden page<a class="anchor" href="#hidden" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>A window that is hidden but not closed gets no frames, while its timers and messages keep working. The page learns about it in the usual way: <code>document.hidden</code> and the <code>visibilitychange</code> event. Do not poll the game or run animations while hidden.</p></article><nav class="pn"><a class="prev" href="../manifest/"><small>Back</small>The addon.ltx manifest</a><a class="next" href="../extend/"><small>Next</small>Extending a page</a></nav></main><nav class="toc" aria-label="On this page"><details open><summary>On this page</summary><ul><li class="l2"><a href="#replace">Replace a window of the game</a></li><li class="l2"><a href="#own">Add your own window</a></li><li class="l2"><a href="#dialog">Dialogue lines: [dialog]</a></li><li class="l2"><a href="#hud">HUD widgets</a></li><li class="l2"><a href="#modes">Two modes: web and native</a></li><li class="l2"><a href="#reload">Hot reload</a></li><li class="l2"><a href="#hidden">A hidden page</a></li></ul></details></nav></div>
-<footer class="foot"><p>A non-commercial project, not affiliated with GSC Game World. S.T.A.L.K.E.R. is a trademark of GSC Game World.</p><p><a href="../license/">Licences</a> <a href="../roadmap/">Plans</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+<h2 id="reload">Reloading pages<a class="anchor" href="#reload" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table" tabindex="0"><table><thead><tr><th>Command</th><th>Action</th></tr></thead><tbody><tr><td><code>webui_reload</code></td><td>Reads the manifests again and reloads all open pages</td></tr><tr><td><code>webui_reload &lt;view&gt;</code></td><td>Reloads a single page</td></tr><tr><td><code>webui_autoreload 1</code></td><td>Reloads pages automatically when files in <code>gamedata\webui\</code> change</td></tr></tbody></table></div>
+<p>After reloading, a page starts from its initial state. A Lua script that supplies it with data receives the <code>loaded</code> event and must send the data again. Lua scripts themselves are not updated.</p>
+<h2 id="hidden">Hidden pages<a class="anchor" href="#hidden" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A window can be hidden without closing its page, so that it appears without delay the next time it is opened. A hidden page is not displayed, but its timers keep running.</p>
+<p>The state is available through the standard browser features: the <code>document.hidden</code> property and the <code>visibilitychange</code> event. While the page is hidden, stop animations and periodic requests to the game. Received data can be applied at once, so that the page is ready when it is shown.</p></article><nav class="pn"><a class="prev" href="../manifest/"><small>Back</small>The addon.ltx manifest</a><a class="next" href="../extend/"><small>Next</small>Extending pages</a></nav></main><nav class="toc" aria-label="On this page"><details open><summary>On this page</summary><ul><li class="l2"><a href="#replace">Replacing a game window</a></li><li class="l2"><a href="#own">Creating a window</a></li><li class="l2"><a href="#dialog">Dialogue phrases</a></li><li class="l2"><a href="#hud">HUD widgets</a></li><li class="l2"><a href="#modes">Interface modes</a></li><li class="l2"><a href="#reload">Reloading pages</a></li><li class="l2"><a href="#hidden">Hidden pages</a></li></ul></details></nav></div>
+<footer class="foot"><p>A non-commercial project, not affiliated with GSC Game World. S.T.A.L.K.E.R. is a trademark of GSC Game World.</p><p><a href="../license/">Licences</a> <a href="../roadmap/">Roadmap</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
 </body>
 </html>

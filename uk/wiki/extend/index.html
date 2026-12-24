@@ -3,68 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Доповнити чужу сторінку — anomaly_cef</title>
-<meta name="description" content="Модулі кіта, слоти, хуки та [extend] - як додати своє в чуже вікно webui і не переписати його файли.">
+<title>Розширення сторінок — anomaly_cef</title>
+<meta name="description" content="Додавання елементів на сторінки гри та інших аддонів webui - модулі UI-кіта, слоти, хуки та секція [extend].">
 <meta name="color-scheme" content="light dark">
 <script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
-<meta property="og:title" content="Доповнити чужу сторінку — anomaly_cef">
-<meta property="og:description" content="Модулі кіта, слоти, хуки та [extend] - як додати своє в чуже вікно webui і не переписати його файли.">
+<meta property="og:title" content="Розширення сторінок — anomaly_cef">
+<meta property="og:description" content="Додавання елементів на сторінки гри та інших аддонів webui - модулі UI-кіта, слоти, хуки та секція [extend].">
 <meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
 <link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/extend/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/extend/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/extend/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/extend/">
 <link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../../assets/style.css">
 <script src="../../../assets/site.js" defer></script>
 </head>
-<body class="wiki" data-search="../../../assets/search-uk.json" data-root="../../../" data-t='{"copy": "Копіювати", "copied": "Скопійовано", "nothing": "Нічого не знайдено", "loading": "Завантаження…", "hint": "↑ ↓ вибрати, Enter відкрити, Esc закрити", "stop": "Зупинити", "run": "Запустити", "shown": "Показано"}'>
-<a class="skip" href="#main">До тексту</a>
+<body class="wiki" data-search="../../../assets/search-uk.json" data-root="../../../" data-t='{"copy": "Копіювати", "copied": "Скопійовано", "nothing": "Нічого не знайдено", "loading": "Завантаження…", "hint": "↑ ↓ — вибір, Enter — відкрити, Esc — закрити", "stop": "Зупинити", "run": "Запустити", "shown": "Показано"}'>
+<a class="skip" href="#main">Перейти до вмісту</a>
 <header class="top">
 <button type="button" class="burger" aria-label="Розділи" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
-<nav class="top-nav"><a href="../" aria-current="page">Вікі</a><a href="../sdk-reference/">Довідник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
-<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Пошук у вікі…</span><kbd>/</kbd></button>
+<nav class="top-nav"><a href="../" aria-current="page">Документація</a><a href="../sdk-reference/">Довідник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Пошук…</span><kbd>/</kbd></button>
 <div class="langs" role="group" aria-label="Мова"><a href="../../../wiki/extend/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="./" hreflang="uk" lang="uk" title="Українська" aria-current=true>UK</a><a href="../../../en/wiki/extend/" hreflang="en" lang="en" title="English">EN</a></div>
 <button type="button" class="icon theme" aria-label="Змінити тему" title="Змінити тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
 </header>
-<dialog class="search" aria-label="Пошук у вікі"><div class="search-box"><input type="search" placeholder="Пошук у вікі" aria-label="Пошук у вікі" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрити</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ вибрати, Enter відкрити, Esc закрити</p></dialog>
-<div class="wrap"><nav class="side" id="side" aria-label="Розділи"><h2>Початок</h2><ul><li><a href="../">Огляд</a></li><li><a href="../install/">Встановлення</a></li><li><a href="../build/">Збірка з вихідного коду</a></li><li><a href="../first-addon/">Перший аддон</a></li><li><a href="../faq/">Питання та проблеми</a></li></ul><h2>Аддони</h2><ul><li><a href="../manifest/">Маніфест addon.ltx</a></li><li><a href="../windows/">Вікна, HUD, розмови</a></li><li><a href="./" aria-current=page>Доповнити чужу сторінку</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Дозволи та безпека</a></li><li><a href="../network/">Мережа</a></li></ul><h2>UI-кіт</h2><ul><li><a href="../kit/">Вікно за хвилину</a></li><li><a href="../kit-components/">Компоненти</a></li><li><a href="../kit-state/">Стан і фокус</a></li><li><a href="../kit-grid/">Сітка предметів і 3D</a></li><li><a href="../kit-data/">Дані гри</a></li><li><a href="../kit-themes/">Теми й текстури</a></li><li><a href="../../../demo/kit/showcase.html">Вітрина кіта</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Як користуватися</a></li><li><a href="../sdk-reference/">Довідник функцій</a></li></ul><h2>Вбудоване</h2><ul><li><a href="../addons/">Аддони в комплекті</a></li><li><a href="../builtin/">Меню, КПК, навчання</a></li></ul><h2>Довідка</h2><ul><li><a href="../console/">Консольні команди</a></li><li><a href="../lua/">Lua API рушія</a></li><li><a href="../internals/">Як це влаштовано</a></li><li><a href="../roadmap/">Плани</a></li><li><a href="../license/">Ліцензії</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>Переклад зроблено зі знімка й може відставати. Якщо є розбіжності, правильний російський текст.</p></div><article><h1>Доповнити чужу сторінку</h1><p class="lead">Свою колонку, пункт меню або вкладку можна додати у вікно іншого аддона чи самої гри. Його файли при цьому не змінюються, а кілька доповнень уживаються разом.</p><p>Є два способи:</p>
-<div class="table" tabindex="0"><table><thead><tr><th>Спосіб</th><th>Для чого</th><th>У маніфесті</th></tr></thead><tbody><tr><td>Модуль</td><td>Сторінки на кіті: слоти, хуки, заміна компонентів</td><td><code>module = main.js</code>, <code>pages = inventory</code></td></tr><tr><td><code>[extend]</code></td><td>Будь-яка сторінка вікна: свій скрипт і стилі</td><td><code>inventory = extra.js, extra.css</code></td></tr></tbody></table></div>
-<p>Якщо сторінку зроблено на кіті, беріть модуль.</p>
-<h2 id="module">Модуль кіта<a class="anchor" href="#module" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>Модуль аддона</strong> — <code>gamedata\webui\addons\&lt;аддон&gt;\main.js</code> (шлях будь-який, під <code>gamedata\webui\</code>):</p>
+<dialog class="search" aria-label="Пошук у документації"><div class="search-box"><input type="search" placeholder="Пошук у документації" aria-label="Пошук у документації" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрити</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ — вибір, Enter — відкрити, Esc — закрити</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Розділи"><h2>Початок</h2><ul><li><a href="../">Огляд</a></li><li><a href="../install/">Встановлення</a></li><li><a href="../build/">Збирання з вихідного коду</a></li><li><a href="../first-addon/">Перший аддон</a></li><li><a href="../faq/">Питання та неполадки</a></li></ul><h2>Розробка аддонів</h2><ul><li><a href="../manifest/">Маніфест addon.ltx</a></li><li><a href="../windows/">Вікна, HUD і діалоги</a></li><li><a href="./" aria-current=page>Розширення сторінок</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Дозволи та безпека</a></li><li><a href="../network/">Мережа</a></li></ul><h2>UI-кіт</h2><ul><li><a href="../kit/">Швидкий старт</a></li><li><a href="../kit-components/">Компоненти</a></li><li><a href="../kit-state/">Стан і фокус</a></li><li><a href="../kit-grid/">Сітка предметів і 3D</a></li><li><a href="../kit-data/">Дані гри</a></li><li><a href="../kit-themes/">Теми й текстури</a></li><li><a href="../../../demo/kit/showcase.html">Вітрина UI-кіта</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Робота з SDK</a></li><li><a href="../sdk-reference/">Довідник функцій</a></li></ul><h2>Аддони проєкту</h2><ul><li><a href="../addons/">Аддони в комплекті</a></li><li><a href="../builtin/">Меню, КПК і навчання</a></li></ul><h2>Довідка</h2><ul><li><a href="../console/">Консольні команди</a></li><li><a href="../lua/">Lua API рушія</a></li><li><a href="../internals/">Архітектура</a></li><li><a href="../roadmap/">План розвитку</a></li><li><a href="../license/">Ліцензії</a></li></ul></nav><main id="main"><article><h1>Розширення сторінок</h1><p class="lead">Аддон може додати панель, вкладку або пункт меню на сторінку гри чи іншого аддона, не змінюючи її файлів. Одну сторінку можуть розширювати кілька аддонів одночасно.</p><p>Передбачено два способи розширення:</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Спосіб</th><th>Застосування</th><th>Оголошення в маніфесті</th></tr></thead><tbody><tr><td>Модуль UI-кіта</td><td>Сторінки, побудовані на UI-кіті. Доступні слоти, хуки та заміна компонентів</td><td><code>module = main.js</code>, <code>pages = inventory</code></td></tr><tr><td>Секція <code>[extend]</code></td><td>Будь-які сторінки вікон. Під'єднуються окремі скрипти та стилі</td><td><code>inventory = extra.js, extra.css</code></td></tr></tbody></table></div>
+<p>Для сторінок на основі UI-кіта рекомендовано модуль.</p>
+<h2 id="module">Модуль UI-кіта<a class="anchor" href="#module" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Модуль — це файл JavaScript, який експортує опис розширення. Функція <code>setup</code> викликається до побудови сторінки, тому зміни компонентів діють на всі її елементи.</p>
 <figure class="code"><pre tabindex="0"><code><span class="tk">export</span> <span class="tk">default</span> {
-  id: <span class="ts">'my_addon'</span>,
-  pages: [<span class="ts">'inventory'</span>, <span class="ts">'trade'</span>],          <span class="tc">// id сторінок ('*' — усі)</span>
-  css: [<span class="ts">'style.css'</span>],                     <span class="tc">// відносно модуля</span>
-  <span class="tk">async</span> <span class="tf">setup</span>(kit, page) {                <span class="tc">// page: { id, params, url, inGame }</span>
-    <span class="tc">// 1. зміна компонента для всіх вікон, які його використовують</span>
-    kit.<span class="tf">override</span>(<span class="ts">'itemTooltip'</span>, (item, base) =&gt; {
-      <span class="tk">const</span> el = <span class="tf">base</span>(item);
-      el.<span class="tf">append</span>(kit.<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-accent'</span>, text: <span class="ts">`★ ${Math.round(item.cost / item.weight)} RU/кг`</span> }));
-      <span class="tk">return</span> el;
-    });
-    kit.<span class="tf">extend</span>(<span class="ts">'window'</span>, (el, props) =&gt; { <span class="tc">/* після створення: додати кнопку в шапку тощо */</span> });
-    <span class="tc">// 2. віджет у слот сторінки (порядок — order; слот може з'явитися пізніше — віджет стане сам)</span>
-    kit.<span class="tf">widget</span>({ id: <span class="ts">'my_addon.rad'</span>, slot: <span class="ts">'hud.right'</span>, order: <span class="tn">10</span>, create: () =&gt; kit.ui.<span class="tf">panel</span>({ title: <span class="ts">'Радиация'</span>, body: <span class="ts">'…'</span> }) });
-    <span class="tc">// 3. точки розширення сторінки (хуки): пункт у меню предмета</span>
-    kit.hooks.<span class="tf">add</span>(<span class="ts">'inventory.itemMenu'</span>, (items, ctx) =&gt; { items.<span class="tf">push</span>({ id: <span class="ts">'x'</span>, label: <span class="ts">'Моё'</span>, <span class="tf">onSelect</span>() {} }); });
-    <span class="tc">// 4. тема</span>
-    kit.theme.<span class="tf">set</span>({ <span class="ts">'--kit-accent'</span>: <span class="ts">'#4fb3b0'</span> });        <span class="tc">// або kit.theme.use('/addons/my_addon/theme.css')</span>
-    <span class="tc">// 5. власні повідомлення з Lua — тип із префіксом id аддона</span>
-    kit.bridge.<span class="tf">on</span>(<span class="ts">'my_addon.data'</span>, (m) =&gt; …); kit.bridge.<span class="tf">send</span>(<span class="ts">'my_addon.ask'</span>, { … });
-  },
+	id: <span class="ts">'my_addon'</span>,
+	pages: [<span class="ts">'inventory'</span>, <span class="ts">'trade'</span>],      <span class="tc">// '*' — усі сторінки</span>
+	css: [<span class="ts">'style.css'</span>],                 <span class="tc">// шляхи відносно модуля</span>
+	<span class="tk">async</span> <span class="tf">setup</span>(kit, page) {            <span class="tc">// page: { id, params, url, inGame }</span>
+		<span class="tc">// заміна компонента</span>
+		kit.<span class="tf">override</span>(<span class="ts">'itemTooltip'</span>, (item, base) =&gt; {
+			<span class="tk">const</span> el = <span class="tf">base</span>(item);
+			el.<span class="tf">append</span>(kit.<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-accent'</span>, text: <span class="ts">`${Math.round(item.cost / item.weight)} RU/кг`</span> }));
+			<span class="tk">return</span> el;
+		});
+
+		<span class="tc">// віджет у слоті сторінки</span>
+		kit.<span class="tf">widget</span>({
+			id: <span class="ts">'my_addon.radiation'</span>, slot: <span class="ts">'hud.right'</span>, order: <span class="tn">10</span>,
+			create: () =&gt; kit.ui.<span class="tf">panel</span>({ title: <span class="ts">'Радіація'</span>, body: <span class="ts">'…'</span> }),
+		});
+
+		<span class="tc">// пункт контекстного меню предмета</span>
+		kit.hooks.<span class="tf">add</span>(<span class="ts">'inventory.itemMenu'</span>, (items, ctx) =&gt; {
+			items.<span class="tf">push</span>({ id: <span class="ts">'my_addon.info'</span>, label: <span class="ts">'Відомості'</span>, onSelect: () =&gt; <span class="tf">showInfo</span>(ctx.item) });
+		});
+
+		<span class="tc">// повідомлення від Lua-скрипту</span>
+		kit.bridge.<span class="tf">on</span>(<span class="ts">'my_addon.data'</span>, (m) =&gt; <span class="tf">update</span>(m));
+	},
 };</code></pre></figure>
-<p><strong>Як сторінка вантажить аддони.</strong> <code>kit.boot({ page: '&lt;id&gt;' })</code> питає Lua <code>kit.req op='addons' {page}</code> і для
-кожного елемента <code>{ id, module, css, theme }</code> підключає CSS та <code>import()</code> модуль, викликає <code>setup(kit, page)</code> до того,
-як <code>boot</code> поверне керування (отже, перевизначення діють на все, що сторінка будує після <code>boot</code>). Порядок —
-порядок списку (пріоритети/before/after вирішує Lua-реєстр). Помилка одного аддона пишеться в журнал і не ламає сторінку.
-Без Lua: <code>?addons=a.js,b.js</code> в адресі або <code>kit.boot({ addonList: [...] })</code>.</p>
-<p>Хто відповідає на <code>addons</code>: <code>webui_kit.addons_provider(page)</code>, якщо заданий, інакше реєстр рушія —
-<code>webui_addons.page_list(page)</code>, який встановлює <code>webui_bridge.script</code> (<code>webui_bridge.addons_for_page</code>: аддони з
-<code>addon.ltx</code> з <code>module</code>, що підходять за <code>pages</code>, у порядку завантаження) — масив <code>{ id, module, css = {...}, pages }</code>.</p>
-<p><strong>Що сторінка зобов'язана дати аддонам</strong> (домовленість для всіх вікон):</p>
-<ul><li><code>page</code> id у <code>kit.boot</code> (як у ролей вікна в каталозі: <code>inventory</code>, <code>trade</code>, <code>loot</code>, <code>pda</code>, <code>main_menu</code>, <code>hud</code>…);</li><li><strong>слоти</strong> <code>kit.slot('&lt;page&gt;.&lt;место&gt;')</code> у місцях, куди розумно додавати (бічна панель, шапка, низ); для HUD — <code>hud.left</code>, <code>hud.right</code>, <code>hud.top</code>, <code>hud.bottom</code>;</li><li><strong>хуки</strong> перед показом списків, які моди захочуть доповнити: <code>&lt;page&gt;.itemMenu</code> (пункти меню предмета, ctx <code>{ item, grid }</code>), <code>&lt;page&gt;.itemStats</code> (рядки характеристик), <code>&lt;page&gt;.tabs</code> (вкладки) — <code>kit.hooks.run(name, value, ctx)</code>;</li><li>будувати через <code>ui.*</code> (а не вручну) все, що аддон може захотіти замінити.</li></ul>
-<h2 id="points">Точки розширення сторінок гри<a class="anchor" href="#points" aria-hidden="true" tabindex="-1">#</a></h2>
-<div class="table" tabindex="0"><table><thead><tr><th>Де</th><th>Ім'я</th><th>Що можна</th></tr></thead><tbody><tr><td>КПК</td><td>хук <code>pda.tabs</code></td><td>Додати вкладку або замінити <code>create</code> в наявної</td></tr><tr><td>КПК</td><td>хук <code>pda.tasksTab</code></td><td>Доопрацювати вкладку завдань після її побудови</td></tr><tr><td>КПК</td><td>слоти <code>pda.header</code>, <code>pda.overlay</code></td><td>Поставити свій віджет</td></tr><tr><td>Web HUD (аддон <code>hud_web</code>)</td><td>слот <code>hud.free</code></td><td>Поставити віджет, який гравець рухає в редакторі розкладки</td></tr><tr><td>Будь-яка сітка предметів</td><td>компонент <code>itemTooltip</code></td><td>Доповнити підказку предмета через <code>kit.override</code></td></tr></tbody></table></div>
-<p>Вкладка в КПК цілком:</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Метод</th><th>Призначення</th></tr></thead><tbody><tr><td><code>kit.override(ім'я, fn(props, base))</code></td><td>Замінює компонент. Вихідна версія доступна як <code>base</code></td></tr><tr><td><code>kit.extend(ім'я, fn(el, props))</code></td><td>Доповнює створений елемент компонента</td></tr><tr><td><code>kit.widget({ id, slot, order, create })</code></td><td>Розміщує елемент у слоті сторінки. Якщо слот створюється пізніше, елемент додається в цей момент</td></tr><tr><td><code>kit.hooks.add(ім'я, fn(value, ctx))</code></td><td>Змінює дані перед відображенням: пункти меню, вкладки, характеристики предмета</td></tr><tr><td><code>kit.theme.set({ … })</code></td><td>Задає значення змінних теми</td></tr></tbody></table></div>
+<p>Модулі завантажуються в порядку, заданому <a href="../manifest/#order">пріоритетами аддонів</a>. Помилка в одному модулі записується в журнал і не впливає на роботу сторінки та інших модулів.</p>
+<h2 id="points">Точки розширення<a class="anchor" href="#points" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table" tabindex="0"><table><thead><tr><th>Сторінка</th><th>Ім'я</th><th>Призначення</th></tr></thead><tbody><tr><td>КПК</td><td>хук <code>pda.tabs</code></td><td>Додавання вкладки або заміна функції <code>create</code> наявної</td></tr><tr><td>КПК</td><td>хук <code>pda.tasksTab</code></td><td>Зміна вкладки завдань після її побудови</td></tr><tr><td>КПК</td><td>слоти <code>pda.header</code>, <code>pda.overlay</code></td><td>Розміщення віджетів</td></tr><tr><td>Web HUD (аддон <code>hud_web</code>)</td><td>слот <code>hud.free</code></td><td>Розміщення віджета, положення якого гравець змінює в редакторі розкладки</td></tr><tr><td>Усі сітки предметів</td><td>компонент <code>itemTooltip</code></td><td>Доповнення картки предмета за допомогою <code>kit.override</code></td></tr></tbody></table></div>
+<p>Приклад модуля, який додає вкладку в КПК:</p>
 <figure class="code"><pre tabindex="0"><code><span class="tk">export</span> <span class="tk">default</span> {
 	id: <span class="ts">'my_addon'</span>,
 	pages: [<span class="ts">'pda'</span>],
@@ -73,22 +70,25 @@
 			tabs.<span class="tf">push</span>({
 				id: <span class="ts">'my_addon'</span>,
 				label: <span class="ts">'Нотатки'</span>,
-				create: () =&gt; kit.<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-col'</span>, text: <span class="ts">'Моя вкладка'</span> }),
+				create: () =&gt; kit.<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-col'</span>, text: <span class="ts">'Вміст вкладки'</span> }),
 			});
 		});
 	},
 };</code></pre></figure>
-<p><strong><code>[extend]</code> — для будь-якої сторінки вікна.</strong> Рушій вставляє в <code>&lt;head&gt;</code> сторінки-переможця вікна (після посилання на теми):
-<code>&lt;link rel=&quot;stylesheet&quot; href=&quot;/addons/…/x.css&quot; data-webui-extend&gt;</code> для <code>.css</code> і
-<code>&lt;script defer src=&quot;/addons/…/x.js&quot; data-webui-extend&gt;&lt;/script&gt;</code> для решти. Скрипти — класичні, <code>defer</code>:
-виконуються після розбору документа, у порядку вставлення, <strong>до</strong> модулів сторінки, оголошених у <code>&lt;body&gt;</code>.
-Щоб дочекатися готовності сторінки на kit, доповнення кладе функцію в чергу:</p>
+<h2 id="extend">Секція <code>[extend]</code><a class="anchor" href="#extend" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Рушій додає перелічені файли в елемент <code>&lt;head&gt;</code> сторінки вікна. Стилі під'єднуються після теми, скрипти — у класичному режимі з атрибутом <code>defer</code>, тому вони виконуються до модулів сторінки.</p>
+<p>Щоб отримати доступ до UI-кіта, скрипт додає функцію в чергу <code>webuiExtend</code>. Вона викликається, коли сторінка готова:</p>
 <figure class="code"><pre tabindex="0"><code>(window.webuiExtend = window.webuiExtend || []).<span class="tf">push</span>((kit, page) =&gt; {
-	kit.hooks.<span class="tf">add</span>(<span class="ts">'inventory.itemMenu'</span>, (items, ctx) =&gt; items.<span class="tf">push</span>({ id: <span class="ts">'x'</span>, label: <span class="ts">'Моё'</span>, <span class="tf">onSelect</span>() {} }));
+	kit.hooks.<span class="tf">add</span>(<span class="ts">'inventory.itemMenu'</span>, (items) =&gt; {
+		items.<span class="tf">push</span>({ id: <span class="ts">'my_addon.info'</span>, label: <span class="ts">'Відомості'</span>, <span class="tf">onSelect</span>() {} });
+	});
 });</code></pre></figure>
-<div class="callout warn"><p class=callout-title>Доповнення працює з правами сторінки-господаря</p><p>Модуль живе в одному контексті JavaScript із чужою сторінкою. Виклики через свій <code>kit.game</code> перевіряються за дозволами вашого аддона, але це захист від помилок, а не від злого наміру. Встановити такий аддон — означає довіритися йому.</p></div>
-<h2 id="ne-lamayte-chuzhe">Не ламайте чуже<a class="anchor" href="#ne-lamayte-chuzhe" aria-hidden="true" tabindex="-1">#</a></h2>
-<ul><li>Починайте id віджетів, хуків і повідомлень з імені своєї папки.</li><li>Змінюйте кольори через змінні <code>--kit-*</code>, а не через внутрішні класи сторінки.</li><li>Не розраховуйте, що чужий елемент завжди на місці: перевіряйте його перед використанням.</li></ul></article><nav class="pn"><a class="prev" href="../windows/"><small>Назад</small>Вікна, HUD, розмови</a><a class="next" href="../tutorials/"><small>Далі</small>Уроки</a></nav></main><nav class="toc" aria-label="На цій сторінці"><details open><summary>На цій сторінці</summary><ul><li class="l2"><a href="#module">Модуль кіта</a></li><li class="l2"><a href="#points">Точки розширення сторінок гри</a></li><li class="l2"><a href="#ne-lamayte-chuzhe">Не ламайте чуже</a></li></ul></details></nav></div>
-<footer class="foot"><p>Некомерційний проєкт, не пов'язаний із GSC Game World. S.T.A.L.K.E.R. — торгова марка GSC Game World.</p><p><a href="../license/">Ліцензії</a> <a href="../roadmap/">Плани</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+<div class="callout warn"><p class=callout-title>Розширення виконується в контексті сторінки</p><p>Модуль і сторінка використовують спільне середовище JavaScript. Виклики через переданий об'єкт <code>kit.game</code> перевіряються за дозволами вашого аддона, однак ця перевірка запобігає помилкам, а не навмисному втручанню. Встановлюйте розширення з джерел, яким довіряєте.</p></div>
+<h2 id="host">Підтримка розширень на своїй сторінці<a class="anchor" href="#host" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Щоб інші аддони могли розширювати вашу сторінку, дотримуйтеся таких правил:</p>
+<ul><li>передавайте ідентифікатор сторінки під час ініціалізації: <code>kit.boot({ page: 'my_addon.main' })</code>;</li><li>створюйте слоти в місцях, де допустиме додавання елементів: <code>kit.slot('my_addon.sidebar')</code>;</li><li>передавайте списки через хуки перед відображенням: <code>kit.hooks.run('my_addon.itemMenu', items, ctx)</code>;</li><li>використовуйте компоненти <code>ui.*</code> замість власної розмітки: такі елементи можна замінити.</li></ul>
+<h2 id="rekomendatsiyi">Рекомендації<a class="anchor" href="#rekomendatsiyi" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>Починайте ідентифікатори віджетів, хуків і повідомлень з імені папки аддона.</li><li>Змінюйте оформлення за допомогою змінних <code>--kit-*</code>. Внутрішні класи сторінок можуть змінитися в нових версіях.</li><li>Перевіряйте наявність елементів іншої сторінки перед зверненням до них.</li></ul></article><nav class="pn"><a class="prev" href="../windows/"><small>Назад</small>Вікна, HUD і діалоги</a><a class="next" href="../tutorials/"><small>Далі</small>Уроки</a></nav></main><nav class="toc" aria-label="На цій сторінці"><details open><summary>На цій сторінці</summary><ul><li class="l2"><a href="#module">Модуль UI-кіта</a></li><li class="l2"><a href="#points">Точки розширення</a></li><li class="l2"><a href="#extend">Секція [extend]</a></li><li class="l2"><a href="#host">Підтримка розширень на своїй сторінці</a></li><li class="l2"><a href="#rekomendatsiyi">Рекомендації</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некомерційний проєкт, не пов'язаний із GSC Game World. S.T.A.L.K.E.R. — торгова марка GSC Game World.</p><p><a href="../license/">Ліцензії</a> <a href="../roadmap/">План розвитку</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
 </body>
 </html>
