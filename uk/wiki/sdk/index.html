@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Як користуватися SDK — anomaly_cef</title>
+<meta name="description" content="JS SDK webui - виклики функцій гри, об&#x27;єкти, події, сховище, помилки, пачки та ліміти.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Як користуватися SDK — anomaly_cef">
+<meta property="og:description" content="JS SDK webui - виклики функцій гри, об&#x27;єкти, події, сховище, помилки, пачки та ліміти.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/sdk/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/sdk/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/sdk/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/sdk/">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/style.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../../assets/search-uk.json" data-root="../../../" data-t='{"copy": "Копіювати", "copied": "Скопійовано", "nothing": "Нічого не знайдено", "loading": "Завантаження…", "hint": "↑ ↓ вибрати, Enter відкрити, Esc закрити", "stop": "Зупинити", "run": "Запустити", "shown": "Показано"}'>
+<a class="skip" href="#main">До тексту</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Розділи" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Вікі</a><a href="../sdk-reference/">Довідник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Пошук у вікі…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Мова"><a href="../../../wiki/sdk/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="./" hreflang="uk" lang="uk" title="Українська" aria-current=true>UK</a><a href="../../../en/wiki/sdk/" hreflang="en" lang="en" title="English">EN</a></div>
+<button type="button" class="icon theme" aria-label="Змінити тему" title="Змінити тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Пошук у вікі"><div class="search-box"><input type="search" placeholder="Пошук у вікі" aria-label="Пошук у вікі" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрити</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ вибрати, Enter відкрити, Esc закрити</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Розділи"><h2>Початок</h2><ul><li><a href="../">Огляд</a></li><li><a href="../install/">Встановлення</a></li><li><a href="../build/">Збірка з вихідного коду</a></li><li><a href="../first-addon/">Перший аддон</a></li><li><a href="../faq/">Питання та проблеми</a></li></ul><h2>Аддони</h2><ul><li><a href="../manifest/">Маніфест addon.ltx</a></li><li><a href="../windows/">Вікна, HUD, розмови</a></li><li><a href="../extend/">Доповнити чужу сторінку</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Дозволи та безпека</a></li><li><a href="../network/">Мережа</a></li></ul><h2>UI-кіт</h2><ul><li><a href="../kit/">Вікно за хвилину</a></li><li><a href="../kit-components/">Компоненти</a></li><li><a href="../kit-state/">Стан і фокус</a></li><li><a href="../kit-grid/">Сітка предметів і 3D</a></li><li><a href="../kit-data/">Дані гри</a></li><li><a href="../kit-themes/">Теми й текстури</a></li><li><a href="../../../demo/kit/showcase.html">Вітрина кіта</a></li></ul><h2>JS SDK</h2><ul><li><a href="./" aria-current=page>Як користуватися</a></li><li><a href="../sdk-reference/">Довідник функцій</a></li></ul><h2>Вбудоване</h2><ul><li><a href="../addons/">Аддони в комплекті</a></li><li><a href="../builtin/">Меню, КПК, навчання</a></li></ul><h2>Довідка</h2><ul><li><a href="../console/">Консольні команди</a></li><li><a href="../lua/">Lua API рушія</a></li><li><a href="../internals/">Як це влаштовано</a></li><li><a href="../roadmap/">Плани</a></li><li><a href="../license/">Ліцензії</a></li></ul></nav><main id="main"><article><h1>Як користуватися SDK</h1><p class="lead">Сторінка викликає функції гри за тими самими іменами, що в Lua. Працюють лише функції з білого списку, їх 110. Кожен виклик перевіряє гра.</p><h2 id="viklik">Виклик<a class="anchor" href="#viklik" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code><span class="tk">import</span> kit, { game } <span class="tk">from</span> <span class="ts">'/kit/js/kit.js'</span>;
+<span class="tk">await</span> kit.<span class="tf">boot</span>({ page: <span class="ts">'my_addon.main'</span> });
+
+<span class="tk">const</span> money = <span class="tk">await</span> game.actor.<span class="tf">money</span>();
+<span class="tk">const</span> level = <span class="tk">await</span> game.level.<span class="tf">name</span>();
+<span class="tk">const</span> title = <span class="tk">await</span> game.<span class="tf">translate_string</span>(<span class="ts">'st_ui_trade'</span>);</code></pre></figure>
+<p>Кожен виклик повертає проміс: відповідь приходить із гри повідомленням. Те саме за іменем: <code>game.call('actor.money')</code>.</p>
+<p>Усі функції з аргументами, дозволами та лімітами зібрані в <a href="../sdk-reference/">довіднику</a>.</p>
+<h2 id="ob-yekti">Об'єкти<a class="anchor" href="#ob-yekti" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Предмети, NPC і ящики приходять не як покажчики Lua, а як посилання за id:</p>
+<figure class="code"><pre tabindex="0"><code><span class="tk">const</span> target = <span class="tk">await</span> game.level.<span class="tf">get_target_obj</span>();
+<span class="tk">if</span> (target) {
+	console.<span class="tf">log</span>(target.id, target.sec);         <span class="tc">// відомо одразу</span>
+	console.<span class="tf">log</span>(<span class="tk">await</span> target.<span class="tf">health</span>());         <span class="tc">// спитати гру</span>
+}
+<span class="tk">const</span> same = game.<span class="tf">object</span>(target.id);</code></pre></figure>
+<p>Об'єкт може зникнути між викликами. Тоді прийде помилка <code>E_NOT_FOUND</code>.</p>
+<h2 id="kilka-viklikiv-odrazu">Кілька викликів одразу<a class="anchor" href="#kilka-viklikiv-odrazu" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code><span class="tk">const</span> [money, level] = <span class="tk">await</span> game.<span class="tf">batch</span>([[<span class="ts">'actor.money'</span>], [<span class="ts">'level.name'</span>]]);
+<span class="tk">if</span> (money.ok) <span class="tf">show</span>(money.data);</code></pre></figure>
+<p>Пачка — одне повідомлення, до 64 викликів. У кожного свій результат: <code>{ ok, data }</code> або <code>{ ok: false, error }</code>.</p>
+<h2 id="podiyi">Події<a class="anchor" href="#podiyi" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code><span class="tk">const</span> off = game.<span class="tf">on</span>(<span class="ts">'money_change'</span>, (e) =&gt; console.<span class="tf">log</span>(e.delta));
+<span class="tf">off</span>();   <span class="tc">// відписатися</span></code></pre></figure>
+<p>Список подій — <a href="../sdk-reference/#events">у кінці довідника</a>. Здоров'я, гроші та інвентар зручніше брати з <a href="../kit-data/">живих даних</a>: <code>game.actor()</code> і <code>game.inventory('actor')</code>.</p>
+<h2 id="shovische">Сховище<a class="anchor" href="#shovische" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code><span class="tk">await</span> game.storage.<span class="tf">set</span>(<span class="ts">'best'</span>, { time: <span class="tn">3.4</span> });
+<span class="tk">const</span> best = <span class="tk">await</span> game.storage.<span class="tf">get</span>(<span class="ts">'best'</span>);</code></pre></figure>
+<p>Потрібен дозвіл <code>storage</code>. Дані лежать у збереженні гри, у кожного аддона свої. Одне значення — до 16 КБ у JSON, разом до 256 КБ і 256 ключів.</p>
+<h2 id="pomilki">Помилки<a class="anchor" href="#pomilki" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code><span class="tk">try</span> {
+	<span class="tk">await</span> game.alife.<span class="tf">create_in_actor</span>(<span class="ts">'medkit'</span>, <span class="tn">2</span>);
+} <span class="tk">catch</span> (e) {
+	<span class="tk">if</span> (e <span class="tk">instanceof</span> kit.GameError) console.<span class="tf">log</span>(e.code, e.message);
+}</code></pre></figure>
+<p>Коди та причини перелічені <a href="../faq/#addon">в питаннях</a>. Помилка виклику не валить гру.</p>
+<h2 id="limiti">Ліміти<a class="anchor" href="#limiti" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>120 викликів за секунду на аддон;</li><li>у функцій, які змінюють гру, є свої ліміти, їх указано в довіднику;</li><li>якщо дані потрібні постійно, підпишіться, а не опитуйте.</li></ul>
+<h2 id="perevirka-v-brauzeri">Перевірка в браузері<a class="anchor" href="#perevirka-v-brauzeri" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Без гри на виклики відповідає заглушка з тими самими дозволами, перевірками й помилками. В адресі сторінки:</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Параметр</th><th>Що робить</th></tr></thead><tbody><tr><td><code>?perms=storage,money.write</code></td><td>Лишити тільки ці дозволи й читання</td></tr><tr><td><code>?ask=money.write</code></td><td>Питати про ці дозволи</td></tr><tr><td><code>?debug=1</code></td><td>Писати всі повідомлення в консоль</td></tr></tbody></table></div>
+<figure class="demo" data-src="../../../demo/kit/examples/lockpick/lockpick.html?perms=money.write,ui.notify,storage" style="--w:900;--h:560"><div class="demo-screen"><img src="../../../img/lockpick.webp" width="900" height="560" alt=""><button type="button" class="demo-run">Запустити</button></div><figcaption><code>https://webui.local/addons/lockpick/lockpick.html</code><span>«Злам замка»: мінігра на SDK без Lua, російською. Платить гроші, пише новину в КПК, зберігає рекорди.</span><a href="../../../demo/kit/examples/lockpick/lockpick.html?perms=money.write,ui.notify,storage">Відкрити окремо</a></figcaption></figure>
+<p>Її код лежить у <a href="https://github.com/EugenPrinz/anomaly_cef/tree/main/mods/webui/gamedata/webui/kit/examples/lockpick" class=ext><code>kit/examples/lockpick</code></a>.</p>
+<h2 id="types">Підказки у VS Code<a class="anchor" href="#types" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Файл <a href="../sdk-reference/"><a href="../sdk-reference/"><code>kit/game.d.ts</code></a></a> містить типи всіх функцій. Підключіть його в <code>jsconfig.json</code> поруч з аддоном:</p>
+<figure class="code"><pre tabindex="0"><code>{
+	<span class="tf">&quot;compilerOptions&quot;</span>: {
+		<span class="tf">&quot;checkJs&quot;</span>: <span class="tk">true</span>,
+		<span class="tf">&quot;paths&quot;</span>: { <span class="tf">&quot;/kit/*&quot;</span>: [<span class="ts">&quot;../../kit/*&quot;</span>] }
+	},
+	<span class="tf">&quot;include&quot;</span>: [<span class="ts">&quot;*.js&quot;</span>, <span class="ts">&quot;../../kit/game.d.ts&quot;</span>]
+}</code></pre></figure>
+<h2 id="lua">Свої функції з Lua<a class="anchor" href="#lua" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Якщо потрібної функції немає, її додає Lua-скрипт аддона:</p>
+<figure class="code"><pre tabindex="0"><code>webui_kit_api.register{
+	name = <span class="ts">&quot;my_addon.weather&quot;</span>, perm = <span class="ts">&quot;game.read&quot;</span>, kind = <span class="ts">&quot;read&quot;</span>,
+	args = {}, ret = <span class="ts">&quot;string&quot;</span>, doc = <span class="ts">&quot;current weather&quot;</span>,
+	owner = <span class="ts">&quot;my_addon&quot;</span>,
+	fn = <span class="tk">function</span>(ctx) <span class="tk">return</span> level.<span class="tf">get_weather</span>() <span class="tk">end</span>,
+}</code></pre></figure>
+<p>Сторінка викликає її як <code>game.call('my_addon.weather')</code>. З <code>owner</code> функцію бачать лише сторінки цього аддона та сторінки гри. Свої події — <code>webui_kit_api.register_event</code> і <code>emit_event</code>.</p></article><nav class="pn"><a class="prev" href="../kit-themes/"><small>Назад</small>Теми й текстури</a><a class="next" href="../sdk-reference/"><small>Далі</small>Довідник функцій</a></nav></main><nav class="toc" aria-label="На цій сторінці"><details open><summary>На цій сторінці</summary><ul><li class="l2"><a href="#viklik">Виклик</a></li><li class="l2"><a href="#ob-yekti">Об'єкти</a></li><li class="l2"><a href="#kilka-viklikiv-odrazu">Кілька викликів одразу</a></li><li class="l2"><a href="#podiyi">Події</a></li><li class="l2"><a href="#shovische">Сховище</a></li><li class="l2"><a href="#pomilki">Помилки</a></li><li class="l2"><a href="#limiti">Ліміти</a></li><li class="l2"><a href="#perevirka-v-brauzeri">Перевірка в браузері</a></li><li class="l2"><a href="#types">Підказки у VS Code</a></li><li class="l2"><a href="#lua">Свої функції з Lua</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некомерційний проєкт, не пов'язаний із GSC Game World. S.T.A.L.K.E.R. — торгова марка GSC Game World.</p><p><a href="../license/">Ліцензії</a> <a href="../roadmap/">Плани</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

@@ -1,0 +1,5 @@
+/* added to the pages of the game that run on the site: only the width of a phone, the pages themselves are untouched */
+@media (max-width: 800px) {
+	.lp-win, .kit-window { width: calc(100vw - 16px) !important; }
+	.lp-row { flex-wrap: wrap; }
+}

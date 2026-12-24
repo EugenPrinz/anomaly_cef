@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lessons — anomaly_cef</title>
+<meta name="description" content="Lessons for webui windows without code - highlighting, steps, waiting for the player&#x27;s action, the JSON format.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Lessons — anomaly_cef">
+<meta property="og:description" content="Lessons for webui windows without code - highlighting, steps, waiting for the player&#x27;s action, the JSON format.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/tutorials/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/tutorials/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/tutorials/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/tutorials/">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/style.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../../assets/search-en.json" data-root="../../../" data-t='{"copy": "Copy", "copied": "Copied", "nothing": "Nothing found", "loading": "Loading…", "hint": "↑ ↓ to choose, Enter to open, Esc to close", "stop": "Stop", "run": "Run it", "shown": "Shown"}'>
+<a class="skip" href="#main">Skip to the text</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Sections" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Wiki</a><a href="../sdk-reference/">SDK reference</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Search the wiki…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Language"><a href="../../../wiki/tutorials/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="../../../uk/wiki/tutorials/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="./" hreflang="en" lang="en" title="English" aria-current=true>EN</a></div>
+<button type="button" class="icon theme" aria-label="Toggle theme" title="Toggle theme"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Search the wiki"><div class="search-box"><input type="search" placeholder="Search the wiki" aria-label="Search the wiki" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Close</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ to choose, Enter to open, Esc to close</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Sections"><h2>Start</h2><ul><li><a href="../">Overview</a></li><li><a href="../install/">Installation</a></li><li><a href="../build/">Building from source</a></li><li><a href="../first-addon/">Your first addon</a></li><li><a href="../faq/">FAQ and troubleshooting</a></li></ul><h2>Addons</h2><ul><li><a href="../manifest/">The addon.ltx manifest</a></li><li><a href="../windows/">Windows, HUD, dialogue</a></li><li><a href="../extend/">Extending a page</a></li><li><a href="./" aria-current=page>Lessons</a></li><li><a href="../permissions/">Permissions and security</a></li><li><a href="../network/">Network</a></li></ul><h2>UI kit</h2><ul><li><a href="../kit/">A window in a minute</a></li><li><a href="../kit-components/">Components</a></li><li><a href="../kit-state/">State and focus</a></li><li><a href="../kit-grid/">Item grid and 3D</a></li><li><a href="../kit-data/">Game data</a></li><li><a href="../kit-themes/">Themes and textures</a></li><li><a href="../../../demo/kit/showcase.html">Kit showcase</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">How to use it</a></li><li><a href="../sdk-reference/">Function reference</a></li></ul><h2>Built in</h2><ul><li><a href="../addons/">Bundled addons</a></li><li><a href="../builtin/">Menu, PDA, lessons</a></li></ul><h2>Reference</h2><ul><li><a href="../console/">Console commands</a></li><li><a href="../lua/">Engine Lua API</a></li><li><a href="../internals/">How it works</a></li><li><a href="../roadmap/">Plans</a></li><li><a href="../license/">Licences</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>This translation was made from a snapshot and may lag behind. Where they differ, the Russian text is right.</p></div><article><h1>Lessons</h1><p class="lead">A lesson lights up a part of the window and shows a card with text. It is described by a JSON file, no code needed.</p><p>An addon (and the game) describes the lessons for its windows as data: highlighting a part of the window (the rest is
+dimmed), a card with text, &quot;Back / Next / Skip&quot;, progress dots, steps that wait for a player action. The lesson engine is
+the kit module <code>kit/js/tutorial.js</code> (<code>kit.boot</code> loads it in every kit page), Lua — <code>scripts\webui_tutorial.script</code>.</p>
+<figure class="code"><pre tabindex="0"><code><span class="tk">[tutorial]</span>
+<span class="tf">lessons</span> = tutorial.json, more.json    <span class="tc">; lesson files in the addon folder (.json only, no ..)</span></code></pre></figure>
+<p>The section is read by <code>webui_tutorial.script</code> (directly from <code>addon.ltx</code>; the engine registry doesn't parse it), which
+gives pages only the files of <strong>enabled</strong> addons: a disabled addon shows no lessons. The game's own lessons are the <strong>built-in addon</strong> <code>gamedata\webui\addons\tutorial\</code>
+(<code>builtin = 1</code>, the same <code>[tutorial]</code>, lesson ids <code>tutorial.&lt;id&gt;</code>): turn it off and the game's lessons are gone, while
+other addons' lessons remain. <code>after</code> in an addon's file is an id from the same file (the namespace is added automatically).</p>
+<h3 id="lesson-file-utf-8-json">Lesson file (UTF-8 JSON)<a class="anchor" href="#lesson-file-utf-8-json" aria-hidden="true" tabindex="-1">#</a></h3>
+<figure class="code"><pre tabindex="0"><code>{
+  <span class="tf">&quot;lessons&quot;</span>: [{
+    <span class="tf">&quot;id&quot;</span>: <span class="ts">&quot;basics&quot;</span>,                         <span class="tc">// for an addon becomes &quot;&lt;folder&gt;.basics&quot; (other addons' ids can't be overridden)</span>
+    <span class="tf">&quot;page&quot;</span>: <span class="ts">&quot;inventory&quot;</span>,                    <span class="tc">// kit page id (kit.boot({ page })), a list or &quot;*&quot;</span>
+    <span class="tf">&quot;exclude&quot;</span>: [<span class="ts">&quot;hud&quot;</span>],                     <span class="tc">// excluded pages (for &quot;*&quot;)</span>
+    <span class="tf">&quot;addon&quot;</span>: <span class="ts">&quot;grid_inventory&quot;</span>,              <span class="tc">// show only while this addon is on (by default, the file's own addon)</span>
+    <span class="tf">&quot;title&quot;</span>: { <span class="tf">&quot;ru&quot;</span>: <span class="ts">&quot;Инвентарь&quot;</span>, <span class="tf">&quot;en&quot;</span>: <span class="ts">&quot;Inventory&quot;</span> },
+    <span class="tf">&quot;order&quot;</span>: <span class="tn">10</span>,                            <span class="tc">// which one goes first if several are triggered</span>
+    <span class="tf">&quot;version&quot;</span>: <span class="tn">1</span>,                           <span class="tc">// increase it and the lesson shows again to those who have seen it</span>
+    <span class="tf">&quot;once&quot;</span>: <span class="tk">true</span>,                           <span class="tc">// automatically — only once (F1 — always)</span>
+    <span class="tf">&quot;after&quot;</span>: <span class="ts">&quot;basics&quot;</span>,                      <span class="tc">// automatically — only after this lesson (seen/done/skipped)</span>
+    <span class="tf">&quot;while&quot;</span>: <span class="ts">&quot;@hud.editor&quot;</span>,                 <span class="tc">// the lesson ends by itself once this is gone (the editor has closed)</span>
+    <span class="tf">&quot;trigger&quot;</span>: <span class="ts">&quot;open&quot;</span>,                      <span class="tc">// see below</span>
+    <span class="tf">&quot;steps&quot;</span>: [{
+      <span class="tf">&quot;target&quot;</span>: [<span class="ts">&quot;@inv.backpack&quot;</span>, <span class="ts">&quot;.gi-pouches--pack&quot;</span>],  <span class="tc">// the first visible one: @name = [data-tut=&quot;name&quot;], otherwise CSS</span>
+      <span class="tf">&quot;title&quot;</span>: { <span class="tf">&quot;ru&quot;</span>: <span class="ts">&quot;Рюкзак&quot;</span> }, <span class="tf">&quot;text&quot;</span>: { <span class="tf">&quot;ru&quot;</span>: <span class="ts">&quot;Нажмите {kbd:R} или {key:kWPN_RELOAD}, **жирный**\nновая строка&quot;</span> },
+      <span class="tf">&quot;placement&quot;</span>: <span class="ts">&quot;auto&quot;</span>,                  <span class="tc">// auto | top | bottom | left | right | center</span>
+      <span class="tf">&quot;pad&quot;</span>: <span class="tn">6</span>, <span class="tf">&quot;shade&quot;</span>: <span class="tk">true</span>,              <span class="tc">// highlight padding; false — no dimming</span>
+      <span class="tf">&quot;wait&quot;</span>: [{ <span class="tf">&quot;event&quot;</span>: <span class="ts">&quot;inv.rotate&quot;</span> }, { <span class="tf">&quot;key&quot;</span>: <span class="ts">&quot;R&quot;</span> }],  <span class="tc">// the step waits for an action (any of them)</span>
+      <span class="tf">&quot;optional&quot;</span>: <span class="tk">true</span>,                     <span class="tc">// no target — the step is skipped</span>
+      <span class="tf">&quot;when&quot;</span>: <span class="ts">&quot;@inv.near&quot;</span>,                  <span class="tc">// the step runs only if this is on screen</span>
+      <span class="tf">&quot;find&quot;</span>: <span class="tn">4000</span>                          <span class="tc">// how long to wait for the target to appear, ms</span>
+    }]
+  }]
+}</code></pre></figure>
+<ul><li><strong>Texts</strong> — <code>{ &quot;ru&quot;: …, &quot;en&quot;: … }</code> (the game language is taken from the <code>st_webui_tut_lang</code> string; if the language is
+missing — <code>en</code>, then <code>ru</code>) or a game string id (<code>st_my_text</code> from <code>configs\text\&lt;language&gt;\*.xml</code>). Markup: <code>{key:kUSE}</code> —
+the key as the player has bound it; <code>{kbd:Shift}</code> — the key as written; <code>**bold**</code>; <code>\n</code> — a line break. Text never
+becomes HTML.</li><li><strong>Triggers</strong> (<code>trigger</code>): <code>&quot;open&quot;</code> (the default: the window has opened or become visible, and the first target is on
+screen), <code>&quot;manual&quot;</code> (only F1 / code), <code>&quot;&lt;name&gt;&quot;</code> = an event, or an object `{ open, visible: &quot;&lt;selector&gt;&quot;, event: &quot;&lt;name&gt;&quot;,
+game: &quot;&lt;SDK event&gt;&quot;, hotkey: &quot;F2&quot;, when: &quot;&lt;selector&gt;&quot;, delay: ms }<code> — </code>visible`: when the element has appeared
+(polled twice a second), <code>game</code>: a game event from <code>game.on</code> (<code>item_take</code>, <code>actor_hit</code>…), <code>hotkey</code>: the key
+always starts the lesson.</li><li><strong>Waiting</strong> (<code>wait</code>): <code>&quot;click&quot;</code> / <code>{ &quot;click&quot;: true | &quot;&lt;selector&gt;&quot; }</code> — a click on the target; <code>{ &quot;key&quot;: &quot;R&quot; }</code>;
+<code>{ &quot;bind&quot;: &quot;kWPN_RELOAD&quot; }</code> — the key the player has bound to the action; <code>{ &quot;event&quot;: &quot;&lt;name&gt;&quot; }</code>; <code>{ &quot;appear&quot;: &quot;&lt;sel&gt;&quot; }</code>,
+<code>{ &quot;gone&quot;: &quot;&lt;sel&gt;&quot; }</code>; <code>{ &quot;change&quot;: &quot;&lt;sel&gt;&quot; }</code> — nodes were added to/removed from the element; <code>{ &quot;input&quot;: &quot;&lt;sel&gt;&quot; }</code>.
+Once done — a checkmark, and the next step starts by itself. The &quot;Continue without this&quot; button is always there: a
+lesson never gets stuck.</li><li><strong>Page events</strong> — no import needed, and they work even without lessons:
+<code>document.dispatchEvent(new CustomEvent('kit:tut', { detail: 'inv.rotate' }))</code> (or <code>kit.tutorial.event(name)</code>);
+from Lua — <code>webui_tutorial.event(view | nil, name)</code>.</li><li><strong>Anchors</strong> — <code>data-tut=&quot;&lt;name&gt;&quot;</code> on the element to be highlighted. Names are <code>&lt;page&gt;.&lt;part&gt;</code>
+(<code>inv.backpack</code>, <code>pda.map</code>). Until the anchor exists, the fallback CSS selector from the <code>target</code> list is used.</li></ul>
+<h3 id="behaviour">Behaviour<a class="anchor" href="#behaviour" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul><li>Non-blocking: the dimming is only a picture, input goes to the page; the game keeps running unless the window pauses
+it itself. Input is taken only by the card's buttons and <strong>Esc</strong> (the first Esc closes the lesson — &quot;skipped&quot;); gamepad:
+Start — next, Back — skip. <strong>F1</strong> in a window — the list of the window's lessons: replay one, &quot;Show everything again&quot;.</li><li>Progress (<code>seen</code> / <code>done</code> / <code>skipped</code> + version) is <strong>shared across all saves</strong>: the browser profile's <code>localStorage</code>
+(<code>&lt;game&gt;\webui_cache\</code>) and a Lua copy in <code>appdata\webui_tutorial.ltx</code>. Any page can write/reset progress: lessons
+also run in addon pages (the game's lessons — in the grid inventory), and a write only decides whether a lesson will show again.</li><li>The window is hidden (<code>kit.visible</code> / <code>webui.hidden</code>) — the lesson stops without being marked and is offered again the
+next time the window is shown.</li><li>JS: <code>kit.tutorial.start(id)</code>, <code>.stop()</code>, <code>.event(name)</code>, <code>.help({ all })</code>, <code>.register(lesson)</code> (a lesson from code),
+<code>.reset(id?)</code>, <code>.list()</code>, <code>.button()</code> (a &quot;?&quot; button in the window header), <code>.running</code>; <code>?tutorial=off</code> — no lessons;
+in a browser, <code>?tutaddons=tutorial,x</code> — whose <code>[tutorial]</code> sections to read (default <code>tutorial</code>), <code>?tutfiles=addons/x/t.json</code>, <code>?lang=en</code>.</li><li>Lua: <code>webui_tutorial.event(view, name)</code>, <code>.start(view, id)</code>, <code>.help(view)</code>, <code>.reset()</code>; <code>webui_tutorial.on_ui_choice(&quot;web&quot;)</code> — choosing the new system on first launch: the introduction will show again.</li></ul></article><nav class="pn"><a class="prev" href="../extend/"><small>Back</small>Extending a page</a><a class="next" href="../permissions/"><small>Next</small>Permissions and security</a></nav></main><nav class="toc" aria-label="On this page"><details open><summary>On this page</summary><ul><li class="l3"><a href="#lesson-file-utf-8-json">Lesson file (UTF-8 JSON)</a></li><li class="l3"><a href="#behaviour">Behaviour</a></li></ul></details></nav></div>
+<footer class="foot"><p>A non-commercial project, not affiliated with GSC Game World. S.T.A.L.K.E.R. is a trademark of GSC Game World.</p><p><a href="../license/">Licences</a> <a href="../roadmap/">Plans</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Уроки — anomaly_cef</title>
+<meta name="description" content="Уроки для вікон webui без коду - підсвічування елементів, кроки, очікування дії гравця, формат JSON.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Уроки — anomaly_cef">
+<meta property="og:description" content="Уроки для вікон webui без коду - підсвічування елементів, кроки, очікування дії гравця, формат JSON.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/tutorials/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/tutorials/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/tutorials/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/tutorials/">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/style.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../../assets/search-uk.json" data-root="../../../" data-t='{"copy": "Копіювати", "copied": "Скопійовано", "nothing": "Нічого не знайдено", "loading": "Завантаження…", "hint": "↑ ↓ вибрати, Enter відкрити, Esc закрити", "stop": "Зупинити", "run": "Запустити", "shown": "Показано"}'>
+<a class="skip" href="#main">До тексту</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Розділи" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Вікі</a><a href="../sdk-reference/">Довідник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Пошук у вікі…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Мова"><a href="../../../wiki/tutorials/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="./" hreflang="uk" lang="uk" title="Українська" aria-current=true>UK</a><a href="../../../en/wiki/tutorials/" hreflang="en" lang="en" title="English">EN</a></div>
+<button type="button" class="icon theme" aria-label="Змінити тему" title="Змінити тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Пошук у вікі"><div class="search-box"><input type="search" placeholder="Пошук у вікі" aria-label="Пошук у вікі" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрити</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ вибрати, Enter відкрити, Esc закрити</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Розділи"><h2>Початок</h2><ul><li><a href="../">Огляд</a></li><li><a href="../install/">Встановлення</a></li><li><a href="../build/">Збірка з вихідного коду</a></li><li><a href="../first-addon/">Перший аддон</a></li><li><a href="../faq/">Питання та проблеми</a></li></ul><h2>Аддони</h2><ul><li><a href="../manifest/">Маніфест addon.ltx</a></li><li><a href="../windows/">Вікна, HUD, розмови</a></li><li><a href="../extend/">Доповнити чужу сторінку</a></li><li><a href="./" aria-current=page>Уроки</a></li><li><a href="../permissions/">Дозволи та безпека</a></li><li><a href="../network/">Мережа</a></li></ul><h2>UI-кіт</h2><ul><li><a href="../kit/">Вікно за хвилину</a></li><li><a href="../kit-components/">Компоненти</a></li><li><a href="../kit-state/">Стан і фокус</a></li><li><a href="../kit-grid/">Сітка предметів і 3D</a></li><li><a href="../kit-data/">Дані гри</a></li><li><a href="../kit-themes/">Теми й текстури</a></li><li><a href="../../../demo/kit/showcase.html">Вітрина кіта</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Як користуватися</a></li><li><a href="../sdk-reference/">Довідник функцій</a></li></ul><h2>Вбудоване</h2><ul><li><a href="../addons/">Аддони в комплекті</a></li><li><a href="../builtin/">Меню, КПК, навчання</a></li></ul><h2>Довідка</h2><ul><li><a href="../console/">Консольні команди</a></li><li><a href="../lua/">Lua API рушія</a></li><li><a href="../internals/">Як це влаштовано</a></li><li><a href="../roadmap/">Плани</a></li><li><a href="../license/">Ліцензії</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>Переклад зроблено зі знімка й може відставати. Якщо є розбіжності, правильний російський текст.</p></div><article><h1>Уроки</h1><p class="lead">Урок підсвічує частину вікна й показує картку з текстом. Його описує файл JSON, код не потрібен.</p><p>Аддон (і гра) описує уроки своїх вікон даними: підсвічування частини вікна (решта затемнена), картка з текстом,
+«Назад / Далі / Пропустити», точки прогресу, кроки, що чекають дії гравця. Рушій уроків — модуль kit
+<code>kit/js/tutorial.js</code> (його підключає <code>kit.boot</code> у кожній сторінці kit), Lua — <code>scripts\webui_tutorial.script</code>.</p>
+<figure class="code"><pre tabindex="0"><code><span class="tk">[tutorial]</span>
+<span class="tf">lessons</span> = tutorial.json, more.json    <span class="tc">; файли уроків у теці аддона (лише .json, без ..)</span></code></pre></figure>
+<p>Секцію читає <code>webui_tutorial.script</code> (з <code>addon.ltx</code> напряму, реєстр рушія її не розбирає) і віддає сторінкам
+лише файли <strong>увімкнених</strong> аддонів: вимкнений аддон уроків не показує. Уроки самої гри — <strong>вбудований аддон</strong> <code>gamedata\webui\addons\tutorial\</code>
+(<code>builtin = 1</code>, той самий <code>[tutorial]</code>, id уроків <code>tutorial.&lt;id&gt;</code>): вимкніть його — і уроків гри не буде, а уроки інших
+аддонів залишаться. <code>after</code> у файлі аддона — id із того самого файлу (простір імен додається автоматично).</p>
+<h3 id="fayl-urokiv-utf-8-json">Файл уроків (UTF-8 JSON)<a class="anchor" href="#fayl-urokiv-utf-8-json" aria-hidden="true" tabindex="-1">#</a></h3>
+<figure class="code"><pre tabindex="0"><code>{
+  <span class="tf">&quot;lessons&quot;</span>: [{
+    <span class="tf">&quot;id&quot;</span>: <span class="ts">&quot;basics&quot;</span>,                         <span class="tc">// в аддона стане &quot;&lt;тека&gt;.basics&quot; (чужі id не перекрити)</span>
+    <span class="tf">&quot;page&quot;</span>: <span class="ts">&quot;inventory&quot;</span>,                    <span class="tc">// id сторінки kit (kit.boot({ page })), список або &quot;*&quot;</span>
+    <span class="tf">&quot;exclude&quot;</span>: [<span class="ts">&quot;hud&quot;</span>],                     <span class="tc">// сторінки-винятки (для &quot;*&quot;)</span>
+    <span class="tf">&quot;addon&quot;</span>: <span class="ts">&quot;grid_inventory&quot;</span>,              <span class="tc">// показувати, лише поки цей аддон увімкнено (за замовчуванням — свій)</span>
+    <span class="tf">&quot;title&quot;</span>: { <span class="tf">&quot;ru&quot;</span>: <span class="ts">&quot;Инвентарь&quot;</span>, <span class="tf">&quot;en&quot;</span>: <span class="ts">&quot;Inventory&quot;</span> },
+    <span class="tf">&quot;order&quot;</span>: <span class="tn">10</span>,                            <span class="tc">// хто перший, якщо спрацювало кілька</span>
+    <span class="tf">&quot;version&quot;</span>: <span class="tn">1</span>,                           <span class="tc">// збільшити — урок покажеться знову тим, хто його бачив</span>
+    <span class="tf">&quot;once&quot;</span>: <span class="tk">true</span>,                           <span class="tc">// сам — лише один раз (F1 — завжди)</span>
+    <span class="tf">&quot;after&quot;</span>: <span class="ts">&quot;basics&quot;</span>,                      <span class="tc">// сам — лише після цього уроку (побачено/пройдено/пропущено)</span>
+    <span class="tf">&quot;while&quot;</span>: <span class="ts">&quot;@hud.editor&quot;</span>,                 <span class="tc">// урок закінчується сам, коли цього більше немає (закрився редактор)</span>
+    <span class="tf">&quot;trigger&quot;</span>: <span class="ts">&quot;open&quot;</span>,                      <span class="tc">// див. нижче</span>
+    <span class="tf">&quot;steps&quot;</span>: [{
+      <span class="tf">&quot;target&quot;</span>: [<span class="ts">&quot;@inv.backpack&quot;</span>, <span class="ts">&quot;.gi-pouches--pack&quot;</span>],  <span class="tc">// перший видимий: @ім'я = [data-tut=&quot;ім'я&quot;], інакше CSS</span>
+      <span class="tf">&quot;title&quot;</span>: { <span class="tf">&quot;ru&quot;</span>: <span class="ts">&quot;Рюкзак&quot;</span> }, <span class="tf">&quot;text&quot;</span>: { <span class="tf">&quot;ru&quot;</span>: <span class="ts">&quot;Нажмите {kbd:R} или {key:kWPN_RELOAD}, **жирный**\nновая строка&quot;</span> },
+      <span class="tf">&quot;placement&quot;</span>: <span class="ts">&quot;auto&quot;</span>,                  <span class="tc">// auto | top | bottom | left | right | center</span>
+      <span class="tf">&quot;pad&quot;</span>: <span class="tn">6</span>, <span class="tf">&quot;shade&quot;</span>: <span class="tk">true</span>,              <span class="tc">// відступ підсвічування; false — без затемнення</span>
+      <span class="tf">&quot;wait&quot;</span>: [{ <span class="tf">&quot;event&quot;</span>: <span class="ts">&quot;inv.rotate&quot;</span> }, { <span class="tf">&quot;key&quot;</span>: <span class="ts">&quot;R&quot;</span> }],  <span class="tc">// крок чекає дії (будь-якої з переліку)</span>
+      <span class="tf">&quot;optional&quot;</span>: <span class="tk">true</span>,                     <span class="tc">// немає цілі — крок пропускається</span>
+      <span class="tf">&quot;when&quot;</span>: <span class="ts">&quot;@inv.near&quot;</span>,                  <span class="tc">// крок лише якщо це є на екрані</span>
+      <span class="tf">&quot;find&quot;</span>: <span class="tn">4000</span>                          <span class="tc">// скільки чекати на появу цілі, мс</span>
+    }]
+  }]
+}</code></pre></figure>
+<ul><li><strong>Тексти</strong> — <code>{ &quot;ru&quot;: …, &quot;en&quot;: … }</code> (мова гри — за рядком <code>st_webui_tut_lang</code>; немає мови — <code>en</code>, потім <code>ru</code>) або
+id рядка гри (<code>st_my_text</code> з <code>configs\text\&lt;мова&gt;\*.xml</code>). Розмітка: <code>{key:kUSE}</code> — клавіша, як її призначив гравець;
+<code>{kbd:Shift}</code> — клавіша як написано; <code>**жирний**</code>; <code>\n</code> — перенесення рядка. Текст ніколи не стає HTML.</li><li><strong>Тригери</strong> (<code>trigger</code>): <code>&quot;open&quot;</code> (за замовчуванням: вікно відкрилося або стало видимим, і перша ціль є на екрані),
+<code>&quot;manual&quot;</code> (лише F1 / код), <code>&quot;&lt;ім'я&gt;&quot;</code> = подія, або об'єкт `{ open, visible: &quot;&lt;селектор&gt;&quot;, event: &quot;&lt;ім'я&gt;&quot;,
+game: &quot;&lt;подія SDK&gt;&quot;, hotkey: &quot;F2&quot;, when: &quot;&lt;селектор&gt;&quot;, delay: мс }<code> — </code>visible`: коли елемент з'явився
+(опитування 2 рази на секунду), <code>game</code>: подія гри з <code>game.on</code> (<code>item_take</code>, <code>actor_hit</code>…), <code>hotkey</code>: клавіша
+запускає урок завжди.</li><li><strong>Очікування</strong> (<code>wait</code>): <code>&quot;click&quot;</code> / <code>{ &quot;click&quot;: true | &quot;&lt;селектор&gt;&quot; }</code> — клік по цілі; <code>{ &quot;key&quot;: &quot;R&quot; }</code>;
+<code>{ &quot;bind&quot;: &quot;kWPN_RELOAD&quot; }</code> — клавіша дії гравця; <code>{ &quot;event&quot;: &quot;&lt;ім'я&gt;&quot; }</code>; <code>{ &quot;appear&quot;: &quot;&lt;сел&gt;&quot; }</code>,
+<code>{ &quot;gone&quot;: &quot;&lt;сел&gt;&quot; }</code>; <code>{ &quot;change&quot;: &quot;&lt;сел&gt;&quot; }</code> — в елементі додалися/зникли вузли; <code>{ &quot;input&quot;: &quot;&lt;сел&gt;&quot; }</code>.
+Виконано — галочка, і наступний крок починається сам. Кнопка «Далі без цього» є завжди: урок не застрягає.</li><li><strong>Події сторінки</strong> — без імпорту, працюють і без уроків:
+<code>document.dispatchEvent(new CustomEvent('kit:tut', { detail: 'inv.rotate' }))</code> (або <code>kit.tutorial.event(name)</code>);
+з Lua — <code>webui_tutorial.event(view | nil, name)</code>.</li><li><strong>Якорі</strong> — <code>data-tut=&quot;&lt;ім'я&gt;&quot;</code> на елементі, який треба підсвітити. Імена — <code>&lt;сторінка&gt;.&lt;частина&gt;</code>
+(<code>inv.backpack</code>, <code>pda.map</code>). Поки якоря немає, працює запасний CSS-селектор зі списку <code>target</code>.</li></ul>
+<h3 id="povedinka">Поведінка<a class="anchor" href="#povedinka" aria-hidden="true" tabindex="-1">#</a></h3>
+<ul><li>Не блокує: затемнення — лише картинка, введення отримує сторінка; гра йде, якщо вікно саме не ставить паузу.
+Введення забирають лише кнопки картки та <strong>Esc</strong> (перший Esc закриває урок — «пропущено»); геймпад: Start — далі,
+Back — пропустити. <strong>F1</strong> у вікні — список уроків вікна: пройти знову, «Показати все знову».</li><li>Прогрес (<code>seen</code> / <code>done</code> / <code>skipped</code> + версія) — <strong>спільний для всіх збережень</strong>: <code>localStorage</code> профілю браузера
+(<code>&lt;гра&gt;\webui_cache\</code>) і копія Lua в <code>appdata\webui_tutorial.ltx</code>. Записати/скинути прогрес може будь-яка
+сторінка: уроки йдуть і в сторінках аддонів (уроки гри — у сітковому інвентарі), а запис вирішує лише те, чи покажеться урок знову.</li><li>Вікно сховане (<code>kit.visible</code> / <code>webui.hidden</code>) — урок зупиняється без позначки і пропонується під час наступного показу.</li><li>JS: <code>kit.tutorial.start(id)</code>, <code>.stop()</code>, <code>.event(name)</code>, <code>.help({ all })</code>, <code>.register(lesson)</code> (урок із коду),
+<code>.reset(id?)</code>, <code>.list()</code>, <code>.button()</code> (кнопка «?» у шапку вікна), <code>.running</code>; <code>?tutorial=off</code> — без уроків,
+у браузері <code>?tutaddons=tutorial,x</code> — чиї <code>[tutorial]</code> читати (за замовчуванням <code>tutorial</code>), <code>?tutfiles=addons/x/t.json</code>, <code>?lang=en</code>.</li><li>Lua: <code>webui_tutorial.event(view, name)</code>, <code>.start(view, id)</code>, <code>.help(view)</code>, <code>.reset()</code>; <code>webui_tutorial.on_ui_choice(&quot;web&quot;)</code> — вибір нової системи під час першого запуску: вступ покажеться знову.</li></ul></article><nav class="pn"><a class="prev" href="../extend/"><small>Назад</small>Доповнити чужу сторінку</a><a class="next" href="../permissions/"><small>Далі</small>Дозволи та безпека</a></nav></main><nav class="toc" aria-label="На цій сторінці"><details open><summary>На цій сторінці</summary><ul><li class="l3"><a href="#fayl-urokiv-utf-8-json">Файл уроків (UTF-8 JSON)</a></li><li class="l3"><a href="#povedinka">Поведінка</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некомерційний проєкт, не пов'язаний із GSC Game World. S.T.A.L.K.E.R. — торгова марка GSC Game World.</p><p><a href="../license/">Ліцензії</a> <a href="../roadmap/">Плани</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

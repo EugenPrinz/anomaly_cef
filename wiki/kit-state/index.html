@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Состояние и фокус — anomaly_cef</title>
+<meta name="description" content="Сигналы, коллекции, клавиатура и геймпад в UI-ките webui.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Состояние и фокус — anomaly_cef">
+<meta property="og:description" content="Сигналы, коллекции, клавиатура и геймпад в UI-ките webui.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/wiki/kit-state/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/kit-state/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/kit-state/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/kit-state/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../assets/search-ru.json" data-root="../../" data-t='{"copy": "Копировать", "copied": "Скопировано", "nothing": "Ничего не нашлось", "loading": "Загрузка…", "hint": "↑ ↓ выбрать, Enter открыть, Esc закрыть", "stop": "Остановить", "run": "Запустить", "shown": "Показано"}'>
+<a class="skip" href="#main">К тексту</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Разделы" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Вики</a><a href="../sdk-reference/">Справочник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Поиск по вики…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Язык"><a href="./" hreflang="ru" lang="ru" title="Русский" aria-current=true>RU</a><a href="../../uk/wiki/kit-state/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="../../en/wiki/kit-state/" hreflang="en" lang="en" title="English">EN</a></div>
+<button type="button" class="icon theme" aria-label="Сменить тему" title="Сменить тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Поиск по вики"><div class="search-box"><input type="search" placeholder="Поиск по вики" aria-label="Поиск по вики" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрыть</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ выбрать, Enter открыть, Esc закрыть</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Разделы"><h2>Начало</h2><ul><li><a href="../">Обзор</a></li><li><a href="../install/">Установка</a></li><li><a href="../build/">Сборка из исходников</a></li><li><a href="../first-addon/">Первый аддон</a></li><li><a href="../faq/">Вопросы и проблемы</a></li></ul><h2>Аддоны</h2><ul><li><a href="../manifest/">Манифест addon.ltx</a></li><li><a href="../windows/">Окна, HUD, разговоры</a></li><li><a href="../extend/">Дополнить чужую страницу</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Права и безопасность</a></li><li><a href="../network/">Сеть</a></li></ul><h2>UI-кит</h2><ul><li><a href="../kit/">Окно за минуту</a></li><li><a href="../kit-components/">Компоненты</a></li><li><a href="./" aria-current=page>Состояние и фокус</a></li><li><a href="../kit-grid/">Сетка предметов и 3D</a></li><li><a href="../kit-data/">Данные игры</a></li><li><a href="../kit-themes/">Темы и текстуры</a></li><li><a href="../../demo/kit/showcase.html">Витрина кита</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Как пользоваться</a></li><li><a href="../sdk-reference/">Справочник функций</a></li></ul><h2>Встроенное</h2><ul><li><a href="../addons/">Аддоны в комплекте</a></li><li><a href="../builtin/">Меню, КПК, обучение</a></li></ul><h2>Справка</h2><ul><li><a href="../console/">Консольные команды</a></li><li><a href="../lua/">Lua API движка</a></li><li><a href="../internals/">Как это устроено</a></li><li><a href="../roadmap/">Планы</a></li><li><a href="../license/">Лицензии</a></li></ul></nav><main id="main"><article><h1>Состояние и фокус</h1><p class="lead">Данные в ките — сигналы. Когда значение меняется, обновляется только то место страницы, где оно показано.</p><h2 id="state">Состояние (<code>js/state.js</code>)<a class="anchor" href="#state" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code><span class="tk">const</span> hp = <span class="tf">signal</span>(<span class="tn">0.8</span>);                  <span class="tc">// hp.value читать/писать; hp.peek() — без подписки</span>
+<span class="tf">effect</span>(() =&gt; bar.<span class="tf">kitSet</span>(hp.value));      <span class="tc">// перезапускается, когда меняется прочитанный сигнал</span>
+<span class="tk">const</span> pct = <span class="tf">computed</span>(() =&gt; Math.<span class="tf">round</span>(hp.value * <span class="tn">100</span>));
+<span class="tf">batch</span>(() =&gt; { a.value = <span class="tn">1</span>; b.value = <span class="tn">2</span>; });   <span class="tc">// одно обновление</span>
+<span class="tk">const</span> s = <span class="tf">store</span>({ money: <span class="tn">0</span> }); s.<span class="tf">set</span>({ money: <span class="tn">500</span> }); s.money.value   <span class="tc">// сигнал на ключ; ключи создаются при чтении</span>
+<span class="tk">const</span> c = <span class="tf">collection</span>(it =&gt; it.id); c.<span class="tf">reset</span>(items); c.<span class="tf">patch</span>(set, del)  <span class="tc">// предметы по id: неизменившиеся объекты</span>
+                                                                       <span class="tc">// остаются теми же → список/сетка их не трогают</span></code></pre></figure>
+<p>Эффекты одного тика собираются в микрозадачу: десять изменений — одно обновление DOM. <code>h()</code> и компоненты принимают
+сигналы в props и в детях (<code>h('b', { text: sig })</code>, <code>h('div', null, sig)</code>). Привязывайте <strong>маленькие</strong> вещи (текст,
+атрибут, строку), а не «перерисовать окно». Не создавайте элементы внутри <code>effect</code> — для коллекций есть <code>list</code> и <code>itemGrid</code>.</p>
+<h2 id="focus">Фокус: клавиатура и геймпад (<code>js/focus.js</code>)<a class="anchor" href="#focus" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>Стрелки — к ближайшему элементу в этом направлении (пространственная навигация) внутри области фокуса (верхний
+модальный слой или страница). Tab/Shift+Tab в модальном слое не выходят из него.</li><li>Enter/Space — нажать; Esc — закрыть верхний слой, иначе событие <code>kit:escape</code> (его ловит последнее окно).</li><li>Компоненты со своими стрелками помечены <code>data-kit-arrows</code> (список, сетка) и сами уводят фокус у края.</li><li>Геймпад: D-pad/левый стик — стрелки (с автоповтором), A — Enter, B — Esc, X — контекстное меню элемента в фокусе,
+Y — <code>kit:pad-y</code> (в сетке — «использовать»), LB/RB — <code>kit:tab</code> (вкладки), LT/RT — <code>kit:page</code> (листать список),
+Start/Back — <code>kit:start</code>/<code>kit:back</code>.
+Источники: Gamepad API браузера (опрашивается, пока подключён) <strong>и</strong> сообщение из Lua
+<code>{ type = &quot;kit.pad&quot;, button = &quot;a&quot; }</code> — в движке XInput сейчас выключен, поэтому чтение кнопок
+движком/Lua и пересылка странице — запасной путь; кит одинаково работает с обоими.</li></ul></article><nav class="pn"><a class="prev" href="../kit-components/"><small>Назад</small>Компоненты</a><a class="next" href="../kit-grid/"><small>Дальше</small>Сетка предметов и 3D</a></nav></main><nav class="toc" aria-label="На этой странице"><details open><summary>На этой странице</summary><ul><li class="l2"><a href="#state">Состояние (js/state.js)</a></li><li class="l2"><a href="#focus">Фокус: клавиатура и геймпад (js/focus.js)</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некоммерческий проект, не связан с GSC Game World. S.T.A.L.K.E.R. — торговая марка GSC Game World.</p><p><a href="../license/">Лицензии</a> <a href="../roadmap/">Планы</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>webui kit · витрина</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+	/* the page's own layout: the kit gives the parts */
+	.sc-win { left: 24px; top: 50%; transform: translateY(-50%); width: calc(100vw - 372px); height: min(940px, 90vh); }
+	.sc-hud { position: absolute; top: 24px; right: 24px; display: flex; flex-direction: column; gap: 10px; width: 300px; }
+	.sc-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+	.sc-stack { display: flex; flex-direction: column; gap: 12px; }
+	.sc-inv { --kit-cell: 56px; display: flex; gap: 16px; height: 100%; min-height: 0; }
+	.sc-inv .kit-grid-wrap { flex: 0 1 auto; min-height: 0; }
+	.sc-equip { display: flex; flex-wrap: wrap; gap: 10px; align-content: start; width: calc(var(--kit-cell) * 5 + 22px); }
+	.sc-list { display: flex; gap: 16px; height: 100%; min-height: 0; }
+	.sc-list .kit-list { flex: 1; border: 1px solid var(--kit-line); }
+	.sc-swatch { width: 28px; height: 28px; border-radius: 6px; border: 2px solid var(--kit-line); cursor: pointer; }
+	.sc-counter { font-family: var(--kit-font-mono); font-size: var(--kit-fs-xs); color: var(--kit-dim); }
+	.sc-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+	.sc-row-cat { width: 110px; color: var(--kit-muted); font-size: var(--kit-fs-sm); }
+	.sc-row-num { width: 90px; text-align: right; font-variant-numeric: tabular-nums; color: var(--kit-muted); }
+	.kit-tabs__page { padding-right: 4px; }
+</style>
+<link rel="stylesheet" href="../demo.css">
+<script src="../demo.js"></script>
+</head>
+<body>
+	<script type="module" src="showcase.js"></script>
+</body>
+</html>

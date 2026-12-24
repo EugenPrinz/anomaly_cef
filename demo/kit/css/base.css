@@ -1,0 +1,71 @@
+/* webui kit: the base of a page. The page is transparent: the game shows through wherever nothing is drawn. */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+	margin: 0;
+	height: 100%;
+	overflow: hidden;
+	background: transparent;
+	color: var(--kit-text);
+	font: var(--kit-fs) / var(--kit-lh) var(--kit-font);
+	user-select: none;
+	-webkit-font-smoothing: antialiased;
+}
+
+/* a page previewed in a plain browser: something behind the transparent parts */
+html.kit-preview body {
+	background: radial-gradient(ellipse at 30% 20%, #3a4236 0%, #1c201b 55%, #0d0f0d 100%) fixed;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+code, kbd, .kit-mono { font-family: var(--kit-font-mono); font-size: 0.92em; }
+code { color: var(--kit-accent); }
+kbd {
+	display: inline-block;
+	min-width: 1.6em;
+	padding: 0 5px;
+	border: 1px solid var(--kit-line);
+	border-bottom-width: 2px;
+	border-radius: var(--kit-radius-sm);
+	color: var(--kit-muted);
+	font-size: var(--kit-fs-xs);
+	line-height: 1.6;
+	text-align: center;
+}
+a { color: var(--kit-accent); }
+[hidden] { display: none !important; }
+
+/* the focus ring shows only after a key or a gamepad was used (body.kit-kbd, set by focus.js), never for the mouse */
+:focus { outline: none; }
+body.kit-kbd :focus { box-shadow: var(--kit-focus-ring); }
+body.kit-kbd .kit-focus-inset:focus { box-shadow: inset var(--kit-focus-ring); }
+
+/* scrollbars */
+::-webkit-scrollbar { width: var(--kit-scroll-w); height: var(--kit-scroll-w); }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--kit-accent-soft); border-radius: calc(var(--kit-scroll-w) / 2); border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--kit-accent-hover); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* utilities */
+.kit-row { display: flex; align-items: center; gap: var(--kit-gap); }
+.kit-col { display: flex; flex-direction: column; gap: var(--kit-gap); }
+.kit-grow { flex: 1; min-width: 0; min-height: 0; }
+.kit-wrap { flex-wrap: wrap; }
+.kit-muted { color: var(--kit-muted); }
+.kit-dim { color: var(--kit-dim); }
+.kit-accent { color: var(--kit-accent); }
+.kit-good { color: var(--kit-good); }
+.kit-warn { color: var(--kit-warn); }
+.kit-bad { color: var(--kit-bad); }
+.kit-num { font-variant-numeric: tabular-nums; }
+.kit-small { font-size: var(--kit-fs-sm); }
+.kit-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kit-scroll { overflow: auto; }
+.kit-sep { height: 1px; background: var(--kit-line-soft); margin: var(--kit-gap-sm) 0; border: 0; }
+.kit-selectable { user-select: text; }
+
+@keyframes kit-pop { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes kit-fade { from { opacity: 0; } }
+@keyframes kit-spin { to { transform: rotate(360deg); } }
+@keyframes kit-slide-in { from { opacity: 0; transform: translateX(24px); } }

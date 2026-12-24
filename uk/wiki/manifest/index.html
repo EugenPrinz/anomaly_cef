@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Маніфест addon.ltx — anomaly_cef</title>
+<meta name="description" content="Усі ключі addon.ltx - вікна, HUD, дозволи, мережа, теми, модулі, фрази в розмовах, уроки, порядок завантаження.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Маніфест addon.ltx — anomaly_cef">
+<meta property="og:description" content="Усі ключі addon.ltx - вікна, HUD, дозволи, мережа, теми, модулі, фрази в розмовах, уроки, порядок завантаження.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/manifest/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/manifest/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/manifest/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/manifest/">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/style.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../../assets/search-uk.json" data-root="../../../" data-t='{"copy": "Копіювати", "copied": "Скопійовано", "nothing": "Нічого не знайдено", "loading": "Завантаження…", "hint": "↑ ↓ вибрати, Enter відкрити, Esc закрити", "stop": "Зупинити", "run": "Запустити", "shown": "Показано"}'>
+<a class="skip" href="#main">До тексту</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Розділи" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Вікі</a><a href="../sdk-reference/">Довідник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Пошук у вікі…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Мова"><a href="../../../wiki/manifest/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="./" hreflang="uk" lang="uk" title="Українська" aria-current=true>UK</a><a href="../../../en/wiki/manifest/" hreflang="en" lang="en" title="English">EN</a></div>
+<button type="button" class="icon theme" aria-label="Змінити тему" title="Змінити тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Пошук у вікі"><div class="search-box"><input type="search" placeholder="Пошук у вікі" aria-label="Пошук у вікі" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрити</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ вибрати, Enter відкрити, Esc закрити</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Розділи"><h2>Початок</h2><ul><li><a href="../">Огляд</a></li><li><a href="../install/">Встановлення</a></li><li><a href="../build/">Збірка з вихідного коду</a></li><li><a href="../first-addon/">Перший аддон</a></li><li><a href="../faq/">Питання та проблеми</a></li></ul><h2>Аддони</h2><ul><li><a href="./" aria-current=page>Маніфест addon.ltx</a></li><li><a href="../windows/">Вікна, HUD, розмови</a></li><li><a href="../extend/">Доповнити чужу сторінку</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Дозволи та безпека</a></li><li><a href="../network/">Мережа</a></li></ul><h2>UI-кіт</h2><ul><li><a href="../kit/">Вікно за хвилину</a></li><li><a href="../kit-components/">Компоненти</a></li><li><a href="../kit-state/">Стан і фокус</a></li><li><a href="../kit-grid/">Сітка предметів і 3D</a></li><li><a href="../kit-data/">Дані гри</a></li><li><a href="../kit-themes/">Теми й текстури</a></li><li><a href="../../../demo/kit/showcase.html">Вітрина кіта</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Як користуватися</a></li><li><a href="../sdk-reference/">Довідник функцій</a></li></ul><h2>Вбудоване</h2><ul><li><a href="../addons/">Аддони в комплекті</a></li><li><a href="../builtin/">Меню, КПК, навчання</a></li></ul><h2>Довідка</h2><ul><li><a href="../console/">Консольні команди</a></li><li><a href="../lua/">Lua API рушія</a></li><li><a href="../internals/">Як це влаштовано</a></li><li><a href="../roadmap/">Плани</a></li><li><a href="../license/">Ліцензії</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>Переклад зроблено зі знімка й може відставати. Якщо є розбіжності, правильний російський текст.</p></div><article><h1>Маніфест addon.ltx</h1><p class="lead">Аддон — це папка <code>gamedata\webui\addons\&lt;папка&gt;\</code> з файлом <code>addon.ltx</code>. Маніфест каже рушію, що аддон додає і що йому потрібно.</p><h2 id="keys">Усі ключі<a class="anchor" href="#keys" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code><span class="tk">[addon]</span>
+<span class="tf">name</span>        = Кращий інвентар
+<span class="tf">description</span> = Інвентар із сортуванням і вагою слотів.
+<span class="tf">version</span>     = 1.2.0
+<span class="tf">author</span>      = someone
+<span class="tf">requires</span>    = 2
+<span class="tf">priority</span>    = 100
+<span class="tf">permissions</span> = inventory.write, storage
+<span class="tf">theme</span>       = theme.css
+<span class="tf">module</span>      = main.js
+<span class="tf">pages</span>       = inventory, trade
+<span class="tf">css</span>         = main.css
+<span class="tk">
+[windows]</span>
+<span class="tf">inventory</span>      = inventory.html
+<span class="tf">better_inv.log</span> = log.html
+<span class="tk">
+[hud]</span>
+<span class="tf">better_inv_compass</span> = compass.html
+<span class="tk">
+[extend]</span>
+<span class="tf">pda</span> = pda_extra.js, pda_extra.css
+<span class="tk">
+[dialog]</span>
+<span class="tf">text</span>   = Покажи, що почім.
+<span class="tf">window</span> = better_inv.log
+<span class="tk">
+[tutorial]</span>
+<span class="tf">lessons</span> = lessons.json</code></pre></figure>
+<p>Це звичайний LTX в UTF-8: коментарі починаються з <code>;</code>, значення пишуть без лапок. Шляхи до файлів рахуються від папки аддона. Обов'язкова лише секція <code>[addon]</code>.</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Ключ в <code>[addon]</code></th><th>Значення</th></tr></thead><tbody><tr><td><code>name</code>, <code>version</code>, <code>author</code>, <code>description</code></td><td>Що гравець побачить у списку аддонів. Без <code>name</code> показується ім'я папки</td></tr><tr><td><code>requires</code></td><td>Потрібна версія API webui, зараз <code>2</code>. Якщо рушій старіший, аддон вимикається, а причина потрапляє в лог</td></tr><tr><td><code>priority</code></td><td>Ціле число, за замовчуванням 0. Менше — завантажується раніше, більше — перемагає в <a href="#order">конфлікті</a></td></tr><tr><td><code>permissions</code></td><td>Що сторінкам потрібно окрім читання. Список — у розділі <a href="../permissions/#table">«Дозволи»</a></td></tr><tr><td><code>theme</code></td><td>CSS-файл поверх стилів усіх сторінок, див. <a href="../kit-themes/">«Теми»</a></td></tr><tr><td><code>module</code>, <code>pages</code>, <code>css</code></td><td>Модуль і стилі для сторінок на кіті, див. <a href="../extend/">«Доповнити чужу сторінку»</a></td></tr><tr><td><code>fps</code></td><td>Скільки кадрів за секунду малюють сторінки аддона, 1–240. За замовчуванням — частота екрана, але не більше 60. Понад 60 буває лише в режимі <code>gpu</code></td></tr><tr><td><code>hosts</code></td><td>До 8 доменів для запитів даних. Працює з дозволом <code>network</code></td></tr><tr><td><code>embeds</code></td><td><code>youtube</code> — плеєр YouTube у фреймі. Теж із <code>network</code></td></tr><tr><td><code>sites</code></td><td><code>youtube</code>, <code>google</code> — сайт цілком в окремому шарі. Теж із <code>network</code></td></tr></tbody></table></div>
+<p>Про три останні ключі докладно написано на сторінці <a href="../network/">«Мережа»</a>.</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Секція</th><th>Рядки</th></tr></thead><tbody><tr><td><code>[windows]</code></td><td><code>&lt;id вікна&gt; = &lt;сторінка&gt;</code>: замінити вікно гри або додати своє</td></tr><tr><td><code>[hud]</code></td><td><code>&lt;ім'я виду&gt; = &lt;сторінка&gt;</code>: віджет поверх HUD</td></tr><tr><td><code>[extend]</code></td><td><code>&lt;id вікна&gt; = &lt;файли .js і .css&gt;</code>: додати їх у сторінку цього вікна</td></tr><tr><td><code>[dialog]</code>, <code>[dialog:&lt;ім'я&gt;]</code></td><td>Фраза в розмові, яка <a href="../windows/#dialog">відкриває вікно</a>. До 16 на аддон</td></tr><tr><td><code>[tutorial]</code></td><td><code>lessons = &lt;файли .json&gt;</code>: <a href="../tutorials/">уроки</a></td></tr></tbody></table></div>
+<p>Ім'я папки <code>core</code> зайняте сторінками гри.</p>
+<h2 id="ids">Ідентифікатори<a class="anchor" href="#ids" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li><strong>Window id</strong> — назва вікна, для якого реєструються сторінки: <code>[a-z0-9_.:-]</code>, до 64 символів.
+Вікна гри називаються як у каталозі (<code>docs\webui\ui_catalog.md</code>, розділи 3 і E8.4): <code>inventory</code> (з ним в одному режимі
+<code>loot</code>, <code>trade</code>, <code>repair</code> — у них спільне вікно рушія), <code>talk</code>, <code>pda</code>, <code>pda3d</code>, <code>map</code>, <code>main_menu</code>, <code>options</code>,
+<code>save_load</code>, <code>changelevel</code>, <code>hud:&lt;віджет&gt;</code>, <code>lua:&lt;ім'я Lua-вікна&gt;</code> (наприклад <code>lua:ui_workshop</code>).
+<strong>Власні вікна</strong> аддон називає з префіксом: <code>&lt;аддон&gt;.&lt;вікно&gt;</code> (<code>better_inv.log</code>) — так вони не зіткнуться з вікнами
+гри та чужих аддонів.</li><li><strong>Ім'я подання</strong> (view) — ім'я браузера рушія і текстури <code>$webui$&lt;ім'я&gt;</code>: <code>[a-z0-9_-]</code>, до 48 символів. HUD-віджети
+називають із префіксом аддона (<code>better_inv_compass</code>), інакше два аддони з однаковою назвою віджета дадуть конфлікт (<a href="#order">§4</a>).</li><li><strong>Шляхи сторінок</strong> — відносно <code>gamedata\webui\</code> (сторінка <code>https://webui.local/&lt;шлях&gt;</code>). Файл аддона
+<code>addons\better_inv\inventory.html</code> має шлях <code>addons/better_inv/inventory.html</code>.</li></ul>
+<h2 id="order">Порядок завантаження та конфлікти<a class="anchor" href="#order" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Рушій читає аддони під час першого звернення до реєстру (запуск браузера, <code>webui.route</code>, <code>webui_list</code>) і за
+<code>webui_reload</code>. Порядок завантаження: за <code>priority</code> (менше — раніше), за однакових — за назвою теки.</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Що</th><th>Правило</th></tr></thead><tbody><tr><td>Сторінка вікна (<code>[windows]</code>, <code>webui.register_window</code>)</td><td>один переможець: найбільший <code>priority</code>; за однакових — пізніше завантажений. Lua-реєстрації (<code>webui.register_window(id, page, priority, addon)</code>) беруть участь нарівні з аддонами (їхній «аддон» — <code>lua:&lt;addon&gt;</code>)</td></tr><tr><td>HUD-віджет (<code>[hud]</code>)</td><td>один переможець на ім'я подання, як у вікон</td></tr><tr><td>Тема (<code>theme</code>)</td><td>усі, у порядку завантаження: пізніші перекривають ранніші (звичайний каскад CSS)</td></tr><tr><td>Доповнення (<code>[extend]</code>)</td><td>усі, у порядку завантаження; вставляються у сторінку-переможця вікна</td></tr><tr><td>Модулі kit (<code>module</code>)</td><td>усі, що підходять сторінці, у порядку завантаження (kit викликає їхній <code>setup</code> по черзі)</td></tr></tbody></table></div>
+<p>Кожен кандидат, що програв, — це рядок конфлікту: у журналі під час збирання реєстру
+(<code>~ webui: conflict: window [inventory]: Улучшенный инвентарь (priority 100) wins over webui demo (priority -100)</code>),
+у <code>webui_list</code> і в <code>webui.conflicts()</code> / <code>webui_bridge.conflicts()</code>. За однакових пріоритетів рядок додає
+<code>the same priority: the later in the load order</code> — це знак, що результат залежить від назв тек і авторові варто
+задати пріоритет явно. Підсумок збирання: <code>* webui: N addon(s), M window page(s), K HUD widget(s), T theme(s), C conflict(s)</code>.</p>
+<p>Рекомендовані пріоритети: стандартні сторінки гри — <code>-100</code> (їх перекриває будь-який аддон); звичайний
+аддон — <code>0..100</code>; «патч поверх іншого аддона» — вище за його пріоритет.</p>
+<h2 id="switch">Увімкнення та вимкнення аддонів гравцем<a class="anchor" href="#switch" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Кожен аддон за замовчуванням увімкнено. Гравець може вимкнути його консольною командою <code>webui_addon &lt;тека&gt; off</code> (назад — <code>on</code> або <code>default</code>; без аргументів — список) або на сторінці аддонів (Lua <code>webui.set_addon_enabled(тека, false)</code>). Вибір зберігається в <code>user.ltx</code>, як і дозволи.</p>
+<p>Вимкнений аддон залишається у <code>webui.addons()</code> з <code>enabled = false</code> і списками того, що він додає (<code>windows</code>, <code>hud</code>, <code>extends</code>), але з нього нічого не завантажується: ні вікна, ні HUD-віджети, ні розширення, ні тема, ні JS-модуль, ні мережеві хости; усі його дозволи — <code>off</code>.</p>
+<p>Зміни застосовуються в наступному кадрі: реєстр і всі відкриті сторінки перезавантажуються один раз на всі перемикання цього кадру, без перезапуску гри. Після цього Lua отримує <code>on_webui_event(&quot;&quot;, &quot;addons&quot;, '{&quot;тека&quot;:true|false,...}')</code>. Скрипт, що має нативну заміну (наприклад, нативний HUD замість веб-віджета), повинен за цією подією перевірити <code>webui.addon_enabled</code> і повернути нативне. Скрипт, який цього не робить, побачить зміну лише після перезавантаження рівня.</p></article><nav class="pn"><a class="prev" href="../faq/"><small>Назад</small>Питання та проблеми</a><a class="next" href="../windows/"><small>Далі</small>Вікна, HUD, розмови</a></nav></main><nav class="toc" aria-label="На цій сторінці"><details open><summary>На цій сторінці</summary><ul><li class="l2"><a href="#keys">Усі ключі</a></li><li class="l2"><a href="#ids">Ідентифікатори</a></li><li class="l2"><a href="#order">Порядок завантаження та конфлікти</a></li><li class="l2"><a href="#switch">Увімкнення та вимкнення аддонів гравцем</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некомерційний проєкт, не пов'язаний із GSC Game World. S.T.A.L.K.E.R. — торгова марка GSC Game World.</p><p><a href="../license/">Ліцензії</a> <a href="../roadmap/">Плани</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

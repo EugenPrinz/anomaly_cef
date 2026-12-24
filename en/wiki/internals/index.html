@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it works — anomaly_cef</title>
+<meta name="description" content="The processes, threads and path of a frame in webui - how a Chromium page gets into a frame of the X-Ray engine.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="How it works — anomaly_cef">
+<meta property="og:description" content="The processes, threads and path of a frame in webui - how a Chromium page gets into a frame of the X-Ray engine.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/internals/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/internals/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/internals/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/internals/">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/style.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../../assets/search-en.json" data-root="../../../" data-t='{"copy": "Copy", "copied": "Copied", "nothing": "Nothing found", "loading": "Loading…", "hint": "↑ ↓ to choose, Enter to open, Esc to close", "stop": "Stop", "run": "Run it", "shown": "Shown"}'>
+<a class="skip" href="#main">Skip to the text</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Sections" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Wiki</a><a href="../sdk-reference/">SDK reference</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Search the wiki…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Language"><a href="../../../wiki/internals/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="../../../uk/wiki/internals/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="./" hreflang="en" lang="en" title="English" aria-current=true>EN</a></div>
+<button type="button" class="icon theme" aria-label="Toggle theme" title="Toggle theme"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Search the wiki"><div class="search-box"><input type="search" placeholder="Search the wiki" aria-label="Search the wiki" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Close</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ to choose, Enter to open, Esc to close</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Sections"><h2>Start</h2><ul><li><a href="../">Overview</a></li><li><a href="../install/">Installation</a></li><li><a href="../build/">Building from source</a></li><li><a href="../first-addon/">Your first addon</a></li><li><a href="../faq/">FAQ and troubleshooting</a></li></ul><h2>Addons</h2><ul><li><a href="../manifest/">The addon.ltx manifest</a></li><li><a href="../windows/">Windows, HUD, dialogue</a></li><li><a href="../extend/">Extending a page</a></li><li><a href="../tutorials/">Lessons</a></li><li><a href="../permissions/">Permissions and security</a></li><li><a href="../network/">Network</a></li></ul><h2>UI kit</h2><ul><li><a href="../kit/">A window in a minute</a></li><li><a href="../kit-components/">Components</a></li><li><a href="../kit-state/">State and focus</a></li><li><a href="../kit-grid/">Item grid and 3D</a></li><li><a href="../kit-data/">Game data</a></li><li><a href="../kit-themes/">Themes and textures</a></li><li><a href="../../../demo/kit/showcase.html">Kit showcase</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">How to use it</a></li><li><a href="../sdk-reference/">Function reference</a></li></ul><h2>Built in</h2><ul><li><a href="../addons/">Bundled addons</a></li><li><a href="../builtin/">Menu, PDA, lessons</a></li></ul><h2>Reference</h2><ul><li><a href="../console/">Console commands</a></li><li><a href="../lua/">Engine Lua API</a></li><li><a href="./" aria-current=page>How it works</a></li><li><a href="../roadmap/">Plans</a></li><li><a href="../license/">Licences</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>This translation was made from a snapshot and may lag behind. Where they differ, the Russian text is right.</p></div><article><h1>How it works</h1><p class="lead">Chromium draws the page off screen, into a shared texture of the video card. The engine puts that texture into its own frame.</p><figure class="code"><pre tabindex="0"><code>Lua webui.*  ──►  webui.cpp (xrGame, C++17)  ──►  webui_backend.h  ──►  webui_backend_cef.cpp (C++20, CEF)
+                    │ frame pump (early): events → Lua,                   │ off-screen browsers on the CEF UI thread
+                    │ latch → webui_bridge.on_frame                       │ OnPaint / OnAcceleratedPaint → a free slot
+                    │ HUD quad / menu layer / dialog, registry, console   │ (3 per view): ready → latched
+                    ▼                                                     ▼
+renderer: CTexture &quot;$webui$&lt;view&gt;&quot; ◄── IWebUITextureSource (xrEngine\webui_textures.h) ◄── the latched slot
+          apply_webui: a GPU copy of the shared texture (DX11), or an upload of the dirty rect (CPU)</code></pre></figure>
+<ul><li><strong>Processes.</strong> The game is the browser process; <code>bin\cef\webui_helper.exe</code> (<code>helper\</code>) is the renderer/GPU/utility
+subprocess and gives the pages <code>window.webui</code> (a V8 handler → a process message to the game; <code>sendFrame</code> adds the
+tag element and the number).</li><li><strong>Threads.</strong> <code>multi_threaded_message_loop</code>: CEF has its own UI thread, the main thread of the game is not touched
+(it is a COM MTA thread, <code>xrCore</code>). The input goes from the main thread through <code>CefBrowserHost::Send*Event</code>.</li><li><strong>Slots.</strong> Each view has 3 slots: the UI thread of CEF writes a free one and makes it the ready one; the frame pump
+(<code>REG_PRIORITY_HIGH - 1</code>: after the input, before the level) latches the ready one; the renderer reads only the
+latched one until the next game frame. The main thread holds the mutex of a view only to swap two indices. A slot is
+brought up to date with the rects it missed (cpu/shared) or redrawn whole on the GPU (gpu).</li><li><strong>The D3D11 device of the browser</strong> (shared/gpu) is made on the adapter of the game's device; the slots are
+<code>SHARED_KEYEDMUTEX</code> textures (legacy handles) that the renderer opens once per slot (<code>CTexture::m_webui_shared</code>) and
+copies under the keyed mutex (key 0 both ways). The browser never writes a latched slot, so neither side waits.</li><li><strong>No windows over the game.</strong> The browsers are windowless with no parent; menus, JS dialogs and popups are off.
+DevTools is the one exception, on request. <code>&lt;select&gt;</code> lists (CEF popups) are drawn into the frame.</li><li><strong>The main menu.</strong> Views with <code>menu = true</code>, and in the menu the focused view, are drawn by a <code>pureRender</code> right
+after the main menu (<code>Device.seqRender</code> priority 3: the menu is 4, the cursor 2, the console 1); the list of dialogs
+of the main menu is not drawn in every render path of Anomaly's menu, so it is not used for drawing. The input goes
+through the dialog of the focused view, which goes to the holder that is shown (<code>CurrentDialogHolder()</code>): the main
+menu or the game UI. When that holder changes (the menu closes, a level starts or loads) the focus is let go.</li><li><strong>Loading.</strong> <code>libcef.dll</code> is delay-loaded by the exe: nothing of CEF loads until a script asks, and an exe without
+<code>bin\cef\</code> runs on with <code>webui.available() == false</code>. The registry and the modes work without CEF.</li><li><strong>Files.</strong> <code>https://webui.local/&lt;path&gt;</code> → <code>gamedata\webui\&lt;path&gt;</code> (a scheme handler of CEF in the game process,
+so MO2's virtual folders work; <code>.db</code> archives do not), plus the files the engine makes (<code>__themes.css</code>). HTML pages
+get the themes and the extensions of their window put into their <code>&lt;head&gt;</code> as they are served.</li></ul>
+<h2 id="paint">Paint modes (<code>webui_paint cpu|shared|gpu</code>)<a class="anchor" href="#paint" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table" tabindex="0"><table><thead><tr><th>Mode</th><th>Pixels</th><th>The main thread</th></tr></thead><tbody><tr><td><code>cpu</code></td><td>CEF paints on the CPU; the dirty rects are copied (straight alpha) into a slot</td><td>uploads the dirty rect (<code>UpdateSubresource</code>)</td></tr><tr><td><code>shared</code></td><td>as <code>cpu</code>, but the browser thread uploads into a D3D11 texture of its own device shared with the game (keyed mutex)</td><td>one GPU copy</td></tr><tr><td><code>gpu</code> (default)</td><td>CEF paints on the GPU (<code>shared_texture_enabled</code>, <code>OnAcceleratedPaint</code>); a pixel shader on the browser's device copies it into the shared texture (straight alpha, the tag cleared)</td><td>one GPU copy</td></tr></tbody></table></div>
+<p><code>shared</code> and <code>gpu</code> need DX11 (the renderer gives the adapter LUID, <code>g_webui_adapter_luid</code>); with DX10 or when the
+device fails the views fall back to <code>cpu</code> (the log says why: <code>paint modes up to [...]</code>). Changing <code>webui_paint</code> makes
+the open views again (the pages start again).</p>
+<h2 id="game-frames">Frames of the pages (<code>webui_game_frames</code>)<a class="anchor" href="#game-frames" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>In the <code>gpu</code> mode a view is made with <code>external_begin_frame_enabled</code>: it paints when the game says so. The main thread
+sends everything of its frame (Lua, the anchors, the input), then <code>webui_backend::begin_frames()</code> gives a BeginFrame to
+the views that are due: at once after a message, an input or a show, otherwise up to the view's frame rate (a rate asked
+for with <code>fps</code> / <code>webui.frame_rate</code> is never exceeded). <code>draw_view</code> takes the newest picture right before it draws it, so
+a light page can show the data of the same game frame. Views with <code>webui.frame_sync</code> take it at the start of the frame as
+before: their models are drawn earlier. While the game makes no frames (a load) a thread of the backend paints the views.</p>
+<h2 id="css">State of the game as CSS<a class="anchor" href="#css" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Every view gets <code>--health</code>, <code>--radiation</code>, <code>--psy</code>, <code>--bleeding</code>, <code>--stamina</code> (0..1) and <code>--emission</code> (0/1) on its
+<code>&lt;html&gt;</code>, sent by <code>webui_bridge</code> when they change (message <code>webui.vars</code>, applied by the shim).</p>
+<h2 id="notes">Good to know<a class="anchor" href="#notes" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>Transparent where the page is transparent: <code>html, body { background: transparent }</code> lets the game show through.</li><li>Pages reload from the disk each time (no cache): edit, then <code>webui_reload</code> (or <code>webui_autoreload 1</code>), or F5 in DevTools.</li><li><code>alert</code>, <code>confirm</code>, context menus, <code>window.open</code> do nothing (they would be windows over the game).</li><li><code>console.*</code> of the pages goes to the game log as <code>~ webui [view] ...</code>; load errors as <code>! webui [view] ...</code>.</li><li>A model wears the page through its shader: <code>models\model</code> lights it like any surface (dark at night).</li><li>The profile of the browser (cookies, <code>localStorage</code>) is <code>&lt;game&gt;\webui_cache\</code>, its log <code>appdata\logs\webui_cef.log</code>.
+Never under <code>appdata\</code>: the engine scans <code>$app_data_root$</code> recursively at its start, and the files of Chromium
+there crash it before the log opens.</li><li>CEF starts in the main menu (<code>webui_preload</code>). On a cold machine <code>CefInitialize</code> takes seconds (libcef and its data,
+~400 MB, read and scanned the first time): the log says how long the files took to read
+(<code>* webui: the files of CEF read in N ms</code>) and the start (<code>CEF initialized in N ms (CefInitialize X ms, ...)</code>). With
+<code>webui_preload 0</code> the first <code>webui.open</code> / <code>webui.available</code> starts it.</li><li>The game log is written to the file only on a freeze, the console command <code>flush</code> and the exit (webui flushes its
+start lines itself): read a running game's log after <code>flush</code>.</li><li><code>webui_stats</code> also prints per view <code>latency p50/p95 ms</code>: page-&gt;game (from the <code>ts</code> of the kit's messages), queue-&gt;Lua,
+the Lua handler, input-&gt;frame, frame-&gt;screen. The events reach Lua twice a frame: at its start and at the end of the
+update, before the render.</li><li>A game frame over 50 ms (at most two lines a second) is logged with what webui did in it: `~ webui: long frame N
+ms: models n (ms), textures ms, Lua n calls (ms; the slowest &lt;message|event|frame|preview&gt; &lt;view&gt; ms), preview draw
+ms; the rest N ms is not webui`.</li><li>CEF starts on a thread of its own (libcef.dll loaded there, CefInitialize, the D3D11 device; CefShutdown on the same
+thread at the exit): the game never waits for it. While it starts <code>webui.available()</code> is true, views opened then
+are made when it is up, and windows routed then open native.</li><li><code>webui_stats</code> gives per view &quot;input -&gt; frame&quot; (a click, key or wheel sent to the page → the first frame painted after
+it) and &quot;frame -&gt; screen&quot; (a painted frame → the game frame that shows it): the latency of a page, split.</li><li>The 2×2 corner of a page that uses <code>sendFrame</code> is the tag: the engine paints it over with the pixels to its right,
+so keep a detail of the page out of the 3 top left pixels.</li></ul>
+<h2 id="measurements">Measurements<a class="anchor" href="#measurements" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The <code>webui_stats</code> command shows the path of a frame in parts, and starting with <code>-webui_bench</code> compares the paint modes. We give no ready numbers here: they depend on the computer and the window.</p>
+<figure class="shot"><a href="../../../img/wasm-workers.webp"><img src="../../../img/wasm-workers.webp" width="843" height="571" alt="A test page in the game: WebAssembly and workers run, eval, the network and WebRTC are closed" loading="lazy"></a><figcaption>A test page in the game: WebAssembly and workers run, eval, the network and WebRTC are closed</figcaption></figure></article><nav class="pn"><a class="prev" href="../lua/"><small>Back</small>Engine Lua API</a><a class="next" href="../roadmap/"><small>Next</small>Plans</a></nav></main><nav class="toc" aria-label="On this page"><details open><summary>On this page</summary><ul><li class="l2"><a href="#paint">Paint modes (webui_paint cpu|shared|gpu)</a></li><li class="l2"><a href="#game-frames">Frames of the pages (webui_game_frames)</a></li><li class="l2"><a href="#css">State of the game as CSS</a></li><li class="l2"><a href="#notes">Good to know</a></li><li class="l2"><a href="#measurements">Measurements</a></li></ul></details></nav></div>
+<footer class="foot"><p>A non-commercial project, not affiliated with GSC Game World. S.T.A.L.K.E.R. is a trademark of GSC Game World.</p><p><a href="../license/">Licences</a> <a href="../roadmap/">Plans</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

@@ -1,0 +1,138 @@
+/* webui kit: the tutorial overlay (js/tutorial.js). Loaded by the tutorial itself when a page has it.
+   Non-blocking: the overlay takes no input but its card; the shade is a picture (four boxes round the hole).
+   Layers: over windows and the dragged item's page parts (10, 50), under the kit's dialogs / menus / tooltips
+   (100+), so a dialog a step opens (split a stack, a prompt) is on top of it. */
+.kit-tut {
+	position: fixed;
+	inset: 0;
+	z-index: var(--kit-z-tut, 90);
+	pointer-events: none;
+	font-family: var(--kit-font);
+	color: var(--kit-text);
+}
+.kit-tut__shade {
+	position: fixed;
+	background: var(--kit-tut-shade, rgba(0, 0, 0, 0.55));
+	pointer-events: none;
+}
+.kit-tut__ring {
+	position: fixed;
+	box-sizing: border-box;
+	border: 2px solid var(--kit-accent);
+	border-radius: var(--kit-radius-sm);
+	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 14px var(--kit-accent-hover);
+	pointer-events: none;
+}
+.kit-tut__ring.is-pulse { animation: kit-tut-pulse 0.9s var(--kit-ease, ease-out) 3; }
+@keyframes kit-tut-pulse {
+	0% { opacity: 1; }
+	50% { opacity: 0.35; }
+	100% { opacity: 1; }
+}
+
+.kit-tut__card {
+	position: fixed;
+	box-sizing: border-box;
+	width: var(--kit-tut-w, 380px);
+	max-width: calc(100vw - 24px);
+	padding: 12px 14px 10px;
+	background: var(--kit-bg-overlay);
+	border: var(--kit-border) solid var(--kit-line);
+	border-radius: var(--kit-radius);
+	box-shadow: var(--kit-shadow);
+	pointer-events: auto;
+	font-size: var(--kit-fs-sm);
+	line-height: var(--kit-lh);
+	animation: kit-pop var(--kit-anim) var(--kit-ease) both;
+}
+/* the game's own frame (the PDA tooltip), when the engine gives the textures */
+html.kit-tex-tooltip .kit-tut__card {
+	border: 6px solid transparent;
+	border-radius: 0;
+	background: rgba(8, 10, 8, 0.9) padding-box;
+	border-image-source: var(--kit-skin-tooltip);
+	border-image-slice: var(--kit-skin-tooltip-slice) fill;
+	border-image-width: var(--kit-skin-tooltip-w);
+	border-image-repeat: round;
+	padding: 10px 12px 8px;
+}
+.kit-tut__head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.kit-tut__title {
+	flex: 1;
+	font-weight: var(--kit-weight-head);
+	font-size: var(--kit-fs);
+	color: var(--kit-accent);
+	text-transform: var(--kit-head-transform);
+	letter-spacing: 1px;
+}
+.kit-tut__count { font-size: var(--kit-fs-xs); color: var(--kit-muted); white-space: nowrap; }
+.kit-tut__text { white-space: normal; overflow-wrap: anywhere; }
+.kit-tut__text b { color: var(--kit-accent); font-weight: 600; }
+.kit-tut__kbd {
+	display: inline-block;
+	min-width: 1.6em;
+	padding: 0 5px;
+	margin: 0 1px;
+	border: 1px solid var(--kit-line);
+	border-bottom-width: 2px;
+	border-radius: var(--kit-radius-sm);
+	background: var(--kit-bg-2);
+	color: var(--kit-text);
+	font: 600 var(--kit-fs-xs) / 1.6 var(--kit-font-mono);
+	text-align: center;
+}
+.kit-tut__wait {
+	margin-top: 8px;
+	padding-left: 18px;
+	position: relative;
+	font-size: var(--kit-fs-xs);
+	color: var(--kit-muted);
+}
+.kit-tut__wait::before {
+	content: '';
+	position: absolute;
+	left: 2px;
+	top: 0.35em;
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	border: 2px solid var(--kit-accent);
+	box-sizing: border-box;
+}
+.kit-tut__card.is-ok .kit-tut__wait { color: var(--kit-good); }
+.kit-tut__card.is-ok .kit-tut__wait::before { background: var(--kit-good); border-color: var(--kit-good); }
+.kit-tut__foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.kit-tut__dots { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.kit-tut__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--kit-line-soft); border: 1px solid var(--kit-line); }
+.kit-tut__dot.is-past { background: var(--kit-accent-soft); }
+.kit-tut__dot.is-on { background: var(--kit-accent); border-color: var(--kit-accent); }
+.kit-tut__btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.kit-tut__skip { color: var(--kit-muted); }
+
+/* the arrow: a small square turned 45°, on the card's edge that faces the target */
+.kit-tut__arrow {
+	position: absolute;
+	width: 12px;
+	height: 12px;
+	margin: -6px 0 0 -6px;
+	background: var(--kit-bg-overlay);
+	border: var(--kit-border) solid var(--kit-line);
+	transform: rotate(45deg);
+	pointer-events: none;
+}
+.kit-tut__arrow[data-side="bottom"] { border-right: 0; border-bottom: 0; }
+.kit-tut__arrow[data-side="top"] { border-left: 0; border-top: 0; }
+.kit-tut__arrow[data-side="right"] { border-right: 0; border-top: 0; }
+.kit-tut__arrow[data-side="left"] { border-left: 0; border-bottom: 0; }
+html.kit-tex-tooltip .kit-tut__arrow { background: var(--kit-accent); border: 0; width: 10px; height: 10px; margin: -5px 0 0 -5px; }
+
+/* the help list (kit.tutorial.help()) */
+.kit-tut-help { display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow: auto; }
+.kit-tut-help__row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 4px 2px; border-bottom: 1px solid var(--kit-line-soft); }
+.kit-tut-help__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-tut-help__st { font-size: var(--kit-fs-xs); color: var(--kit-muted); text-transform: uppercase; letter-spacing: 1px; }
+.kit-tut-help__st.is-new { color: var(--kit-accent); }
+.kit-tut-help__st.is-done { color: var(--kit-good); }
+.kit-tut-help__none { color: var(--kit-muted); }
+
+@media (prefers-reduced-motion: reduce) { .kit-tut__ring.is-pulse { animation: none; } }

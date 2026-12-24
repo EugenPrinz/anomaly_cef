@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building from source — anomaly_cef</title>
+<meta name="description" content="How to build the Anomaly engine with webui - Visual Studio 2022, CEF 156 and three commands.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Building from source — anomaly_cef">
+<meta property="og:description" content="How to build the Anomaly engine with webui - Visual Studio 2022, CEF 156 and three commands.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/build/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/build/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/build/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/build/">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/style.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../../assets/search-en.json" data-root="../../../" data-t='{"copy": "Copy", "copied": "Copied", "nothing": "Nothing found", "loading": "Loading…", "hint": "↑ ↓ to choose, Enter to open, Esc to close", "stop": "Stop", "run": "Run it", "shown": "Shown"}'>
+<a class="skip" href="#main">Skip to the text</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Sections" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Wiki</a><a href="../sdk-reference/">SDK reference</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Search the wiki…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Language"><a href="../../../wiki/build/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="../../../uk/wiki/build/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="./" hreflang="en" lang="en" title="English" aria-current=true>EN</a></div>
+<button type="button" class="icon theme" aria-label="Toggle theme" title="Toggle theme"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Search the wiki"><div class="search-box"><input type="search" placeholder="Search the wiki" aria-label="Search the wiki" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Close</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ to choose, Enter to open, Esc to close</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Sections"><h2>Start</h2><ul><li><a href="../">Overview</a></li><li><a href="../install/">Installation</a></li><li><a href="./" aria-current=page>Building from source</a></li><li><a href="../first-addon/">Your first addon</a></li><li><a href="../faq/">FAQ and troubleshooting</a></li></ul><h2>Addons</h2><ul><li><a href="../manifest/">The addon.ltx manifest</a></li><li><a href="../windows/">Windows, HUD, dialogue</a></li><li><a href="../extend/">Extending a page</a></li><li><a href="../tutorials/">Lessons</a></li><li><a href="../permissions/">Permissions and security</a></li><li><a href="../network/">Network</a></li></ul><h2>UI kit</h2><ul><li><a href="../kit/">A window in a minute</a></li><li><a href="../kit-components/">Components</a></li><li><a href="../kit-state/">State and focus</a></li><li><a href="../kit-grid/">Item grid and 3D</a></li><li><a href="../kit-data/">Game data</a></li><li><a href="../kit-themes/">Themes and textures</a></li><li><a href="../../../demo/kit/showcase.html">Kit showcase</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">How to use it</a></li><li><a href="../sdk-reference/">Function reference</a></li></ul><h2>Built in</h2><ul><li><a href="../addons/">Bundled addons</a></li><li><a href="../builtin/">Menu, PDA, lessons</a></li></ul><h2>Reference</h2><ul><li><a href="../console/">Console commands</a></li><li><a href="../lua/">Engine Lua API</a></li><li><a href="../internals/">How it works</a></li><li><a href="../roadmap/">Plans</a></li><li><a href="../license/">Licences</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>This translation was made from a snapshot and may lag behind. Where they differ, the Russian text is right.</p></div><article><h1>Building from source</h1><p class="lead">The module is off by default and is turned on with the EnableWebUI property. Without it you get the ordinary xray-monolith engine.</p><h2 id="requirements">Requirements<a class="anchor" href="#requirements" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>Windows x64, Visual Studio 2022 (MSVC v143) with the CMake component.</li><li>Anomaly 1.5.3.</li><li>CEF <strong>156.0.34</strong> minimal for windows64:
+<code>cef_binary_156.0.34+g69a489b+chromium-156.0.8078.129_windows64_minimal</code>
+(sha1 <code>e349d652bb2762df551f9b67535475ec89947841</code>) from <a href="https://cef-builds.spotifycdn.com/index.html" class=ext>https://cef-builds.spotifycdn.com/index.html</a>.</li></ul>
+<h2 id="get-the-code">Get the code<a class="anchor" href="#get-the-code" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code>git clone <span class="tk">--recursive</span> https://github.com/EugenPrinz/anomaly_cef.git</code></pre></figure>
+<h2 id="steps">Steps<a class="anchor" href="#steps" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code></code></pre></figure>
+<ol><li>Unpack CEF into <code>src\3rd party\cef\</code> (so that <code>src\3rd party\cef\include\cef_app.h</code> exists). It is not in git.</li><li>Build the CEF wrapper (<code>libcef_dll_wrapper.lib</code>, /MD) and the page process <code>webui_helper.exe</code> into <code>_build\cef\</code>:
+<figure class="code"><pre tabindex="0"><code>powershell <span class="tk">-ExecutionPolicy</span> Bypass <span class="tk">-File</span> tools\build_webui_cef.ps1</code></pre></figure>
+<p>Repeat after changes in <code>src\xrGame\ext\webui\helper\</code> (the pages' JS bridge <code>window.webui</code> lives there) or after
+switching CEF versions.</p></li><li>Build the engine (the <code>shared</code>/<code>gpu</code> paths and the studio 3D preview are DX11 only; DX10 is <code>cpu</code> only, DX9 has no pages):
+<figure class="code"><pre tabindex="0"><code><span class="tf">$msb</span> = <span class="ts">&quot;C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe&quot;</span>
+&amp; <span class="tf">$msb</span> src\engine-vs2022.sln <span class="tk">/p</span>:Configuration=DX11 <span class="tk">/p</span>:Platform=x64 <span class="tk">/p</span>:EnableWebUI=true <span class="tk">/m</span> /nologo <span class="tk">/v</span>:minimal</code></pre></figure>
+<p>The result is <code>_build\_game\bin_dbg\AnomalyDX11.exe</code> (+ <code>.pdb</code>).</p></li></ol>
+<h2 id="installing-into-the-game">Installing into the game<a class="anchor" href="#installing-into-the-game" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Below, <code>&lt;игра&gt;</code> is the game folder.</p>
+<ol><li>Copy <code>_build\_game\bin_dbg\AnomalyDX11.exe</code> to <code>&lt;игра&gt;\bin\</code> (better keep a copy of the old exe).</li><li>Copy the contents of <code>mods\webui\gamedata\</code> to <code>&lt;игра&gt;\gamedata\</code>.</li><li>Put the CEF runtime and <code>webui_helper.exe</code> into <code>&lt;игра&gt;\bin\cef\</code> (about 400 MB):
+<figure class="code"><pre tabindex="0"><code>powershell <span class="tk">-ExecutionPolicy</span> Bypass <span class="tk">-File</span> tools\deploy_webui_cef.ps1 <span class="tk">-GameDir</span> <span class="ts">&quot;D:\Games\Anomaly&quot;</span></code></pre></figure>
+<p><code>-Remove</code> deletes <code>bin\cef\</code> (the exe then runs with <code>webui.available() == false</code>, and the native interfaces stay in place).</p></li></ol>
+<p>You must run <code>AnomalyDX11.exe</code> specifically: the AVX build and the other stock exes from the launcher know neither webui
+nor the fork's shader functions, and crash on <code>hud_cursor.s</code> (<code>attempt to call method 'clamp'</code>). Untick AVX in the
+launcher, or run <code>bin\AnomalyDX11.exe -dbg</code> directly.</p>
+<p>The browser profile lives in <code>&lt;игра&gt;\webui_cache\</code>, <strong>not</strong> under <code>appdata\</code>: the engine scans <code>appdata</code> at startup and
+crashes on Chromium's files. The CEF log is <code>appdata\logs\webui_cef.log</code>.</p>
+<h2 id="verification">Verification<a class="anchor" href="#verification" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>Run with <code>-dbg</code>: page DevTools (<code>webui_devtools &lt;вьюха&gt;</code>, where <code>&lt;вьюха&gt;</code> is a page view), SDK call audit in the log.</li><li>Without a level: run with <code>-webui_bench</code>. In the main menu the game runs <code>demo/bench.html</code> in every paint mode, writes
+<code>* webui stats bench [...]</code> lines to the log and exits (the game window must be in focus).</li><li>In a level: <code>webui_stats</code> (frames, per-stage latency), <code>webui_bench_json 30</code> (JSON cost for 50/300/1000 items),
+<code>webui_list</code>, <code>webui_paint cpu|shared|gpu</code>. The game log is written to disk on exit or with the <code>flush</code> command.</li></ul>
+<h2 id="known-build-issues">Known build issues<a class="anchor" href="#known-build-issues" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li><code>error C1902</code> (program database manager mismatch): an <code>mspdbsrv.exe</code> from another MSVC version is still running.
+Close other builds and VS, run <code>Stop-Process -Name mspdbsrv -Force</code>, and try again.</li><li><code>warning LNK4042</code> for <code>lj_vm.obj</code> (LuaJIT) is expected.</li></ul></article><nav class="pn"><a class="prev" href="../install/"><small>Back</small>Installation</a><a class="next" href="../first-addon/"><small>Next</small>Your first addon</a></nav></main><nav class="toc" aria-label="On this page"><details open><summary>On this page</summary><ul><li class="l2"><a href="#requirements">Requirements</a></li><li class="l2"><a href="#get-the-code">Get the code</a></li><li class="l2"><a href="#steps">Steps</a></li><li class="l2"><a href="#installing-into-the-game">Installing into the game</a></li><li class="l2"><a href="#verification">Verification</a></li><li class="l2"><a href="#known-build-issues">Known build issues</a></li></ul></details></nav></div>
+<footer class="foot"><p>A non-commercial project, not affiliated with GSC Game World. S.T.A.L.K.E.R. is a trademark of GSC Game World.</p><p><a href="../license/">Licences</a> <a href="../roadmap/">Plans</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

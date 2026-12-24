@@ -1,0 +1,18 @@
+/* webui kit theme "compact": smaller everything, more on the screen (sizes only: combine with any color theme). */
+:root {
+	--kit-fs: 14px;
+	--kit-fs-sm: 12px;
+	--kit-fs-xs: 10px;
+	--kit-fs-lg: 17px;
+	--kit-gap: 8px;
+	--kit-gap-sm: 4px;
+	--kit-pad: 10px;
+	--kit-pad-sm: 6px;
+	--kit-control-h: 30px;
+	--kit-control-h-sm: 24px;
+	--kit-header-h: 40px;
+	--kit-row-h: 26px;
+	--kit-cell: 52px;
+	--kit-anim: 0s;
+	--kit-anim-slow: 0s;
+}

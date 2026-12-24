@@ -1,0 +1,3 @@
+/* the addon's own look: only its classes, colors from the --kit-* variables */
+.example-addon { border-color: var(--kit-info); }
+.example-addon__line { margin-top: 6px; color: var(--kit-info); font-size: var(--kit-fs-xs); }

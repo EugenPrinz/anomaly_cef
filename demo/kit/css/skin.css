@@ -1,0 +1,203 @@
+/* webui kit: the native look - the components wear the game's own UI atlases (js/textures.js sets the variables
+   --kit-skin-* and the classes html.kit-tex-<part> once the engine serves the regions). Without them nothing here
+   applies and the flat look of tokens.css stays. A theme can switch a part off: tex.skin({ btn: null }) before boot,
+   or override these rules. */
+
+/* ---------- frames (9-part regions composed into one image: edges stretch, the middle tiles) ---------- */
+html.kit-tex-window .kit-window {
+	border: 6px solid transparent;
+	border-radius: 0;
+	background: none;
+	border-image-source: var(--kit-skin-window);
+	border-image-slice: var(--kit-skin-window-slice) fill;
+	border-image-width: var(--kit-skin-window-w);
+	border-image-repeat: round; /* the backs are fine patterns: tiled like CUIFrameWindow, never stretched (stripes) */
+}
+html.kit-tex-window .kit-window__head { border-bottom-color: rgba(0, 0, 0, 0.55); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05); }
+html.kit-tex-window .kit-window__foot { border-top-color: rgba(0, 0, 0, 0.55); }
+
+html.kit-tex-panel .kit-panel, html.kit-tex-panel .kit-card {
+	border: 4px solid transparent;
+	border-radius: 0;
+	background: none;
+	border-image-source: var(--kit-skin-panel);
+	border-image-slice: var(--kit-skin-panel-slice) fill;
+	border-image-width: var(--kit-skin-panel-w);
+	border-image-repeat: stretch;
+}
+
+html.kit-tex-list .kit-list, html.kit-tex-list .kit-textarea, html.kit-tex-list .kit-grid-wrap {
+	/* longhands: the `border` shorthand would reset border-image too, and with !important nothing could set it back */
+	border-width: 6px !important;
+	border-style: solid !important;
+	border-color: transparent !important;
+	border-radius: 0;
+	background: none;
+	border-image-source: var(--kit-skin-list);
+	border-image-slice: var(--kit-skin-list-slice) fill;
+	border-image-width: var(--kit-skin-list-w);
+	border-image-repeat: round;
+}
+
+html.kit-tex-tooltip .kit-tip {
+	border: 6px solid transparent;
+	border-radius: 0;
+	background: rgba(8, 10, 8, 0.8) padding-box; /* the PDA tooltip back is translucent: text over other windows stays readable */
+	border-image-source: var(--kit-skin-tooltip);
+	border-image-slice: var(--kit-skin-tooltip-slice) fill;
+	border-image-width: var(--kit-skin-tooltip-w);
+	border-image-repeat: round;
+}
+html.kit-tex-menu .kit-menu {
+	border: 6px solid transparent;
+	border-radius: 0;
+	background: rgba(8, 10, 8, 0.8) padding-box; /* the PDA tooltip back is translucent: text over other windows stays readable */
+	border-image-source: var(--kit-skin-menu);
+	border-image-slice: var(--kit-skin-menu-slice) fill;
+	border-image-width: var(--kit-skin-menu-w);
+	border-image-repeat: round;
+}
+
+/* the message box of the game: one image, its rim kept, the plate stretched */
+html.kit-tex-dialog .kit-dialog {
+	border: 14px solid transparent;
+	border-radius: 0;
+	background: none;
+	border-image-source: var(--kit-skin-dialog);
+	border-image-slice: var(--kit-skin-dialog-slice) fill;
+	border-image-width: var(--kit-skin-dialog-w);
+	border-image-repeat: stretch;
+}
+
+/* ---------- buttons: the X-Ray states e (enabled), h (highlighted), t (touched), d (disabled) ---------- */
+html.kit-tex-btn .kit-btn:not(.kit-btn--ghost):not(.kit-btn--primary) {
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: var(--kit-text);
+	text-shadow: 0 1px 2px #000;
+	border-image: var(--kit-skin-btn-e) var(--kit-skin-btn-slice) fill / var(--kit-skin-btn-w) stretch;
+}
+html.kit-tex-btn .kit-btn:not(.kit-btn--ghost):not(.kit-btn--primary):hover:not(:disabled) { background: none; border-image-source: var(--kit-skin-btn-h); }
+/* (as specific as the base rule above, else the base wins and an active button looks like any other) */
+html.kit-tex-btn .kit-btn:not(.kit-btn--ghost):not(.kit-btn--primary):active:not(:disabled),
+html.kit-tex-btn .kit-btn.kit-btn--active:not(.kit-btn--ghost):not(.kit-btn--primary) { border-image-source: var(--kit-skin-btn-t); color: var(--kit-accent); }
+html.kit-tex-btn .kit-btn:not(.kit-btn--ghost):not(.kit-btn--primary):disabled { border-image-source: var(--kit-skin-btn-d); opacity: 0.7; }
+html.kit-tex-btn .kit-btn--danger { color: var(--kit-bad) !important; }
+
+html.kit-tex-btn-primary .kit-btn--primary {
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: var(--kit-accent);
+	text-shadow: 0 1px 2px #000;
+	padding: 0 22px;
+	border-image: var(--kit-skin-btn-primary-e) var(--kit-skin-btn-primary-slice) fill / var(--kit-skin-btn-primary-w) stretch;
+}
+html.kit-tex-btn-primary .kit-btn--primary:hover:not(:disabled) { filter: none; border-image-source: var(--kit-skin-btn-primary-h); }
+html.kit-tex-btn-primary .kit-btn--primary:active:not(:disabled) { border-image-source: var(--kit-skin-btn-primary-t); }
+html.kit-tex-btn-primary .kit-btn--primary:disabled { border-image-source: var(--kit-skin-btn-primary-d); }
+html.kit-tex-btn-primary .kit-btn--primary kbd { color: var(--kit-muted); border-color: var(--kit-line); opacity: 1; }
+
+/* ---------- tabs ---------- */
+html.kit-tex-tab .kit-tab {
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: var(--kit-muted);
+	text-shadow: 0 1px 2px #000;
+	padding: 0 18px;
+	border-image: var(--kit-skin-tab-e) var(--kit-skin-tab-slice) fill / var(--kit-skin-tab-w) stretch;
+}
+html.kit-tex-tab .kit-tab:hover { background: none; color: var(--kit-text); border-image-source: var(--kit-skin-tab-h); }
+html.kit-tex-tab .kit-tab[aria-selected="true"] { background: none; color: var(--kit-accent); border-image-source: var(--kit-skin-tab-t); }
+
+/* ---------- fields ---------- */
+html.kit-tex-input .kit-input, html.kit-tex-input .kit-select {
+	border: 0;
+	border-radius: 0;
+	background: none;
+	border-image: var(--kit-skin-input) var(--kit-skin-input-slice) fill / var(--kit-skin-input-w) stretch;
+}
+html.kit-tex-input .kit-input:focus, html.kit-tex-input .kit-select:focus, html.kit-tex-input .kit-select[aria-expanded="true"] {
+	box-shadow: inset 0 0 0 1px var(--kit-accent);
+}
+html.kit-tex-knob .kit-select__arrow {
+	width: 25px;
+	height: 23px;
+	margin-right: -8px;
+	color: transparent;
+	background: var(--kit-skin-knob-e) center / 100% 100% no-repeat;
+}
+html.kit-tex-knob .kit-select:hover .kit-select__arrow { background-image: var(--kit-skin-knob-h, var(--kit-skin-knob-e)); }
+html.kit-tex-knob .kit-select[aria-expanded="true"] .kit-select__arrow { transform: none; }
+
+/* the check box of the options: a lamp (e off, t on, h hover, d disabled) */
+html.kit-tex-check .kit-check:not(.kit-toggle) .kit-check__box {
+	width: 30px;
+	height: 23px;
+	border: 0;
+	border-radius: 0;
+	background: var(--kit-skin-check-e) center / 100% 100% no-repeat;
+}
+html.kit-tex-check .kit-check:not(.kit-toggle) .kit-check__box::after { display: none; }
+html.kit-tex-check .kit-check:not(.kit-toggle):hover .kit-check__box { background-image: var(--kit-skin-check-h); }
+html.kit-tex-check .kit-check:not(.kit-toggle) input:checked + .kit-check__box { background-color: transparent; background-image: var(--kit-skin-check-t); }
+html.kit-tex-check .kit-check:not(.kit-toggle) input:disabled + .kit-check__box { background-image: var(--kit-skin-check-d); }
+
+/* ---------- bars: the segmented bars of the inventory as a mask, tinted by the variant ---------- */
+html.kit-tex-bar .kit-progress__track {
+	height: 10px;
+	border-radius: 0;
+	background: rgba(255, 255, 255, 0.12);
+	-webkit-mask: var(--kit-skin-bar) 0 0 / 100% 100% no-repeat;
+	mask: var(--kit-skin-bar) 0 0 / 100% 100% no-repeat;
+}
+html.kit-tex-bar-thick .kit-progress--thick .kit-progress__track {
+	height: 16px;
+	-webkit-mask-image: var(--kit-skin-bar-thick);
+	mask-image: var(--kit-skin-bar-thick);
+}
+html.kit-tex-bar .kit-progress__segments { display: none; }
+
+/* ---------- scroll bars (scroll_bar.xml) ---------- */
+html.kit-tex-scroll-thumb ::-webkit-scrollbar { width: 13px; }
+html.kit-tex-scroll-thumb ::-webkit-scrollbar-thumb { border: 0; border-radius: 0; background: var(--kit-skin-scroll-thumb) center / 100% 100% no-repeat; }
+html.kit-tex-scroll-track ::-webkit-scrollbar-track { background: var(--kit-skin-scroll-track) center / 100% auto repeat-y; }
+
+/* ---------- the item grid: the cell highlights and the count of the inventory ---------- */
+html.kit-tex-cell-hover .kit-item:hover:not(.kit-item--dragging):not(.kit-item--3d-on),
+html.kit-tex-cell-hover .kit-item--hover:not(.kit-item--3d-on) {
+	background-image: var(--kit-skin-cell-hover);
+	background-size: 100% 100%;
+}
+html.kit-tex-cell-active .kit-item--selected:not(.kit-item--3d-on) { background-image: var(--kit-skin-cell-active); background-size: 100% 100%; }
+html.kit-tex-cell-active .kit-grid__preview:not(.kit-grid__preview--bad) { background: var(--kit-skin-cell-active) center / 100% 100%; }
+html.kit-tex-count .kit-item__count { padding: 0 4px; background: var(--kit-skin-count) center / 100% 100% no-repeat; text-shadow: none; }
+html.kit-tex-slot .kit-grid--slot {
+	border: 0;
+	border-radius: 0;
+	background: none;
+	border-image: var(--kit-skin-slot) var(--kit-skin-slot-slice) fill / var(--kit-skin-slot-w) stretch;
+}
+
+/* the inventory icon of an item (2D: when the 3D model is off or missing) */
+.kit-item__img {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	max-width: none;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+	image-rendering: auto;
+}
+.kit-item--rot .kit-item__img { transform: translate(-50%, -50%) rotate(-90deg); }
+.kit-item--img .kit-item__glyph { display: none; }
+.kit-item--3d-on .kit-item__img { display: none; }
+
+/* see-through over 3D grids (grid.css): the frames keep their rims, lose their fill */
+html.kit-tex-window .kit-window:has(.kit-grid-wrap--3d:not([hidden] *)) { border-image-slice: var(--kit-skin-window-slice); }
+html.kit-tex-panel .kit-panel:has(.kit-grid-wrap--3d:not([hidden] *)),
+html.kit-tex-panel .kit-card:has(.kit-grid-wrap--3d:not([hidden] *)) { border-image-slice: var(--kit-skin-panel-slice); }
+html.kit-tex-list .kit-grid-wrap.kit-grid-wrap--3d { border-image-slice: var(--kit-skin-list-slice); }
+html.kit-tex-slot .kit-grid--slot.kit-grid-wrap--3d { border-image: var(--kit-skin-slot) var(--kit-skin-slot-slice) / var(--kit-skin-slot-w) stretch; }

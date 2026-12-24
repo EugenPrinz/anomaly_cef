@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сборка из исходников — anomaly_cef</title>
+<meta name="description" content="Как собрать движок Anomaly с webui - Visual Studio 2022, CEF 156 и три команды.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Сборка из исходников — anomaly_cef">
+<meta property="og:description" content="Как собрать движок Anomaly с webui - Visual Studio 2022, CEF 156 и три команды.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/wiki/build/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/build/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/build/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/build/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../assets/search-ru.json" data-root="../../" data-t='{"copy": "Копировать", "copied": "Скопировано", "nothing": "Ничего не нашлось", "loading": "Загрузка…", "hint": "↑ ↓ выбрать, Enter открыть, Esc закрыть", "stop": "Остановить", "run": "Запустить", "shown": "Показано"}'>
+<a class="skip" href="#main">К тексту</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Разделы" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Вики</a><a href="../sdk-reference/">Справочник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Поиск по вики…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Язык"><a href="./" hreflang="ru" lang="ru" title="Русский" aria-current=true>RU</a><a href="../../uk/wiki/build/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="../../en/wiki/build/" hreflang="en" lang="en" title="English">EN</a></div>
+<button type="button" class="icon theme" aria-label="Сменить тему" title="Сменить тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Поиск по вики"><div class="search-box"><input type="search" placeholder="Поиск по вики" aria-label="Поиск по вики" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрыть</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ выбрать, Enter открыть, Esc закрыть</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Разделы"><h2>Начало</h2><ul><li><a href="../">Обзор</a></li><li><a href="../install/">Установка</a></li><li><a href="./" aria-current=page>Сборка из исходников</a></li><li><a href="../first-addon/">Первый аддон</a></li><li><a href="../faq/">Вопросы и проблемы</a></li></ul><h2>Аддоны</h2><ul><li><a href="../manifest/">Манифест addon.ltx</a></li><li><a href="../windows/">Окна, HUD, разговоры</a></li><li><a href="../extend/">Дополнить чужую страницу</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Права и безопасность</a></li><li><a href="../network/">Сеть</a></li></ul><h2>UI-кит</h2><ul><li><a href="../kit/">Окно за минуту</a></li><li><a href="../kit-components/">Компоненты</a></li><li><a href="../kit-state/">Состояние и фокус</a></li><li><a href="../kit-grid/">Сетка предметов и 3D</a></li><li><a href="../kit-data/">Данные игры</a></li><li><a href="../kit-themes/">Темы и текстуры</a></li><li><a href="../../demo/kit/showcase.html">Витрина кита</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Как пользоваться</a></li><li><a href="../sdk-reference/">Справочник функций</a></li></ul><h2>Встроенное</h2><ul><li><a href="../addons/">Аддоны в комплекте</a></li><li><a href="../builtin/">Меню, КПК, обучение</a></li></ul><h2>Справка</h2><ul><li><a href="../console/">Консольные команды</a></li><li><a href="../lua/">Lua API движка</a></li><li><a href="../internals/">Как это устроено</a></li><li><a href="../roadmap/">Планы</a></li><li><a href="../license/">Лицензии</a></li></ul></nav><main id="main"><article><h1>Сборка из исходников</h1><p class="lead">Модуль выключен по умолчанию и включается свойством EnableWebUI. Без него собирается обычный движок xray-monolith.</p><h2 id="chto-nuzhno">Что нужно<a class="anchor" href="#chto-nuzhno" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>Windows x64, Visual Studio 2022 (MSVC v143) с компонентом CMake.</li><li>Anomaly 1.5.3.</li><li>CEF <strong>156.0.34</strong> minimal для windows64:
+<code>cef_binary_156.0.34+g69a489b+chromium-156.0.8078.129_windows64_minimal</code>
+(sha1 <code>e349d652bb2762df551f9b67535475ec89947841</code>) с <a href="https://cef-builds.spotifycdn.com/index.html" class=ext>https://cef-builds.spotifycdn.com/index.html</a>.</li></ul>
+<h2 id="poluchit-kod">Получить код<a class="anchor" href="#poluchit-kod" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code>git clone <span class="tk">--recursive</span> https://github.com/EugenPrinz/anomaly_cef.git</code></pre></figure>
+<h2 id="shagi">Шаги<a class="anchor" href="#shagi" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure class="code"><pre tabindex="0"><code></code></pre></figure>
+<ol><li>Распаковать CEF в <code>src\3rd party\cef\</code> (так, чтобы был <code>src\3rd party\cef\include\cef_app.h</code>). В git его нет.</li><li>Собрать обвязку CEF (<code>libcef_dll_wrapper.lib</code>, /MD) и процесс страниц <code>webui_helper.exe</code> в <code>_build\cef\</code>:
+<figure class="code"><pre tabindex="0"><code>powershell <span class="tk">-ExecutionPolicy</span> Bypass <span class="tk">-File</span> tools\build_webui_cef.ps1</code></pre></figure>
+<p>Повторять после правок в <code>src\xrGame\ext\webui\helper\</code> (там JS-мост страниц <code>window.webui</code>) или смены CEF.</p></li><li>Собрать движок (пути <code>shared</code>/<code>gpu</code> и студийное 3D-превью — только DX11; DX10 — только <code>cpu</code>, DX9 — без страниц):
+<figure class="code"><pre tabindex="0"><code><span class="tf">$msb</span> = <span class="ts">&quot;C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe&quot;</span>
+&amp; <span class="tf">$msb</span> src\engine-vs2022.sln <span class="tk">/p</span>:Configuration=DX11 <span class="tk">/p</span>:Platform=x64 <span class="tk">/p</span>:EnableWebUI=true <span class="tk">/m</span> /nologo <span class="tk">/v</span>:minimal</code></pre></figure>
+<p>Результат — <code>_build\_game\bin_dbg\AnomalyDX11.exe</code> (+ <code>.pdb</code>).</p></li></ol>
+<h2 id="ustanovka-v-igru">Установка в игру<a class="anchor" href="#ustanovka-v-igru" aria-hidden="true" tabindex="-1">#</a></h2>
+<ol><li>Скопировать <code>_build\_game\bin_dbg\AnomalyDX11.exe</code> в <code>&lt;игра&gt;\bin\</code> (старый exe лучше сохранить).</li><li>Скопировать содержимое <code>mods\webui\gamedata\</code> в <code>&lt;игра&gt;\gamedata\</code>.</li><li>Положить рантайм CEF и <code>webui_helper.exe</code> в <code>&lt;игра&gt;\bin\cef\</code> (около 400 МБ):
+<figure class="code"><pre tabindex="0"><code>powershell <span class="tk">-ExecutionPolicy</span> Bypass <span class="tk">-File</span> tools\deploy_webui_cef.ps1 <span class="tk">-GameDir</span> <span class="ts">&quot;D:\Games\Anomaly&quot;</span></code></pre></figure>
+<p><code>-Remove</code> убирает <code>bin\cef\</code> (exe тогда работает с <code>webui.available() == false</code>, родные интерфейсы на месте).</p></li></ol>
+<p>Запускать нужно именно <code>AnomalyDX11.exe</code>: AVX-версия и другие стоковые exe из лаунчера не знают ни webui, ни функций
+шейдеров форка и падают на <code>hud_cursor.s</code> (<code>attempt to call method 'clamp'</code>). В лаунчере снимите галочку AVX или
+запускайте <code>bin\AnomalyDX11.exe -dbg</code> напрямую.</p>
+<p>Профиль браузера — <code>&lt;игра&gt;\webui_cache\</code>, <strong>не</strong> под <code>appdata\</code>: движок сканирует <code>appdata</code> при старте и падает на
+файлах Chromium. Лог CEF — <code>appdata\logs\webui_cef.log</code>.</p>
+<h2 id="proverka">Проверка<a class="anchor" href="#proverka" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li>Запуск с <code>-dbg</code> — DevTools страниц (<code>webui_devtools &lt;вьюха&gt;</code>), аудит вызовов SDK в логе.</li><li>Без уровня: запуск с <code>-webui_bench</code> — в главном меню игра крутит <code>demo/bench.html</code> во всех режимах отрисовки, пишет
+строки <code>* webui stats bench [...]</code> в лог и выходит (окно игры должно быть активным).</li><li>В уровне: <code>webui_stats</code> (кадры, задержки по звеньям), <code>webui_bench_json 30</code> (стоимость JSON на 50/300/1000 предметов),
+<code>webui_list</code>, <code>webui_paint cpu|shared|gpu</code>. Лог игры пишется на диск при выходе или по команде <code>flush</code>.</li></ul>
+<h2 id="izvestnye-problemy-sborki">Известные проблемы сборки<a class="anchor" href="#izvestnye-problemy-sborki" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li><code>error C1902</code> (program database manager mismatch) — в памяти висит <code>mspdbsrv.exe</code> от другой версии MSVC. Закрыть
+другие сборки и VS, <code>Stop-Process -Name mspdbsrv -Force</code>, повторить.</li><li><code>warning LNK4042</code> для <code>lj_vm.obj</code> (LuaJIT) — штатное.</li></ul></article><nav class="pn"><a class="prev" href="../install/"><small>Назад</small>Установка</a><a class="next" href="../first-addon/"><small>Дальше</small>Первый аддон</a></nav></main><nav class="toc" aria-label="На этой странице"><details open><summary>На этой странице</summary><ul><li class="l2"><a href="#chto-nuzhno">Что нужно</a></li><li class="l2"><a href="#poluchit-kod">Получить код</a></li><li class="l2"><a href="#shagi">Шаги</a></li><li class="l2"><a href="#ustanovka-v-igru">Установка в игру</a></li><li class="l2"><a href="#proverka">Проверка</a></li><li class="l2"><a href="#izvestnye-problemy-sborki">Известные проблемы сборки</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некоммерческий проект, не связан с GSC Game World. S.T.A.L.K.E.R. — торговая марка GSC Game World.</p><p><a href="../license/">Лицензии</a> <a href="../roadmap/">Планы</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

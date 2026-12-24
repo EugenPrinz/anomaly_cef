@@ -1,0 +1,7 @@
+/* webui kit: everything in one link. A page: <link rel="stylesheet" href="../kit/kit.css"> and, after it, a theme
+   (<link rel="stylesheet" href="../kit/themes/pda.css">) or its own overrides of the --kit-* variables. */
+@import url("css/tokens.css");
+@import url("css/base.css");
+@import url("css/components.css");
+@import url("css/grid.css");
+@import url("css/skin.css"); /* the native look: applies only when the engine serves the game textures (js/textures.js) */

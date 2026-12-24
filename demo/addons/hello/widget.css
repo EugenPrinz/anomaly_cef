@@ -1,0 +1,4 @@
+/* фон страницы прозрачный: там, где ничего нет, видна игра */
+.pulse { position: fixed; left: 24px; top: 24px; padding: 8px 14px; font-size: 20px;
+	background: var(--kit-bg); border: 1px solid var(--kit-line); border-radius: var(--kit-radius-sm); }
+.pulse--low { color: var(--kit-bad); }

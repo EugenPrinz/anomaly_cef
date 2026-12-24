@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вікна, HUD, розмови — anomaly_cef</title>
+<meta name="description" content="Як замінити вікно Anomaly своєю сторінкою, відкрити своє вікно, поставити віджет на HUD і додати фразу NPC.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Вікна, HUD, розмови — anomaly_cef">
+<meta property="og:description" content="Як замінити вікно Anomaly своєю сторінкою, відкрити своє вікно, поставити віджет на HUD і додати фразу NPC.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/windows/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/windows/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/windows/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/windows/">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/style.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../../assets/search-uk.json" data-root="../../../" data-t='{"copy": "Копіювати", "copied": "Скопійовано", "nothing": "Нічого не знайдено", "loading": "Завантаження…", "hint": "↑ ↓ вибрати, Enter відкрити, Esc закрити", "stop": "Зупинити", "run": "Запустити", "shown": "Показано"}'>
+<a class="skip" href="#main">До тексту</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Розділи" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Вікі</a><a href="../sdk-reference/">Довідник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Пошук у вікі…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Мова"><a href="../../../wiki/windows/" hreflang="ru" lang="ru" title="Русский">RU</a><a href="./" hreflang="uk" lang="uk" title="Українська" aria-current=true>UK</a><a href="../../../en/wiki/windows/" hreflang="en" lang="en" title="English">EN</a></div>
+<button type="button" class="icon theme" aria-label="Змінити тему" title="Змінити тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Пошук у вікі"><div class="search-box"><input type="search" placeholder="Пошук у вікі" aria-label="Пошук у вікі" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрити</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ вибрати, Enter відкрити, Esc закрити</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Розділи"><h2>Початок</h2><ul><li><a href="../">Огляд</a></li><li><a href="../install/">Встановлення</a></li><li><a href="../build/">Збірка з вихідного коду</a></li><li><a href="../first-addon/">Перший аддон</a></li><li><a href="../faq/">Питання та проблеми</a></li></ul><h2>Аддони</h2><ul><li><a href="../manifest/">Маніфест addon.ltx</a></li><li><a href="./" aria-current=page>Вікна, HUD, розмови</a></li><li><a href="../extend/">Доповнити чужу сторінку</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Дозволи та безпека</a></li><li><a href="../network/">Мережа</a></li></ul><h2>UI-кіт</h2><ul><li><a href="../kit/">Вікно за хвилину</a></li><li><a href="../kit-components/">Компоненти</a></li><li><a href="../kit-state/">Стан і фокус</a></li><li><a href="../kit-grid/">Сітка предметів і 3D</a></li><li><a href="../kit-data/">Дані гри</a></li><li><a href="../kit-themes/">Теми й текстури</a></li><li><a href="../../../demo/kit/showcase.html">Вітрина кіта</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Як користуватися</a></li><li><a href="../sdk-reference/">Довідник функцій</a></li></ul><h2>Вбудоване</h2><ul><li><a href="../addons/">Аддони в комплекті</a></li><li><a href="../builtin/">Меню, КПК, навчання</a></li></ul><h2>Довідка</h2><ul><li><a href="../console/">Консольні команди</a></li><li><a href="../lua/">Lua API рушія</a></li><li><a href="../internals/">Як це влаштовано</a></li><li><a href="../roadmap/">Плани</a></li><li><a href="../license/">Ліцензії</a></li></ul></nav><main id="main"><div class="callout lang-note"><p>Переклад зроблено зі знімка й може відставати. Якщо є розбіжності, правильний російський текст.</p></div><article><h1>Вікна, HUD, розмови</h1><p class="lead">Аддон може замінити вікно гри, додати своє або поставити віджет на HUD. В усіх випадках досить рядка в маніфесті.</p><h2 id="replace">Замінити вікно гри<a class="anchor" href="#replace" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Назвіть id вікна та свою сторінку:</p>
+<figure class="code"><pre tabindex="0"><code><span class="tk">[addon]</span>
+<span class="tf">priority</span> = 50
+<span class="tk">
+[windows]</span>
+<span class="tf">pda</span> = my_pda.html</code></pre></figure>
+<p>Стандартні сторінки гри зареєстровані з пріоритетом −100, тому звичайний аддон їх перекриває. Якщо сторінка не відкриється, гра покаже рідне вікно.</p>
+<h2 id="own">Додати своє вікно<a class="anchor" href="#own" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Дайте вікну id з префіксом папки, наприклад <code>my_addon.log</code>. Відкрити його можна чотирма способами:</p>
+<ul><li><strong>З розмови</strong> — секцією <a href="#dialog"><code>[dialog]</code></a>, без Lua.</li><li><strong>Зі списку аддонів</strong> — вікно з id <code>&lt;папка&gt;.settings</code> отримує кнопку налаштування.</li><li><strong>Зі своєї сторінки</strong> — <code>game.ui.open_window('my_addon.log')</code>, потрібен дозвіл <code>ui.window</code>.</li><li><strong>З Lua</strong> — <code>webui_kit_api.open_window(&quot;my_addon.log&quot;, { npc = id, reach = 6 })</code>. Параметри прийдуть у <code>kit.page.params</code>.</li></ul>
+<p>Кнопка закриття на сторінці просить гру закрити вікно:</p>
+<figure class="code"><pre tabindex="0"><code>ui.<span class="tf">window</span>({
+	title: <span class="ts">'Журнал'</span>,
+	body: <span class="ts">'…'</span>,
+	onClose: () =&gt; { kit.bridge.<span class="tf">send</span>(<span class="ts">'close'</span>); <span class="tk">return</span> <span class="tk">false</span>; },
+});</code></pre></figure>
+<p><code>return false</code> лишає вікно на екрані, доки його не закриє сама гра.</p>
+<h2 id="dialog">Репліки в розмові: <code>[dialog]</code><a class="anchor" href="#dialog" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Аддон може відкрити своє вікно з розмови з NPC без власного Lua. Для цього в <code>addon.ltx</code> є секції:</p>
+<ul><li><code>[dialog]</code> — репліка з ім'ям <code>main</code>;</li><li><code>[dialog:&lt;ім'я&gt;]</code> — додаткові репліки, не більше 16 на аддон.</li></ul>
+<figure class="code"><pre tabindex="0"><code><span class="tk">[dialog]</span>
+<span class="tf">text</span>   = Давай поторгуемся      <span class="tc">; репліка гравця (текст або id рядка st_...)</span>
+<span class="tf">answer</span> = Ну, показывай          <span class="tc">; відповідь NPC, необов'язково</span>
+<span class="tf">window</span> = barter                 <span class="tc">; id вікна цього ж аддона</span>
+<span class="tf">who</span>    = trader                 <span class="tc">; stalker | trader | any, за замовчуванням stalker</span>
+<span class="tf">reach</span>  = 6                      <span class="tc">; метри, за замовчуванням 6 (1..50)</span></code></pre></figure>
+<p>Рушій читає ці секції у <code>webui.addons()</code> як поле <code>dialogs = [{ name, text, answer, window, who, reach }]</code>. <code>text</code> і <code>answer</code> перекодовуються з UTF-8 у кодування гри, як <code>name</code>. Секція без <code>text</code> або без правильного id вікна пропускається, а в журнал пишеться помилка. Вимкнений аддон теж показує свої репліки; чи додавати їх у розмову, вирішує скрипт kit (DXML), який перевіряє <code>enabled</code>.</p>
+<p>На сторінці такого вікна NPC доступний як <code>kit.page.params.npc</code>, а його інвентар — як <code>game.inventory('npc')</code>. Якщо NPC пішов, загинув або став ворогом, приходить подія <code>npc_gone</code>, і за секунду вікно закривається саме.</p>
+<h2 id="hud">HUD-віджети<a class="anchor" href="#hud" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><code>[hud] ім'я_подання = сторінка.html</code> — рушій відкриває подання на весь екран через <code>webui.hud(ім'я, true)</code>, коли гравець
+на рівні, і закриває, коли гравець виходить із рівня. Сторінка віджета:</p>
+<ul><li>прозора (<code>html, body { background: transparent }</code>), малює лише свій елемент;</li><li>спілкується з Lua за ім'ям подання: <code>webui_bridge.on(&quot;better_inv_compass&quot;, fn)</code>, <code>webui_bridge.send(...)</code>;</li><li>введення не отримує (HUD не захоплює мишу); якщо потрібне введення — це вікно, а не віджет.</li></ul>
+<p>Ціна: кожен віджет — окремий браузер і текстура розміром з екран. Для кількох віджетів це нормально; для багатьох
+дрібних — краще слоти kit в одній HUD-сторінці (<code>kit.widget({ slot: 'hud.right', ... })</code>, <a href="../extend/">§9</a>), щойно етапи
+перенесення HUD зроблять таку сторінку.</p>
+<h2 id="modes">Два режими: web і нативний<a class="anchor" href="#modes" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Нативні вікна (CUI, Lua <code>CUIScriptWnd</code>) залишаються в грі. Яке вікно відкриється, вирішує гравець:</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Де</th><th>Що</th></tr></thead><tbody><tr><td>консоль <code>webui_mode web|native</code></td><td>режим гри загалом (за замовчуванням <code>web</code>), зберігається в <code>user.ltx</code></td></tr><tr><td>консоль <code>webui_window &lt;id&gt; web|native|default</code></td><td>режим одного вікна поверх загального (<code>default</code> — зняти), зберігається; без аргументів — список</td></tr><tr><td>Lua <code>webui.set_mode(m)</code>, <code>webui.set_window_mode(id, m)</code></td><td>те саме зі скрипту (для майбутньої вкладки налаштувань)</td></tr></tbody></table></div>
+<p><strong>Домовленість для кожного вікна, яке переноситься на web</strong> (і для вікон аддонів):</p>
+<figure class="code"><pre tabindex="0"><code><span class="tc">-- у точці, де гра відкриває вікно X (клавіша, колбек, підмінений start(), C++-шлюз):</span>
+webui_bridge.<span class="tf">open_window</span>(<span class="ts">&quot;X&quot;</span>, {
+	web = <span class="tk">function</span>(page)           <span class="tc">-- сторінка вікна X: стандартна або аддона-переможця</span>
+		webui.<span class="tf">open</span>(VIEW, page)
+		webui.<span class="tf">focus</span>(VIEW, <span class="tk">true</span>)
+		<span class="tc">-- + те, що робить нативне вікно: Register_UI, actor_menu_mode(N), звуки ... (каталог, розділ 3)</span>
+	<span class="tk">end</span>,
+	native = <span class="tk">function</span>()            <span class="tc">-- старий код, без змін</span>
+		...
+	<span class="tk">end</span>,
+})</code></pre></figure>
+<p><code>webui.route(id)</code> (а також <code>webui_bridge.route</code> і C++ <code>webui::route</code>) повертає сторінку, лише якщо: режим вікна — web,
+для вікна є сторінка (аддон або <code>webui.register_window</code>), браузер працює. Інакше — нативне вікно. Якщо <code>web(page)</code>
+кидає помилку, <code>open_window</code> пише її в журнал і відкриває нативне вікно. Вибір робиться <strong>під час відкриття</strong>: щоб змінити
+режим відкритого вікна, його треба закрити й відкрити знову.</p>
+<p>Стандартні сторінки гри реєструються так само, як аддони, але з низьким пріоритетом:
+<code>webui.register_window(&quot;inventory&quot;, &quot;demo/grid.html&quot;, -100, &quot;webui demo&quot;)</code> (так робить демо).</p>
+<h2 id="reload">Гаряче перезавантаження<a class="anchor" href="#reload" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li><code>webui_reload</code> — перечитати всі маніфести, перезібрати реєстр (теми, розширення, переможців), перезавантажити
+з диска сторінки всіх відкритих подань; HUD-віджети закриваються й відкриваються наново з новими переможцями.
+<code>webui_reload &lt;подання&gt;</code> — перезавантажити одну сторінку. З Lua: <code>webui.reload_addons()</code>, <code>webui.reload(name)</code>.</li><li><code>webui_autoreload 1</code> — те саме автоматично, коли змінюється будь-який файл у <code>gamedata\webui\</code> (через 0,3 с після
+останнього запису). Для розробки; зберігається.</li><li>Після перезавантаження сторінка починає з нуля: її Lua-бік отримує подію <code>&quot;loaded&quot;</code>, а після <code>webui_reload</code> —
+ще й <code>&quot;reloaded&quot;</code> (<code>webui_bridge.on_events</code>), і має надіслати сторінці дані заново (як під час першого відкриття).</li><li>Lua-скрипти аддона не перезавантажуються (це гра, а не браузер); зміни <code>[windows]</code>, додані з Lua через
+<code>webui.register_window</code>, зберігаються під час <code>webui_reload</code>.</li></ul>
+<h2 id="hidden">Схована сторінка<a class="anchor" href="#hidden" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Вікно, яке сховали, але не закрили, не отримує кадрів, а його таймери й повідомлення працюють. Сторінка дізнається про це звичайним способом: <code>document.hidden</code> і подія <code>visibilitychange</code>. Схованою не опитуйте гру й не крутіть анімації.</p></article><nav class="pn"><a class="prev" href="../manifest/"><small>Назад</small>Маніфест addon.ltx</a><a class="next" href="../extend/"><small>Далі</small>Доповнити чужу сторінку</a></nav></main><nav class="toc" aria-label="На цій сторінці"><details open><summary>На цій сторінці</summary><ul><li class="l2"><a href="#replace">Замінити вікно гри</a></li><li class="l2"><a href="#own">Додати своє вікно</a></li><li class="l2"><a href="#dialog">Репліки в розмові: [dialog]</a></li><li class="l2"><a href="#hud">HUD-віджети</a></li><li class="l2"><a href="#modes">Два режими: web і нативний</a></li><li class="l2"><a href="#reload">Гаряче перезавантаження</a></li><li class="l2"><a href="#hidden">Схована сторінка</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некомерційний проєкт, не пов'язаний із GSC Game World. S.T.A.L.K.E.R. — торгова марка GSC Game World.</p><p><a href="../license/">Ліцензії</a> <a href="../roadmap/">Плани</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>anomaly_cef — интерфейсы S.T.A.L.K.E.R. Anomaly на HTML, CSS и JavaScript</title>
+<meta name="description" content="Экспериментальный форк движка Anomaly 1.5.3 с браузером Chromium внутри. Окна, HUD и новые механики делаются веб-страницами.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="anomaly_cef — интерфейсы S.T.A.L.K.E.R. Anomaly на HTML, CSS и JavaScript">
+<meta property="og:description" content="Экспериментальный форк движка Anomaly 1.5.3 с браузером Chromium внутри. Окна, HUD и новые механики делаются веб-страницами.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body class="home-page" data-search="assets/search-ru.json" data-root="./" data-t='{"copy": "Копировать", "copied": "Скопировано", "nothing": "Ничего не нашлось", "loading": "Загрузка…", "hint": "↑ ↓ выбрать, Enter открыть, Esc закрыть", "stop": "Остановить", "run": "Запустить", "shown": "Показано"}'>
+<a class="skip" href="#main">К тексту</a>
+<header class="top">
+<a class="brand" href="./"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="wiki/">Вики</a><a href="wiki/sdk-reference/">Справочник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Поиск по вики…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Язык"><a href="./" hreflang="ru" lang="ru" title="Русский" aria-current=true>RU</a><a href="uk/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="en/" hreflang="en" lang="en" title="English">EN</a></div>
+<button type="button" class="icon theme" aria-label="Сменить тему" title="Сменить тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Поиск по вики"><div class="search-box"><input type="search" placeholder="Поиск по вики" aria-label="Поиск по вики" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрыть</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ выбрать, Enter открыть, Esc закрыть</p></dialog>
+<main id="main" class="home"><section class="hero">
+<h1>Интерфейсы Anomaly на HTML, CSS и JavaScript</h1>
+<p class="sub">Экспериментальный форк движка S.T.A.L.K.E.R. Anomaly 1.5.3 со встроенным Chromium. Окно, виджет HUD или механика — это папка с веб-страницей.</p>
+<p class="actions"><a class="btn main" href="wiki/first-addon/">Первый аддон</a><a class="btn" href="wiki/install/">Установка</a></p>
+<p class="note">Открытая бета готовится. Готовых загрузок пока нет, движок собирают <a href="wiki/build/">из исходников</a>.</p>
+<div class="example">
+<div class="tabs"><div class="tablist" role="tablist"><button type="button" role="tab" id="tab-0" aria-controls="panel-0" aria-selected="true">diary.js</button><button type="button" role="tab" id="tab-1" aria-controls="panel-1" aria-selected="false">addon.ltx</button><button type="button" role="tab" id="tab-2" aria-controls="panel-2" aria-selected="false">diary.html</button><button type="button" role="tab" id="tab-3" aria-controls="panel-3" aria-selected="false">diary.css</button></div><div role="tabpanel" id="panel-0" aria-labelledby="tab-0"><figure class="code"><pre tabindex="0"><code><span class="tk">import</span> kit, { ui, h, game, signal, computed, toast } <span class="tk">from</span> <span class="ts">'/kit/js/kit.js'</span>;
+
+<span class="tk">await</span> kit.<span class="tf">boot</span>({ page: <span class="ts">'hello.diary'</span> });
+
+<span class="tk">const</span> text = <span class="tf">signal</span>((<span class="tk">await</span> game.storage.<span class="tf">get</span>(<span class="ts">'diary'</span>)) || <span class="ts">''</span>);   <span class="tc">// право storage</span>
+<span class="tk">const</span> actor = game.<span class="tf">actor</span>();
+
+<span class="tk">async</span> <span class="tk">function</span> <span class="tf">save</span>() {
+	<span class="tk">await</span> game.storage.<span class="tf">set</span>(<span class="ts">'diary'</span>, text.value);
+	<span class="tf">toast</span>({ kind: <span class="ts">'good'</span>, text: <span class="ts">'Записано в сохранение'</span> });
+}
+
+<span class="tk">async</span> <span class="tk">function</span> <span class="tf">reward</span>() {
+	<span class="tk">try</span> {
+		<span class="tk">const</span> money = <span class="tk">await</span> game.actor.<span class="tf">give_money</span>(<span class="tn">100</span>);          <span class="tc">// право money.write: в первый раз спросит игра</span>
+		<span class="tf">toast</span>({ kind: <span class="ts">'good'</span>, text: <span class="ts">`На счету ${kit.fmt.money(money)}`</span> });
+	} <span class="tk">catch</span> (e) {
+		<span class="tf">toast</span>({ kind: <span class="ts">'bad'</span>, title: e.code, text: <span class="ts">'Награды не будет'</span> });   <span class="tc">// E_PERMISSION, если игрок отказал</span>
+	}
+}
+
+document.body.<span class="tf">append</span>(ui.<span class="tf">window</span>({
+	title: <span class="ts">'Дневник'</span>, <span class="tk">class</span>: <span class="ts">'diary'</span>, center: <span class="tk">true</span>,
+	body: <span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-col'</span> },
+		ui.<span class="tf">textarea</span>({ value: text, placeholder: <span class="ts">'Что случилось сегодня?'</span> }),
+		<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-row'</span> },
+			ui.<span class="tf">button</span>({ label: <span class="ts">'Сохранить'</span>, variant: <span class="ts">'primary'</span>, onClick: save }),
+			ui.<span class="tf">button</span>({ label: <span class="ts">'Гонорар 100 RU'</span>, onClick: reward }),
+			<span class="tf">h</span>(<span class="ts">'span'</span>, { <span class="tk">class</span>: <span class="ts">'kit-muted'</span>, text: <span class="tf">computed</span>(() =&gt; kit.fmt.<span class="tf">money</span>(actor.money.value)) }))),
+	onClose: () =&gt; { kit.bridge.<span class="tf">send</span>(<span class="ts">'close'</span>); <span class="tk">return</span> <span class="tk">false</span>; },   <span class="tc">// закрывает окно сама игра</span>
+}));</code></pre></figure></div><div role="tabpanel" id="panel-1" aria-labelledby="tab-1" hidden><figure class="code"><pre tabindex="0"><code><span class="tk">[addon]</span>
+<span class="tf">name</span>        = Дневник
+<span class="tf">version</span>     = 1.0
+<span class="tf">author</span>      = me
+<span class="tf">description</span> = Заметки сталкера, которые лежат в сохранении игры.
+<span class="tf">requires</span>    = 2
+<span class="tf">permissions</span> = storage, money.write
+<span class="tk">
+[hud]</span>
+<span class="tf">hello_health</span> = widget.html
+<span class="tk">
+[windows]</span>
+<span class="tf">hello.settings</span> = diary.html
+<span class="tk">
+[dialog]</span>
+<span class="tf">text</span>   = Дай-ка запишу, что ты сказал.
+<span class="tf">window</span> = hello.settings
+<span class="tf">who</span>    = any</code></pre></figure></div><div role="tabpanel" id="panel-2" aria-labelledby="tab-2" hidden><figure class="code"><pre tabindex="0"><code><span class="tk">&lt;!doctype</span> html<span class="tk">&gt;</span>
+<span class="tk">&lt;html</span> <span class="tf">lang</span>=<span class="ts">&quot;ru&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;head</span><span class="tk">&gt;</span>
+<span class="tk">&lt;meta</span> <span class="tf">charset</span>=<span class="ts">&quot;utf-8&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;link</span> <span class="tf">rel</span>=<span class="ts">&quot;stylesheet&quot;</span> <span class="tf">href</span>=<span class="ts">&quot;/kit/kit.css&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;link</span> <span class="tf">rel</span>=<span class="ts">&quot;stylesheet&quot;</span> <span class="tf">href</span>=<span class="ts">&quot;diary.css&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;script</span> <span class="tf">type</span>=<span class="ts">&quot;module&quot;</span> <span class="tf">src</span>=<span class="ts">&quot;diary.js&quot;</span><span class="tk">&gt;</span><span class="tk">&lt;/script</span><span class="tk">&gt;</span>
+<span class="tk">&lt;/head</span><span class="tk">&gt;</span>
+<span class="tk">&lt;body</span><span class="tk">&gt;</span><span class="tk">&lt;/body</span><span class="tk">&gt;</span>
+<span class="tk">&lt;/html</span><span class="tk">&gt;</span></code></pre></figure></div><div role="tabpanel" id="panel-3" aria-labelledby="tab-3" hidden><figure class="code"><pre tabindex="0"><code>.diary { <span class="tf">width</span>: 640px; }
+.diary textarea { <span class="tf">min-height</span>: 180px; }
+.diary .kit-row { <span class="tf">flex-wrap</span>: wrap; }</code></pre></figure></div></div>
+<figure class="demo" data-src="demo/addons/hello/diary.html?ask=money.write&amp;perms=storage,money.write" style="--w:720;--h:520"><div class="demo-screen"><img src="img/hello.webp" width="820" height="520" alt=""><button type="button" class="demo-run">Запустить</button></div><figcaption><code>https://webui.local/addons/hello/diary.html</code><span>Окно этого аддона. Данные игрока — заглушка.</span><a href="demo/addons/hello/diary.html?ask=money.write&amp;perms=storage,money.write">Открыть отдельно</a></figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>Что уже есть</h2>
+<p class="sub">Главное меню, КПК, инвентарь, HUD, разговоры и экран загрузки. Родной интерфейс остаётся в игре, вернуть его можно в настройках.</p>
+<div class="shots">
+<figure><a href="img/barter.webp"><img src="img/barter.webp" width="1400" height="924" alt="Окно бартера: вещи игрока, стол обмена и вещи торговца" loading="lazy"></a><figcaption><b>Бартер</b>Обмен вещами с NPC. Предпросмотр в браузере</figcaption></figure>
+<figure><a href="img/grid-inventory.webp"><img src="img/grid-inventory.webp" width="1346" height="1054" alt="Сеточный инвентарь: снаряжение, рюкзак и ящик рядом" loading="lazy"></a><figcaption><b>Сеточный инвентарь</b>Повороты, стопки, ящики и тела рядом. Предпросмотр</figcaption></figure>
+<figure><a href="img/inventory-3d.webp"><img src="img/inventory-3d.webp" width="760" height="551" alt="Ячейки инвентаря с 3D-моделями предметов" loading="lazy"></a><figcaption><b>Живые модели в ячейках</b>У каждой своя камера и свет. Снято в игре</figcaption></figure>
+<figure><a href="img/item-compare.webp"><img src="img/item-compare.webp" width="570" height="356" alt="Диаграмма сравнения четырёх винтовок" loading="lazy"></a><figcaption><b>Сравнение предметов</b>Дополняет чужой инвентарь. Снято в игре</figcaption></figure>
+<figure><a href="img/pda-map.webp"><img src="img/pda-map.webp" width="1220" height="610" alt="Карта Кордона в КПК" loading="lazy"></a><figcaption><b>КПК</b>Карта, задания, контакты и другие вкладки. Предпросмотр</figcaption></figure>
+<figure><a href="img/terminal.webp"><img src="img/terminal.webp" width="1024" height="768" alt="Зелёный экран терминала со списком контрактов" loading="lazy"></a><figcaption><b>Терминал на базе</b>Страница на экране монитора в мире. Предпросмотр</figcaption></figure>
+</div>
+<p><a href="wiki/addons/">Все аддоны в комплекте</a></p>
+</section>
+
+<section class="row">
+<div>
+<h2>Где работает страница</h2>
+<p>Аддон называет место одной строкой в <a href="wiki/manifest/">манифесте</a>.</p>
+</div>
+<div class="table"><table><tbody>
+<tr><td>Окно игры</td><td>Вместо инвентаря, КПК, разговора или меню</td></tr>
+<tr><td>Своё окно</td><td>Из разговора с NPC, из списка аддонов или из Lua</td></tr>
+<tr><td>HUD</td><td>Прозрачный слой поверх игры</td></tr>
+<tr><td>Чужая страница</td><td>Вкладка, пункт меню, панель</td></tr>
+<tr><td>Модель в мире</td><td>Монитор, по которому можно кликать</td></tr>
+<tr><td>Экран загрузки</td><td>С настоящим прогрессом</td></tr>
+</tbody></table></div>
+</section>
+
+<section class="row">
+<div>
+<h2>Права</h2>
+<p>Аддон сам умеет только читать игру. Об опасном игра спрашивает игрока. <a href="wiki/permissions/">Права и безопасность</a></p>
+<p>К файлам компьютера у страниц доступа нет. Системной песочницы у Chromium пока нет, а Lua-скрипты модов эта защита не ограничивает.</p>
+</div>
+<a href="img/consent-ru.webp"><img src="img/consent-ru.webp" width="660" height="290" alt="Вопрос игры: аддон «Дневник» просит разрешение давать и забирать деньги" loading="lazy"></a>
+</section>
+
+<section class="row">
+<div>
+<h2>Установка</h2>
+<p>Windows x64, DirectX 11, Anomaly 1.5.3. Для сборки — Visual Studio 2022.</p>
+</div>
+<ol>
+<li><a href="wiki/build/">Собрать движок</a> с webui из <a href="https://github.com/EugenPrinz/anomaly_cef">репозитория</a>.</li>
+<li>Сохранить свою папку <code>bin</code> и <a href="wiki/install/">скопировать файлы</a> в игру.</li>
+<li>Запустить <code>AnomalyDX11.exe</code> и выбрать новые окна.</li>
+</ol>
+</section>
+
+<section class="row">
+<h2>Лицензии</h2>
+<div><p>Код webui — GPLv3. Движок X-Ray остаётся под лицензией GSC Game World, коммерческое использование запрещено. У CEF и Chromium свои лицензии. <a href="wiki/license/">Подробно</a></p></div>
+</section>
+</main>
+<footer class="foot"><p>Некоммерческий проект, не связан с GSC Game World. S.T.A.L.K.E.R. — торговая марка GSC Game World.</p><p><a href="wiki/license/">Лицензии</a> <a href="wiki/roadmap/">Планы</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>

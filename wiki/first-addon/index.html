@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Первый аддон — anomaly_cef</title>
+<meta name="description" content="Пошагово - виджет HUD и окно-дневник для Anomaly на HTML и JavaScript, без Lua.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
+<meta property="og:title" content="Первый аддон — anomaly_cef">
+<meta property="og:description" content="Пошагово - виджет HUD и окно-дневник для Anomaly на HTML и JavaScript, без Lua.">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/wiki/first-addon/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/wiki/first-addon/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/wiki/first-addon/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/wiki/first-addon/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="wiki" data-search="../../assets/search-ru.json" data-root="../../" data-t='{"copy": "Копировать", "copied": "Скопировано", "nothing": "Ничего не нашлось", "loading": "Загрузка…", "hint": "↑ ↓ выбрать, Enter открыть, Esc закрыть", "stop": "Остановить", "run": "Запустить", "shown": "Показано"}'>
+<a class="skip" href="#main">К тексту</a>
+<header class="top">
+<button type="button" class="burger" aria-label="Разделы" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor" stroke-width="2"/></svg></button><a class="brand" href="../../"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>anomaly_cef</span></a>
+<nav class="top-nav"><a href="../" aria-current="page">Вики</a><a href="../sdk-reference/">Справочник SDK</a><a href="https://github.com/EugenPrinz/anomaly_cef">GitHub</a></nav>
+<button type="button" class="search-open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12.5L18 18" stroke="currentColor" stroke-width="2"/></svg><span>Поиск по вики…</span><kbd>/</kbd></button>
+<div class="langs" role="group" aria-label="Язык"><a href="./" hreflang="ru" lang="ru" title="Русский" aria-current=true>RU</a><a href="../../uk/wiki/first-addon/" hreflang="uk" lang="uk" title="Українська">UK</a><a href="../../en/wiki/first-addon/" hreflang="en" lang="en" title="English">EN</a></div>
+<button type="button" class="icon theme" aria-label="Сменить тему" title="Сменить тему"><svg class="sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg><svg class="moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11z"/></svg></button>
+</header>
+<dialog class="search" aria-label="Поиск по вики"><div class="search-box"><input type="search" placeholder="Поиск по вики" aria-label="Поиск по вики" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits"><button type="button" class="search-close">Закрыть</button></div><ul id="hits" role="listbox"></ul><p class="search-hint">↑ ↓ выбрать, Enter открыть, Esc закрыть</p></dialog>
+<div class="wrap"><nav class="side" id="side" aria-label="Разделы"><h2>Начало</h2><ul><li><a href="../">Обзор</a></li><li><a href="../install/">Установка</a></li><li><a href="../build/">Сборка из исходников</a></li><li><a href="./" aria-current=page>Первый аддон</a></li><li><a href="../faq/">Вопросы и проблемы</a></li></ul><h2>Аддоны</h2><ul><li><a href="../manifest/">Манифест addon.ltx</a></li><li><a href="../windows/">Окна, HUD, разговоры</a></li><li><a href="../extend/">Дополнить чужую страницу</a></li><li><a href="../tutorials/">Уроки</a></li><li><a href="../permissions/">Права и безопасность</a></li><li><a href="../network/">Сеть</a></li></ul><h2>UI-кит</h2><ul><li><a href="../kit/">Окно за минуту</a></li><li><a href="../kit-components/">Компоненты</a></li><li><a href="../kit-state/">Состояние и фокус</a></li><li><a href="../kit-grid/">Сетка предметов и 3D</a></li><li><a href="../kit-data/">Данные игры</a></li><li><a href="../kit-themes/">Темы и текстуры</a></li><li><a href="../../demo/kit/showcase.html">Витрина кита</a></li></ul><h2>JS SDK</h2><ul><li><a href="../sdk/">Как пользоваться</a></li><li><a href="../sdk-reference/">Справочник функций</a></li></ul><h2>Встроенное</h2><ul><li><a href="../addons/">Аддоны в комплекте</a></li><li><a href="../builtin/">Меню, КПК, обучение</a></li></ul><h2>Справка</h2><ul><li><a href="../console/">Консольные команды</a></li><li><a href="../lua/">Lua API движка</a></li><li><a href="../internals/">Как это устроено</a></li><li><a href="../roadmap/">Планы</a></li><li><a href="../license/">Лицензии</a></li></ul></nav><main id="main"><article><h1>Первый аддон</h1><p class="lead">Сделаем аддон из семи небольших файлов: здоровье игрока на HUD и дневник, который хранит записи в сохранении. Своего Lua в нём нет.</p><p>Что должно быть готово: <a href="../install/">установленный webui</a> и любой текстовый редактор. Для подсказок по функциям игры в VS Code пригодится файл <a href="../sdk/#types"><a href="../sdk-reference/"><code>game.d.ts</code></a></a>.</p>
+<h2 id="1-papka-i-manifest">1. Папка и манифест<a class="anchor" href="#1-papka-i-manifest" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Создайте папку <code>gamedata\webui\addons\hello\</code> и файл <code>addon.ltx</code> в ней:</p>
+<figure class="code"><figcaption>addon.ltx</figcaption><pre tabindex="0"><code><span class="tk">[addon]</span>
+<span class="tf">name</span>        = Дневник
+<span class="tf">version</span>     = 1.0
+<span class="tf">author</span>      = me
+<span class="tf">description</span> = Заметки сталкера, которые лежат в сохранении игры.
+<span class="tf">requires</span>    = 2
+<span class="tf">permissions</span> = storage, money.write
+<span class="tk">
+[hud]</span>
+<span class="tf">hello_health</span> = widget.html
+<span class="tk">
+[windows]</span>
+<span class="tf">hello.settings</span> = diary.html
+<span class="tk">
+[dialog]</span>
+<span class="tf">text</span>   = Дай-ка запишу, что ты сказал.
+<span class="tf">window</span> = hello.settings
+<span class="tf">who</span>    = any</code></pre></figure>
+<ul><li><code>requires = 2</code> — нужная версия API webui. На старом движке аддон просто выключится.</li><li><code>permissions</code> — всё, что аддон делает кроме чтения. <code>storage</code> работает сразу, а о <code>money.write</code> игра <a href="../permissions/#question">спросит игрока</a>.</li><li><code>[hud]</code> ставит виджет, <code>[windows]</code> объявляет окно. Окно с id <code>&lt;папка&gt;.settings</code> получает кнопку «Настроить» в списке аддонов.</li><li><code>[dialog]</code> добавляет фразу в разговор с NPC, и она открывает то же окно.</li></ul>
+<p>Сохраняйте файлы в UTF-8. Все ключи описаны на странице <a href="../manifest/">«Манифест addon.ltx»</a>.</p>
+<h2 id="2-vidzhet-na-hud">2. Виджет на HUD<a class="anchor" href="#2-vidzhet-na-hud" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Страница виджета почти пустая: стили кита, свой стиль и свой модуль.</p>
+<figure class="code"><figcaption>widget.html</figcaption><pre tabindex="0"><code><span class="tk">&lt;!doctype</span> html<span class="tk">&gt;</span>
+<span class="tk">&lt;html</span> <span class="tf">lang</span>=<span class="ts">&quot;ru&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;head</span><span class="tk">&gt;</span>
+<span class="tk">&lt;meta</span> <span class="tf">charset</span>=<span class="ts">&quot;utf-8&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;link</span> <span class="tf">rel</span>=<span class="ts">&quot;stylesheet&quot;</span> <span class="tf">href</span>=<span class="ts">&quot;/kit/kit.css&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;link</span> <span class="tf">rel</span>=<span class="ts">&quot;stylesheet&quot;</span> <span class="tf">href</span>=<span class="ts">&quot;widget.css&quot;</span><span class="tk">&gt;</span>
+<span class="tk">&lt;script</span> <span class="tf">type</span>=<span class="ts">&quot;module&quot;</span> <span class="tf">src</span>=<span class="ts">&quot;widget.js&quot;</span><span class="tk">&gt;</span><span class="tk">&lt;/script</span><span class="tk">&gt;</span>
+<span class="tk">&lt;/head</span><span class="tk">&gt;</span>
+<span class="tk">&lt;body</span><span class="tk">&gt;</span><span class="tk">&lt;/body</span><span class="tk">&gt;</span>
+<span class="tk">&lt;/html</span><span class="tk">&gt;</span></code></pre></figure>
+<figure class="code"><figcaption>widget.css</figcaption><pre tabindex="0"><code><span class="tc">/* фон страницы прозрачный: там, где ничего нет, видна игра */</span>
+.pulse { <span class="tf">position</span>: fixed; <span class="tf">left</span>: 24px; <span class="tf">top</span>: 24px; <span class="tf">padding</span>: 8px 14px; <span class="tf">font-size</span>: 20px;
+	<span class="tf">background</span>: var(<span class="tk">--kit-bg</span>); <span class="tf">border</span>: 1px solid var(<span class="tk">--kit-line</span>); <span class="tf">border-radius</span>: var(<span class="tk">--kit-radius-sm</span>); }
+.pulse<span class="tk">--low</span> { <span class="tf">color</span>: var(<span class="tk">--kit-bad</span>); }</code></pre></figure>
+<figure class="code"><figcaption>widget.js</figcaption><pre tabindex="0"><code><span class="tk">import</span> kit, { h, game, computed } <span class="tk">from</span> <span class="ts">'/kit/js/kit.js'</span>;
+
+<span class="tk">await</span> kit.<span class="tf">boot</span>({ page: <span class="ts">'hello.health'</span> });
+
+<span class="tk">const</span> actor = game.<span class="tf">actor</span>();                          <span class="tc">// живые данные игрока</span>
+<span class="tk">const</span> hp = <span class="tf">computed</span>(() =&gt; Math.<span class="tf">round</span>((actor.hp.value ?? <span class="tn">1</span>) * <span class="tn">100</span>));
+
+document.body.<span class="tf">append</span>(<span class="tf">h</span>(<span class="ts">'div'</span>, {
+	<span class="tk">class</span>: <span class="tf">computed</span>(() =&gt; (hp.value &lt; <span class="tn">40</span> ? <span class="ts">'pulse pulse--low'</span> : <span class="ts">'pulse'</span>)),
+	text: <span class="tf">computed</span>(() =&gt; <span class="ts">`Здоровье ${hp.value}%`</span>),
+}));</code></pre></figure>
+<p><code>game.actor()</code> возвращает <a href="../kit-state/">сигналы</a>: значения, за которыми страница следит сама. Игра присылает изменения, и надпись обновляется без опроса.</p>
+<div class="callout warn"><p class=callout-title>Код только в файлах</p><p>Движок не выполняет <code>&lt;script&gt;</code> с кодом внутри страницы, <code>onclick=&quot;...&quot;</code> и <code>eval</code>. Скрипт подключается отдельным файлом.</p></div>
+<h2 id="3-okno">3. Окно<a class="anchor" href="#3-okno" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><code>diary.html</code> отличается от <code>widget.html</code> только именами файлов. Весь код окна:</p>
+<figure class="code"><figcaption>diary.js</figcaption><pre tabindex="0"><code><span class="tk">import</span> kit, { ui, h, game, signal, computed, toast } <span class="tk">from</span> <span class="ts">'/kit/js/kit.js'</span>;
+
+<span class="tk">await</span> kit.<span class="tf">boot</span>({ page: <span class="ts">'hello.diary'</span> });
+
+<span class="tk">const</span> text = <span class="tf">signal</span>((<span class="tk">await</span> game.storage.<span class="tf">get</span>(<span class="ts">'diary'</span>)) || <span class="ts">''</span>);   <span class="tc">// право storage</span>
+<span class="tk">const</span> actor = game.<span class="tf">actor</span>();
+
+<span class="tk">async</span> <span class="tk">function</span> <span class="tf">save</span>() {
+	<span class="tk">await</span> game.storage.<span class="tf">set</span>(<span class="ts">'diary'</span>, text.value);
+	<span class="tf">toast</span>({ kind: <span class="ts">'good'</span>, text: <span class="ts">'Записано в сохранение'</span> });
+}
+
+<span class="tk">async</span> <span class="tk">function</span> <span class="tf">reward</span>() {
+	<span class="tk">try</span> {
+		<span class="tk">const</span> money = <span class="tk">await</span> game.actor.<span class="tf">give_money</span>(<span class="tn">100</span>);          <span class="tc">// право money.write: в первый раз спросит игра</span>
+		<span class="tf">toast</span>({ kind: <span class="ts">'good'</span>, text: <span class="ts">`На счету ${kit.fmt.money(money)}`</span> });
+	} <span class="tk">catch</span> (e) {
+		<span class="tf">toast</span>({ kind: <span class="ts">'bad'</span>, title: e.code, text: <span class="ts">'Награды не будет'</span> });   <span class="tc">// E_PERMISSION, если игрок отказал</span>
+	}
+}
+
+document.body.<span class="tf">append</span>(ui.<span class="tf">window</span>({
+	title: <span class="ts">'Дневник'</span>, <span class="tk">class</span>: <span class="ts">'diary'</span>, center: <span class="tk">true</span>,
+	body: <span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-col'</span> },
+		ui.<span class="tf">textarea</span>({ value: text, placeholder: <span class="ts">'Что случилось сегодня?'</span> }),
+		<span class="tf">h</span>(<span class="ts">'div'</span>, { <span class="tk">class</span>: <span class="ts">'kit-row'</span> },
+			ui.<span class="tf">button</span>({ label: <span class="ts">'Сохранить'</span>, variant: <span class="ts">'primary'</span>, onClick: save }),
+			ui.<span class="tf">button</span>({ label: <span class="ts">'Гонорар 100 RU'</span>, onClick: reward }),
+			<span class="tf">h</span>(<span class="ts">'span'</span>, { <span class="tk">class</span>: <span class="ts">'kit-muted'</span>, text: <span class="tf">computed</span>(() =&gt; kit.fmt.<span class="tf">money</span>(actor.money.value)) }))),
+	onClose: () =&gt; { kit.bridge.<span class="tf">send</span>(<span class="ts">'close'</span>); <span class="tk">return</span> <span class="tk">false</span>; },   <span class="tc">// закрывает окно сама игра</span>
+}));</code></pre></figure>
+<figure class="code"><figcaption>diary.css</figcaption><pre tabindex="0"><code>.diary { <span class="tf">width</span>: 640px; }
+.diary textarea { <span class="tf">min-height</span>: 180px; }
+.diary .kit-row { <span class="tf">flex-wrap</span>: wrap; }</code></pre></figure>
+<p>Попробуйте прямо здесь. Игры на сайте нет, поэтому ей отвечает заглушка из кита, а вместо вопроса игры откроется похожий диалог. Нажмите «Гонорар», откажите и посмотрите, что получит страница.</p>
+<figure class="demo" data-src="../../demo/addons/hello/diary.html?ask=money.write&amp;perms=storage,money.write" style="--w:820;--h:520"><div class="demo-screen"><img src="../../img/hello.webp" width="820" height="520" alt=""><button type="button" class="demo-run">Запустить</button></div><figcaption><code>https://webui.local/addons/hello/diary.html</code><span>Настоящий код аддона и кита. Данные игрока — заглушка.</span><a href="../../demo/addons/hello/diary.html?ask=money.write&amp;perms=storage,money.write">Открыть отдельно</a></figcaption></figure>
+<h2 id="4-proverit-v-igre">4. Проверить в игре<a class="anchor" href="#4-proverit-v-igre" aria-hidden="true" tabindex="-1">#</a></h2>
+<ol><li>Загрузите сохранение, откройте консоль и введите <code>webui_reload</code>. Игра перечитает аддоны.</li><li>На HUD появится строка со здоровьем.</li><li>Откройте список аддонов в главном меню и нажмите «Настроить» у «Дневника». То же окно откроет фраза «Дай-ка запишу, что ты сказал» в разговоре с NPC. Новые фразы игра читает один раз, поэтому для них её нужно перезапустить.</li></ol>
+<p>Пока правите файлы, включите <code>webui_autoreload 1</code>: страницы перезагружаются сами, когда файл изменился.</p>
+<h2 id="esli-ne-rabotaet">Если не работает<a class="anchor" href="#esli-ne-rabotaet" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li><code>webui_list</code> в консоли показывает аддоны, окна и ошибки манифеста.</li><li>Сообщения <code>console.log</code> и ошибки страниц попадают в лог игры строками <code>~ webui [вьюха]</code> и <code>! webui [вьюха]</code>. Лог запущенной игры пишется на диск командой <code>flush</code>.</li><li>С ключом запуска <code>-dbg</code> работают DevTools: <code>webui_devtools hello_health</code>.</li></ul>
+<p>Другие частые причины собраны на странице <a href="../faq/#addon">«Вопросы и проблемы»</a>.</p>
+<h2 id="chto-dalshe">Что дальше<a class="anchor" href="#chto-dalshe" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li><a href="../kit-components/">Компоненты кита</a> и <a href="../kit-grid/">сетка предметов</a></li><li><a href="../sdk/">Как вызывать функции игры</a></li><li><a href="../extend/">Дополнить чужое окно</a></li><li><a href="../addons/">Готовые аддоны</a>, код которых можно читать как примеры</li></ul></article><nav class="pn"><a class="prev" href="../build/"><small>Назад</small>Сборка из исходников</a><a class="next" href="../faq/"><small>Дальше</small>Вопросы и проблемы</a></nav></main><nav class="toc" aria-label="На этой странице"><details open><summary>На этой странице</summary><ul><li class="l2"><a href="#1-papka-i-manifest">1. Папка и манифест</a></li><li class="l2"><a href="#2-vidzhet-na-hud">2. Виджет на HUD</a></li><li class="l2"><a href="#3-okno">3. Окно</a></li><li class="l2"><a href="#4-proverit-v-igre">4. Проверить в игре</a></li><li class="l2"><a href="#esli-ne-rabotaet">Если не работает</a></li><li class="l2"><a href="#chto-dalshe">Что дальше</a></li></ul></details></nav></div>
+<footer class="foot"><p>Некоммерческий проект, не связан с GSC Game World. S.T.A.L.K.E.R. — торговая марка GSC Game World.</p><p><a href="../license/">Лицензии</a> <a href="../roadmap/">Планы</a> <a href="https://github.com/EugenPrinz/anomaly_cef/issues">GitHub Issues</a></p></footer>
+</body>
+</html>
