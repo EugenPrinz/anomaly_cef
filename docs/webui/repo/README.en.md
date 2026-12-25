@@ -40,8 +40,7 @@ over the HUD, in windows, in the main menu, on the loading screen and even on mo
   to load, the game opens the native window instead.
 
 > **Status:** open beta, single-player only. The menu, the PDA, the inventory and the HUD work on every
-> renderer, DX8–DX11; some addons are still being fixed (see the [table](#bundled-addons)), and the API may change. Plans are on
-> the [site](https://eugenprinz.github.io/anomaly_cef/).
+> renderer, DX8–DX11. Plans are on the [site](https://eugenprinz.github.io/anomaly_cef/).
 
 ## Features
 

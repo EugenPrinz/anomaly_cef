@@ -5,9 +5,9 @@ lead: webui embeds the Chromium browser into the S.T.A.L.K.E.R. Anomaly 1.5.3 en
 ---
 
 ::: warn Project status
-This is an experiment, not a finished mod. The final version is still far away: expect bugs, unfinished windows and changes that break old addons and settings. Back up your saves before installing.
+This is an open beta and an experiment, not a finished mod. The final version is still far away: expect bugs, unfinished windows and changes that break old addons and settings. Back up your saves before installing.
 
-The project is in open beta. A ready-made archive is on the [GitHub releases](https://github.com/EugenPrinz/anomaly_cef/releases) page; the engine can also be [built from source](wiki:build). Some of the included addons are still being tested, and the API may change.
+A ready-made archive is on the [GitHub releases](https://github.com/EugenPrinz/anomaly_cef/releases) page; the engine can also be [built from source](wiki:build).
 :::
 
 ## Where to start
