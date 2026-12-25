@@ -194,6 +194,7 @@ define('itemGrid', (p = {}) => {
 			img.onload = () => el.classList.add('kit-item--img');
 			img.onerror = () => { img.remove(); el.classList.remove('kit-item--img'); };
 			img.src = iconUrl;
+			if (img.complete && img.naturalWidth) el.classList.add('kit-item--img'); // known already: no frame with the letters
 			el.append(img);
 		}
 		el.append(h('div', { class: 'kit-item__glyph', text: glyph(it.name) }));
@@ -209,7 +210,7 @@ define('itemGrid', (p = {}) => {
 		if (it.badge) el.append(h('div', { class: 'kit-item__badge', text: it.badge }));
 		p.render?.(it, el);
 		if (has3d) icons3d.add(keyOf3d(it), el, { sec: it.sec, rot: !!ps?.rot, clip: p.slot ? null : wrap });
-		else icons3d.remove(keyOf3d(it));
+		else icons3d.remove(keyOf3d(it), { el });
 	};
 	const placeEl = (el, it, ps) => {
 		const c = cell();
@@ -234,7 +235,7 @@ define('itemGrid', (p = {}) => {
 		for (const it of g.items) {
 			const id = String(it.id);
 			// taken out (dropped, moved away) and waiting for the data: hidden now, its model goes in the same frame
-			if (g.pendingOut.has(id)) { const e = g.els.get(id); if (e && !e.hidden) icons3d.remove(keyOf3d(it), { veil: true }); if (e) e.hidden = true; continue; }
+			if (g.pendingOut.has(id)) { const e = g.els.get(id); if (e && !e.hidden) icons3d.remove(keyOf3d(it), { veil: true, el: e }); if (e) e.hidden = true; continue; }
 			if (drag && String(drag.item.id) === id && drag.from === g) { seen.add(id); continue; }
 			seen.add(id);
 			const ps = g.pos.get(id) || { x: 0, y: 0, rot: false };
@@ -250,13 +251,13 @@ define('itemGrid', (p = {}) => {
 			const key = `${ps.x},${ps.y},${ps.rot ? 1 : 0},${c}`;
 			if (el.kitPlace !== key) {
 				if (el.kitRot !== !!ps.rot) { el.kitRot = !!ps.rot; fillItem(el, it, ps); }
-				el.kitPlace = key; placeEl(el, it, ps); el.classList.toggle('kit-item--rot', !!ps.rot); icons3d.update(keyOf3d(it), { rot: !!ps.rot });
+				el.kitPlace = key; placeEl(el, it, ps); el.classList.toggle('kit-item--rot', !!ps.rot); icons3d.update(keyOf3d(it), { rot: !!ps.rot }, el);
 			}
 		}
 		for (const [id, el] of g.els) {
 			if (seen.has(id) || g.pendingOut.has(id)) continue;
 			if (drag && String(drag.item.id) === id && drag.from === g) continue;
-			icons3d.remove(`i${id}`, { veil: !el.hidden }); // gone from the data while shown: its model is covered till it goes
+			icons3d.remove(`i${id}`, { veil: !el.hidden, el }); // gone from the data while shown: its model is covered till it goes
 			el.remove();
 			g.els.delete(id);
 		}

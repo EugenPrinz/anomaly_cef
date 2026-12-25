@@ -9,7 +9,7 @@
 <script>try{var t=localStorage.getItem('theme')}catch(e){}if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')</script>
 <meta property="og:title" content="anomaly_cef — веб-интерфейсы для S.T.A.L.K.E.R. Anomaly">
 <meta property="og:description" content="Экспериментальная версия движка S.T.A.L.K.E.R. Anomaly 1.5.3 со встроенным Chromium. Окна, HUD и игровые механики на HTML, CSS и JavaScript.">
-<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/inventory-3d.webp">
+<meta property="og:image" content="https://eugenprinz.github.io/anomaly_cef/img/item-view.webp">
 <link rel="canonical" href="https://eugenprinz.github.io/anomaly_cef/"><link rel="alternate" hreflang="ru" href="https://eugenprinz.github.io/anomaly_cef/"><link rel="alternate" hreflang="uk" href="https://eugenprinz.github.io/anomaly_cef/uk/"><link rel="alternate" hreflang="en" href="https://eugenprinz.github.io/anomaly_cef/en/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
@@ -28,8 +28,9 @@
 <main id="main" class="home"><section class="hero">
 <h1>Веб-интерфейсы для S.T.A.L.K.E.R. Anomaly</h1>
 <p class="sub">Экспериментальная версия движка Anomaly 1.5.3 со встроенным браузером Chromium. Окна, виджеты HUD и игровые механики создаются на HTML, CSS и JavaScript.</p>
-<p class="actions"><a class="btn main" href="wiki/first-addon/">Создать аддон</a><a class="btn" href="wiki/">Документация</a></p>
-<p class="note">Открытая бета находится в подготовке. Готовые сборки не публикуются, движок собирается <a href="wiki/build/">из исходного кода</a>.</p>
+<p class="actions"><a class="btn main" href="wiki/first-addon/">Создать аддон</a><a class="btn" href="wiki/">Документация</a><a class="btn" href="https://youtu.be/hDyNGoyn1h0">Смотреть видео</a></p>
+<p class="note alert"><strong>Это эксперимент, а не готовый мод.</strong> До финальной версии ещё далеко: будут ошибки, недоделанные окна и изменения, после которых старые аддоны и настройки могут перестать работать. Перед установкой сделайте копию сохранений.</p>
+<p class="note">Открытая бета. <a href="https://github.com/EugenPrinz/anomaly_cef/releases">Скачать архив</a> · <a href="wiki/install/">как установить</a> · <a href="wiki/build/">собрать из исходного кода</a>.</p>
 <div class="example">
 <div class="tabs"><div class="tablist" role="tablist"><button type="button" role="tab" id="tab-0" aria-controls="panel-0" aria-selected="true">diary.js</button><button type="button" role="tab" id="tab-1" aria-controls="panel-1" aria-selected="false">addon.ltx</button><button type="button" role="tab" id="tab-2" aria-controls="panel-2" aria-selected="false">diary.html</button><button type="button" role="tab" id="tab-3" aria-controls="panel-3" aria-selected="false">diary.css</button></div><div role="tabpanel" id="panel-0" aria-labelledby="tab-0"><figure class="code"><pre tabindex="0"><code><span class="tk">import</span> kit, { ui, h, game, signal, computed, toast } <span class="tk">from</span> <span class="ts">'/kit/js/kit.js'</span>;
 
@@ -95,13 +96,21 @@ document.body.<span class="tf">append</span>(ui.<span class="tf">window</span>({
 </section>
 
 <section>
+<h2>Возможности фреймворка</h2>
+<p class="sub">Примеры интерфейсов, созданных с помощью webui. Снимки экрана из игры.</p>
+<div class="shots two">
+<figure><a href="img/item-view.webp"><img src="img/item-view.webp" width="1280" height="720" alt="Модель M4A1 на весь экран с подписями, привязанными к деталям" loading="lazy"></a><figcaption><b>Рендеринг 3D-моделей в интерфейсе</b>Модели из игры отображаются на странице с собственной камерой и освещением. Элементы интерфейса привязываются к костям модели.</figcaption></figure>
+<figure><a href="img/inventory.webp"><img src="img/inventory.webp" width="1280" height="720" alt="Сеточный инвентарь с панелью, которую добавил другой аддон" loading="lazy"></a><figcaption><b>Расширяемые окна</b>Окна создаются на HTML, CSS и JavaScript. Аддоны добавляют в них панели и элементы, не изменяя исходные файлы.</figcaption></figure>
+<figure><a href="img/pda-browser.webp"><img src="img/pda-browser.webp" width="1280" height="720" alt="YouTube на экране 3D-модели КПК в руках игрока" loading="lazy"></a><figcaption><b>Веб-содержимое на объектах игрового мира</b>Страницы выводятся на экраны 3D-моделей. Поддерживаются видео, звук и внешние сайты, доступ к сети требует разрешения игрока.</figcaption></figure>
+<figure><a href="img/hud-layout.webp"><img src="img/hud-layout.webp" width="1280" height="720" alt="Редактор HUD: виджеты разных аддонов на одной сетке" loading="lazy"></a><figcaption><b>Модульный HUD</b>Аддоны размещают виджеты на общем слое HUD. Расположение и размер элементов настраиваются во встроенном редакторе.</figcaption></figure>
+</div>
+</section>
+
+<section>
 <h2>Интерфейсы в комплекте</h2>
 <p class="sub">Главное меню, КПК, инвентарь, HUD, диалоги и экран загрузки. Оригинальный интерфейс остаётся в игре и включается в настройках.</p>
 <div class="shots">
 <figure><a href="img/barter.webp"><img src="img/barter.webp" width="1400" height="924" alt="Окно бартера: предметы игрока, область обмена и предметы торговца" loading="lazy"></a><figcaption><b>Бартер</b>Обмен предметами с NPC. Просмотр в браузере</figcaption></figure>
-<figure><a href="img/grid-inventory.webp"><img src="img/grid-inventory.webp" width="1346" height="1054" alt="Сеточный инвентарь: снаряжение, рюкзак и содержимое ящика" loading="lazy"></a><figcaption><b>Сеточный инвентарь</b>Снаряжение, рюкзак и ближайшие контейнеры. Просмотр в браузере</figcaption></figure>
-<figure><a href="img/inventory-3d.webp"><img src="img/inventory-3d.webp" width="760" height="551" alt="Ячейки инвентаря с 3D-моделями предметов" loading="lazy"></a><figcaption><b>3D-модели в ячейках</b>Отдельная камера и освещение для каждой модели. Снимок из игры</figcaption></figure>
-<figure><a href="img/item-compare.webp"><img src="img/item-compare.webp" width="570" height="356" alt="Диаграмма сравнения четырёх винтовок" loading="lazy"></a><figcaption><b>Сравнение предметов</b>Расширение окна инвентаря. Снимок из игры</figcaption></figure>
 <figure><a href="img/pda-map.webp"><img src="img/pda-map.webp" width="1220" height="610" alt="Карта Кордона в КПК" loading="lazy"></a><figcaption><b>КПК</b>Карта, задания, контакты и другие вкладки. Просмотр в браузере</figcaption></figure>
 <figure><a href="img/terminal.webp"><img src="img/terminal.webp" width="1024" height="768" alt="Экран терминала со списком контрактов" loading="lazy"></a><figcaption><b>Терминал на базе</b>Страница на экране монитора в игровом мире. Просмотр в браузере</figcaption></figure>
 </div>

@@ -1,5 +1,6 @@
 // webui kit: DOM helpers. h() builds elements; props that are signals (state.js) stay bound: the element changes when
 // the signal does, and only that attribute/text is touched.
+import { tx } from './lang.js';
 import { isSignal, effect } from './state.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -33,6 +34,8 @@ function setProp(el, key, value) {
 // h('div', { class: 'kit-card', onclick: fn, text: sig }, child, 'text', [more]) -> Element
 export function h(tag, props, ...children) {
 	const el = tag === 'svg' || tag === 'path' || tag === 'circle' ? document.createElementNS(SVG_NS, tag) : document.createElement(tag);
+	// a picture made again (a list redrawn) is painted with the element, not a frame later: no blink
+	if (tag === 'img' && !props?.decoding) el.decoding = 'sync';
 	if (props) {
 		for (const [key, value] of Object.entries(props)) {
 			if (value === undefined) continue;
@@ -194,7 +197,7 @@ export function gameTextPlain(s) {
 export const fmt = {
 	num: (n, d = 0) => Number(n ?? 0).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }),
 	money: (n) => `${Number(n ?? 0).toLocaleString('ru-RU')} RU`,
-	kg: (n, d = 1) => `${Number(n ?? 0).toFixed(d)} кг`,
+	kg: (n, d = 1) => tx(`${Number(n ?? 0).toFixed(d)} кг`, `${Number(n ?? 0).toFixed(d)} kg`),
 	pct: (v) => `${Math.round((v ?? 0) * 100)}%`,
 	gameText, gameTextPlain,
 };

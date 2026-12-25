@@ -1,0 +1,3 @@
+.diary { width: 640px; }
+.diary textarea { min-height: 180px; }
+.diary .kit-row { flex-wrap: wrap; }

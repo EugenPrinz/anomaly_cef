@@ -1,4 +1,5 @@
 // webui kit: windows and tabs.
+import { tx } from '../lang.js';
 import { h, append } from '../dom.js';
 import { isSignal, effect, signal } from '../state.js';
 import { define } from '../registry.js';
@@ -31,7 +32,7 @@ define('window', (p = {}) => {
 		p.sub != null && h('div', { class: 'kit-window__sub', text: p.sub }),
 		h('div', { class: 'kit-window__tools' }, p.tools || [],
 			p.closable !== false && h('button', {
-				type: 'button', class: 'kit-btn kit-btn--ghost kit-btn--icon kit-close', title: 'Закрыть (Esc)', text: '✕',
+				type: 'button', class: 'kit-btn kit-btn--ghost kit-btn--icon kit-close', title: tx('Закрыть (Esc)', 'Close (Esc)'), text: '✕',
 				onclick: () => el.kitClose('button'),
 			})));
 	const body = h('div', { class: ['kit-window__body', p.flush && 'kit-window__body--flush'] });

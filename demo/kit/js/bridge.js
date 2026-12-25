@@ -12,6 +12,8 @@
 //   page -> Lua  { type: 'kit.unsub', topic, id? }
 //   Lua -> page  { type: 'kit.pad', button }               a gamepad button the game read (focus.js)
 
+import './keycode.js';
+
 const native = typeof window !== 'undefined' ? window.webui : undefined;
 export const inGame = !!(native && typeof native.send === 'function');
 
@@ -96,6 +98,7 @@ function dispatch(m) {
 	// a push caused by a message of this page (an action): its latency too
 	if ((m.type === 'kit.inv' || m.type === 'kit.actor') && m.cts != null) record(`push:${m.type.slice(4)}`, m.cts);
 	if (m.type === 'webui.hidden') { setHidden(!!m.on); return; }
+	if (m.type === 'kit.hello') { for (const l of [...listens.values()]) send({ ...l }); return; }
 	if (m.type === 'kit.lat') {
 		clearInterval(latTimer);
 		if (m.on) {
@@ -119,9 +122,21 @@ function dispatch(m) {
 
 if (inGame) native.on(dispatch);
 
+// what this page listens to in Lua (kit.on, kit.sub): said again when Lua asks (kit.hello). Lua forgets the
+// subscriptions of a view when its page has loaded ("loaded" comes after the scripts of the page ran and subscribed)
+// and when its own scripts start again (a level loads, the page lives on)
+const listens = new Map(); // key -> the message
+function remember(m) {
+	if (m.type === 'kit.on') listens.set(`on ${m.event}`, { type: m.type, event: m.event });
+	else if (m.type === 'kit.off') listens.delete(`on ${m.event}`);
+	else if (m.type === 'kit.sub') { const { ts, ...rest } = m; listens.set(`sub ${m.topic} ${m.id ?? ''}`, rest); }
+	else if (m.type === 'kit.unsub') listens.delete(`sub ${m.topic} ${m.id ?? ''}`);
+}
+
 // a message to Lua: send('type', {..}) or send({ type, .. })
 export function send(type, data) {
 	const m = typeof type === 'object' ? type : { type, ...(data || {}) };
+	remember(m);
 	if (m.ts == null) m.ts = now();
 	if (log) console.debug('webui ->', m);
 	if (inGame) native.send(m);

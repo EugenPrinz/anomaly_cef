@@ -1,6 +1,7 @@
 // webui kit: the tooltip, the context menu, dialogs and toasts. All of them live in the layers (layers.js) over the
 // page, are small and opaque (they cover the 3D models under the page, so the game must not draw a model there: the
 // item grid stops reporting a model's window while a layer covers it - see icons3d.js).
+import { tx } from '../lang.js';
 import { h, placeAt, placeBy, fmt, gameText } from '../dom.js';
 import { define, create } from '../registry.js';
 import * as layers from '../layers.js';
@@ -69,18 +70,18 @@ export function initTips() {
 }
 
 // the tooltip of an item (the grid and the lists use it; an addon may override('itemTooltip', ...))
-const CAT = { weapon: 'Оружие', ammo: 'Патроны', outfit: 'Снаряжение', artefact: 'Артефакт', consumable: 'Расходник', device: 'Устройство', quest: 'Квестовый', misc: 'Разное' };
+const CAT = { weapon: tx('Оружие', 'Weapon'), ammo: tx('Патроны', 'Ammo'), outfit: tx('Снаряжение', 'Gear'), artefact: tx('Артефакт', 'Artefact'), consumable: tx('Расходник', 'Consumable'), device: tx('Устройство', 'Device'), quest: tx('Квестовый', 'Quest item'), misc: tx('Разное', 'Misc') };
 export const categoryName = (c) => CAT[c] || '';
 define('itemTooltip', (it = {}) => {
 	const rows = [
-		it.w && ['Размер', `${it.w}×${it.h}`],
-		it.weight != null && ['Вес', fmt.kg(it.weight, 2)],
-		it.cost != null && ['Цена', fmt.money(it.cost)],
-		it.count != null && [it.cat === 'ammo' ? 'Патронов' : 'Количество', it.count],
-		it.uses != null && ['Использований', it.uses],
-		it.mag && ['Магазин', `${it.mag.n} / ${it.mag.max}`],
-		it.cond != null && ['Состояние', `${Math.round(it.cond * 100)}%`],
-		it.upgrades?.length && ['Улучшений', it.upgrades.length],
+		it.w && [tx('Размер', 'Size'), `${it.w}×${it.h}`],
+		it.weight != null && [tx('Вес', 'Weight'), fmt.kg(it.weight, 2)],
+		it.cost != null && [tx('Цена', 'Price'), fmt.money(it.cost)],
+		it.count != null && [it.cat === 'ammo' ? tx('Патронов', 'Rounds') : tx('Количество', 'Count'), it.count],
+		it.uses != null && [tx('Использований', 'Uses'), it.uses],
+		it.mag && [tx('Магазин', 'Magazine'), `${it.mag.n} / ${it.mag.max}`],
+		it.cond != null && [tx('Состояние', 'Condition'), `${Math.round(it.cond * 100)}%`],
+		it.upgrades?.length && [tx('Улучшений', 'Upgrades'), it.upgrades.length],
 	].filter(Boolean);
 	const el = h('div', { class: `kit-tip-item kit-cat-${it.cat || 'misc'}` },
 		h('div', { class: 'kit-tip__title', text: it.name ?? it.sec ?? '?' }),
@@ -186,13 +187,13 @@ export function modal({ title = '', body = '', buttons = [{ label: 'OK', value: 
 }
 
 // confirm('Выбросить?', { title, ok, cancel, danger }) -> Promise<bool>
-export function confirm(text, { title = 'Подтверждение', ok = 'Да', cancel = 'Отмена', danger = false } = {}) {
+export function confirm(text, { title = tx('Подтверждение', 'Confirm'), ok = tx('Да', 'Yes'), cancel = tx('Отмена', 'Cancel'), danger = false } = {}) {
 	return modal({ title, body: text, danger, buttons: [{ label: cancel, value: false }, { label: ok, value: true, variant: danger ? 'danger' : 'primary' }] })
 		.then((v) => v === true);
 }
 
 // prompt('Название', { value, placeholder }) -> Promise<string | null>
-export function prompt(text, { title = '', value = '', placeholder = '', ok = 'OK', cancel = 'Отмена' } = {}) {
+export function prompt(text, { title = '', value = '', placeholder = '', ok = 'OK', cancel = tx('Отмена', 'Cancel') } = {}) {
 	const v = signal(value);
 	let input;
 	const body = h('div', { class: 'kit-col' }, h('div', { text }), input = create('input', { value: v, placeholder }));
@@ -207,12 +208,12 @@ export function prompt(text, { title = '', value = '', placeholder = '', ok = 'O
 }
 
 // amount({ title, text, max, value, min = 1 }) -> Promise<number | null>: how many of a stack (move, drop, sell)
-export function amount({ title = 'Количество', text = '', max = 1, min = 1, value = max } = {}) {
+export function amount({ title = tx('Количество', 'Count'), text = '', max = 1, min = 1, value = max } = {}) {
 	const v = signal(value);
 	const body = h('div', { class: 'kit-col' }, text && h('div', { class: 'kit-muted', text }),
 		create('slider', { min, max, value: v, format: (n) => `${n} / ${max}` }));
 	return modal({
-		title, body, buttons: [{ label: 'Отмена', value: null }, { label: 'Все', value: () => max }, { label: 'OK', value: () => v.peek(), variant: 'primary' }],
+		title, body, buttons: [{ label: tx('Отмена', 'Cancel'), value: null }, { label: tx('Все', 'All'), value: () => max }, { label: 'OK', value: () => v.peek(), variant: 'primary' }],
 		onOpen: (box) => setTimeout(() => box.querySelector('input[type=range]')?.focus(), 0),
 	});
 }

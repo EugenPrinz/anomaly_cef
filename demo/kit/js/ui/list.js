@@ -7,6 +7,7 @@
 //        value (signal of the selected key: two-way), onSelect(item), onActivate(item) (Enter / double click),
 //        onContext(item, x, y), empty: 'text', zebra, sort(a, b) (for a collection), filter(item) (for a collection) })
 // -> the element; el.kitScrollTo(index), el.kitRefresh(), el.kitItems() (the array shown)
+import { tx } from '../lang.js';
 import { h, clamp } from '../dom.js';
 import { isSignal, effect, signal, untracked } from '../state.js';
 import { define } from '../registry.js';
@@ -19,7 +20,7 @@ define('list', (p = {}) => {
 	const selected = isSignal(p.value) ? p.value : signal(p.value ?? null);
 
 	const spacer = h('div', { class: 'kit-list__spacer' });
-	const empty = h('div', { class: 'kit-list__empty', text: p.empty ?? 'Пусто', hidden: true });
+	const empty = h('div', { class: 'kit-list__empty', text: p.empty ?? tx('Пусто', 'Empty'), hidden: true });
 	const el = h('div', { class: ['kit-list', p.zebra && 'kit-list--zebra', 'kit-focus-inset', p.class], tabindex: 0, role: 'listbox', 'data-kit-arrows': '' }, spacer, empty);
 
 	let arr = [];
