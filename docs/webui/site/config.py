@@ -45,6 +45,7 @@ NAV = [
         ("console", ("Консольные команды", "Консольні команди", "Console commands")),
         ("lua", ("Lua API движка", "Lua API рушія", "Engine Lua API")),
         ("internals", ("Архитектура", "Архітектура", "Architecture")),
+        ("engine-fixes", ("Исправления движка", "Виправлення рушія", "Engine fixes")),
         ("contributing", ("Участие в проекте", "Участь у проєкті", "Contributing")),
         ("roadmap", ("План развития", "План розвитку", "Roadmap")),
         ("license", ("Лицензии", "Ліцензії", "Licences")),
@@ -109,6 +110,7 @@ SOURCES = {
 # a document of the repository -> the page of the wiki that shows it (links in the docs lead there)
 DOC_PAGES = {
     "docs/webui/README.md": "index", "docs/webui/addon_api.md": "manifest", "docs/webui/BUILD.md": "build",
+    "docs/webui/engine_fixes.md": "engine-fixes",
     "docs/webui/sdk_ideas.md": "roadmap", "docs/webui/en/BUILD.md": "build", "docs/webui/uk/BUILD.md": "build", "docs/webui/repo/CONTRIBUTING.md": "contributing",
     "docs/webui/repo/NOTICE.md": "license", "NOTICE.md": "license",
     "docs/webui/ru/engine_api.md": "lua", "docs/webui/uk/engine_api.md": "lua", "src/xrGame/ext/webui/README.md": "lua",
