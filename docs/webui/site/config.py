@@ -45,7 +45,7 @@ NAV = [
         ("console", ("Консольные команды", "Консольні команди", "Console commands")),
         ("lua", ("Lua API движка", "Lua API рушія", "Engine Lua API")),
         ("internals", ("Архитектура", "Архітектура", "Architecture")),
-        ("engine-fixes", ("Исправления движка", "Виправлення рушія", "Engine fixes")),
+        ("engine-fixes", ("Изменения движка", "Зміни рушія", "Engine changes")),
         ("contributing", ("Участие в проекте", "Участь у проєкті", "Contributing")),
         ("roadmap", ("План развития", "План розвитку", "Roadmap")),
         ("license", ("Лицензии", "Ліцензії", "Licences")),
