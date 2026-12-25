@@ -78,6 +78,8 @@ void CLevel::g_cl_Spawn(LPCSTR name, u8 rp, u16 flags, Fvector pos)
 	F_entity_Destroy(E);
 }
 
+#include "../xrEngine/load_par.h" // [ext:webui]
+
 #ifdef DEBUG
 	extern Flags32				psAI_Flags;
 	extern float				debug_on_frame_gather_stats_frequency;
@@ -86,6 +88,8 @@ void CLevel::g_cl_Spawn(LPCSTR name, u8 rp, u16 flags, Fvector pos)
 
 void CLevel::g_sv_Spawn(CSE_Abstract* E)
 {
+	load_par::scope timed(load_par::t_spawn); // [ext:webui]
+	load_par::step("the object", *E->s_name); // [ext:webui]
 #ifdef DEBUG_MEMORY_MANAGER
 	size_t							E_mem = 0;
 	if (g_bMEMO)	{
@@ -265,7 +269,6 @@ void CLevel::ProcessGameSpawns()
 		F_entity_Destroy(E);
 
 		game_spawn_queue.pop_front();
-		if (g_webui_load_pulse) // [ext:webui] a frame of the web loading screen when due
-			g_webui_load_pulse();
+		load_par::pulse(load_par::spawn); // [ext:webui]
 	}
 }

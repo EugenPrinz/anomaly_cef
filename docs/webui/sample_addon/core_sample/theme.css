@@ -1,8 +1,4 @@
 /* [ext:webui] the theme of the sample addon: on every page after its own styles (the engine imports it in
-   __themes.css). A label in the corner shows that it applies; the accent token of the kit gets warmer. */
+   __themes.css). The accent of the kit gets warmer: that shows it applies. No elements of its own here: the pages of
+   the HUD lie over each other, a label of a theme would be drawn by each of them. */
 :root { --kit-accent: #d9a441; }
-body::after {
-	content: 'theme: core_sample';
-	position: fixed; right: 8px; bottom: 6px; z-index: 2147483646;
-	font: 11px/1 monospace; color: rgba(255, 214, 140, 0.75); pointer-events: none;
-}

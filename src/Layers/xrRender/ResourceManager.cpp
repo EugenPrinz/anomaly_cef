@@ -14,11 +14,11 @@
 #include "blenders\blender.h"
 #include "blenders\blender_recorder.h"
 #include <tbb\parallel_for_each.h>
-#include "../../xrEngine/webui_textures.h" // [ext:webui] the web loading screen's frames
-#if defined(USE_DX11)
+#if defined(USE_DX11) // [ext:webui] the textures of a load
+#include "../../xrEngine/load_par.h"
+#include "../../xrCore/load_io.h"
+#include <tbb\parallel_for.h>
 #include <d3d11_4.h>
-#include <atomic>
-#include <thread>
 #endif
 
 //	Already defined in Texture.cpp
@@ -382,6 +382,139 @@ void CResourceManager::Delete(const Shader* S)
 	Msg("! ERROR: Failed to find complete shader");
 }
 
+#if defined(USE_DX11)
+namespace
+{
+	// [ext:webui] the place of the file of a texture on the disk, looked up as CRender::texture_load does it. A size of
+	// 0 - it has none (a video, a sequence, a missing file): its worker takes it at once
+	void texture_place(LPCSTR texture, load_io::job& j, load_io::range& r)
+	{
+		string_path name, fn;
+		xr_strcpy(name, texture);
+		fix_texture_name(name);
+		const CLocatorAPI::file* f = nullptr;
+		if (0 == strncmp(name, "levels\\", 7))
+		{
+			f = FS.exist(fn, "$game_levels$", name + 7, ".dds");
+			LPCSTR own = strchr(name + 7, '\\');
+			if (!f && own)
+				f = FS.exist(fn, "$game_textures$", own + 1, ".dds");
+		}
+		for (LPCSTR folder : {"$level$", "$game_saves$", "$game_textures$"})
+			if (!f)
+				f = FS.exist(fn, folder, name, ".dds");
+		if (!f)
+			return;
+		if (f->vfs == 0xffffffff)
+		{
+			r.file = j.file(f->name);
+			r.size = f->size_real;
+		}
+		else
+		{
+			r.file = j.file(*FS.m_archives[f->vfs].path);
+			r.at = f->ptr;
+			r.size = f->size_compressed;
+		}
+	}
+
+	// [ext:webui] DeferredUpload for a load: the textures that are not loaded yet, by
+	// - the workers (as before, but of a lower priority: the frames and the browser come first),
+	// - behind one reader that brings their files into the cache in the order of the disk (load_disk_order),
+	// - while this thread shows the frames of the loading page (load_textures_async)
+	void upload_in_order(CResourceManager::map_Texture& all, xrCriticalSection& guard)
+	{
+		// what the loading screen draws gets loaded now, by its own frame: the workers and this thread never load one
+		// texture both. No such frame (the device is lost) - no frames meanwhile either
+		const bool async = (load_par::g_active & load_par::textures) && load_par::page_shown() && load_par::pulse_now(true);
+
+		// a list of its own: a frame of the page may add a texture to the map meanwhile. Plain pointers: the textures of
+		// the prefetch have no reference at all, a ref_texture would delete them when the list goes
+		xr_vector<CTexture*> list;
+		load_io::job_ptr j = std::make_shared<load_io::job>();
+		{
+			xrCriticalSectionGuard lock(guard);
+			for (auto& it : all)
+			{
+				CTexture* T = it.second;
+				if (T->flags.bLoaded)
+					continue;
+				LPCSTR name = T->cName.c_str();
+				if (0 == stricmp(name, "$null") || strstr(name, "$user$") ||
+					0 == strncmp(name, WEBUI_TEXTURE_PREFIX, WEBUI_TEXTURE_PREFIX_LEN))
+				{
+					T->Load(); // no file: marks only
+					continue;
+				}
+				load_io::range r;
+				r.tag = u32(list.size());
+				if (load_par::g_active & load_par::disk_order)
+					texture_place(name, *j, r);
+				j->ranges.push_back(r);
+				list.push_back(T);
+			}
+		}
+		if (list.empty())
+			return;
+		load_io::disk_reader& reader = load_par::reader();
+		if (load_par::g_active & load_par::disk_order)
+		{
+			j->sort_by_disk();
+			if (!reader.submit(j, true))
+				j->done = u32(j->ranges.size()); // no thread for it: the workers read by themselves
+		}
+		else
+			j->done = u32(j->ranges.size());
+
+		const unsigned cores = _max(1u, std::thread::hardware_concurrency());
+		const unsigned workers = _max(1u, async && cores > 3 ? cores - 2 : cores);
+		auto load_all = [&] {
+			load_io::process_behind(reader, *j, workers,
+				[](unsigned n, const auto& fn) { tbb::parallel_for(0u, n, 1u, fn, tbb::simple_partitioner()); },
+				[&](unsigned i) { list[i]->Load(); });
+		};
+		load_par::step("the textures");
+		HANDLE ready = async ? CreateEventA(nullptr, TRUE, FALSE, nullptr) : nullptr;
+		std::thread loader;
+		// the loads make their textures with the device; the context is guarded all the same, before they start: a loader
+		// of D3DX may use it
+		ID3D11Multithread* mt = nullptr;
+		BOOL was_protected = FALSE;
+		if (ready)
+		{
+			if (SUCCEEDED(HW.pContext->QueryInterface(__uuidof(ID3D11Multithread), (void**)&mt)) && mt)
+				was_protected = mt->SetMultithreadProtected(TRUE);
+			try { loader = std::thread([&] { load_all(); SetEvent(ready); }); }
+			catch (...) {}
+		}
+		if (loader.joinable())
+		{
+			load_par::g_uploading = true;
+			{
+				load_io::thread_priority above(THREAD_PRIORITY_ABOVE_NORMAL);
+				load_io::frame_timer timer;
+				while (!timer.wait(ready, _max(load_par::frame_left(), 1.0)))
+					load_par::pulse(load_par::textures);
+			}
+			loader.join();
+			load_par::g_uploading = false;
+		}
+		else
+			load_all();
+		if (mt)
+		{
+			mt->SetMultithreadProtected(was_protected);
+			mt->Release();
+		}
+		if (ready)
+			CloseHandle(ready);
+		if (load_par::g_active & load_par::disk_order)
+			Msg("* [load] textures: %u, the disk gave %.0f MB in %.0f ms", u32(list.size()), double(j->bytes) / 1048576.0,
+				j->read_ms);
+	}
+}
+#endif
+
 void CResourceManager::DeferredUpload()
 {
 	if (!RDEVICE.b_is_Ready) return;
@@ -392,32 +525,8 @@ void CResourceManager::DeferredUpload()
 	timer.Start();
 
 #if defined(USE_DX11)
-	// [ext:webui] a web loading screen keeps drawing: the textures load on a thread of their own (the same parallel
-	// loop), this thread presents its frames meanwhile; the immediate context is guarded for that time (the loads
-	// use it too, from the workers)
-	if (g_webui_load_active && g_webui_load_pulse && g_webui_load_active())
-	{
-		ID3D11Multithread* mt = nullptr;
-		BOOL was_protected = FALSE;
-		if (SUCCEEDED(HW.pContext->QueryInterface(__uuidof(ID3D11Multithread), (void**)&mt)) && mt)
-			was_protected = mt->SetMultithreadProtected(TRUE);
-		std::atomic<bool> done{false};
-		std::thread loader([&] {
-			tbb::parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Load(); });
-			done = true;
-		});
-		while (!done)
-		{
-			g_webui_load_pulse();
-			Sleep(4);
-		}
-		loader.join();
-		if (mt)
-		{
-			mt->SetMultithreadProtected(was_protected);
-			mt->Release();
-		}
-	}
+	if (load_par::g_active & (load_par::disk_order | load_par::textures | load_par::batch)) // [ext:webui]
+		upload_in_order(m_textures, creationGuard);
 	else
 #endif
 	tbb::parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Load(); });

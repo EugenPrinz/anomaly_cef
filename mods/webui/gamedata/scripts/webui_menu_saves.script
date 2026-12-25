@@ -8,7 +8,8 @@
 --                                             newest first; kind: quick | auto | hard | manual (by the name, as the
 --                                             game names them); character: the part of the name before " - "
 --   { type = "saves.info", names = {..} }  -> { [name] = { valid, level, time, health } } (at most 40 a call: the
---                                             header of each file is read, so the page asks for the visible rows)
+--                                             header of each file is read, so the page asks for the visible rows);
+--                                             the answer comes some frames later: a thread unpacks the files
 --   { type = "saves.load", name }          the game's own load (a running game: "load", else a new server)
 --   { type = "saves.save", name }          -> { exists = true } without overwrite = true; else saves (a living
 --                                             actor, no mod refusing on_before_save_input)
@@ -121,6 +122,44 @@ function save(name, overwrite)
 	return true
 end
 
+-- the headers without a stop of the game: a thread of the engine unpacks the saves (webui.save_warm), here each frame
+-- (webui_menu.task) only the ones that are ready are read
+local function info_task(names, rep)
+	local out, at, spent, longest, t0 = {}, 1, 0, 0, webui_menu.clock()
+	local warm = webui.save_warm
+	local tried = {}
+	local n = math.min(#names, 40)
+	return function(over)
+		while at <= n do
+			local name = names[at]
+			if valid_name(name) and exists(name) then
+				if warm then
+					for i = at, math.min(at + 1, n) do -- this one and the next
+						if not tried[i] and valid_name(names[i]) then tried[i] = true warm(names[i]) end
+					end
+					if webui.save_warm_state(name) == 1 then return false end -- still being unpacked
+				end
+				local t = webui_menu.clock()
+				local ok, r = pcall(info, name)
+				out[name] = ok and r or { valid = false, error = tostring(r) }
+				t = webui_menu.clock() - t
+				spent, longest = spent + t, math.max(longest, t)
+			elseif type(name) == "string" then
+				out[name] = { valid = false, missing = true }
+			end
+			at = at + 1
+			if over() then break end
+		end
+		if at <= n then return false end
+		if webui.debug() then
+			printf("%s", string.format("~ webui_menu_saves: %d headers in %d ms, the main thread %.1f ms (the longest %.1f)",
+				n, webui_menu.clock() - t0, spent, longest))
+		end
+		rep(true, out)
+		return true
+	end
+end
+
 local WRITES = { ["saves.load"] = true, ["saves.save"] = true, ["saves.delete"] = true }
 
 function on_message(view, m, rep, permitted)
@@ -130,16 +169,7 @@ function on_message(view, m, rep, permitted)
 		local ok, r = pcall(list)
 		rep(ok, ok and { saves = r } or r)
 	elseif t == "saves.info" then
-		local out = {}
-		local names = type(m.names) == "table" and m.names or {}
-		for i = 1, math.min(#names, 40) do
-			local n = names[i]
-			if valid_name(n) then
-				local ok, r = pcall(info, n)
-				out[n] = ok and r or { valid = false, error = tostring(r) }
-			end
-		end
-		rep(true, out)
+		webui_menu.task(info_task(type(m.names) == "table" and m.names or {}, rep))
 	elseif t == "saves.load" then
 		local ok, r, err = pcall(load, m.name)
 		rep(ok and r, ok and (r and {} or err) or r)

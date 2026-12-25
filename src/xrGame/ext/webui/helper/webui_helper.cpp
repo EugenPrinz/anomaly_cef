@@ -141,16 +141,55 @@ bool is_webui(const std::string& url)
 	return url.size() >= sizeof(origin) - 1 && _strnicmp(url.c_str(), origin, sizeof(origin) - 1) == 0;
 }
 
+// "webui.pong": to the game, stage 0 - the page process heard the ping, 1 - the page got a frame after it
+void pong(CefRefPtr<CefFrame> frame, int id, int stage)
+{
+	CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create("webui.pong");
+	msg->GetArgumentList()->SetInt(0, id);
+	msg->GetArgumentList()->SetInt(1, stage);
+	frame->SendProcessMessage(PID_BROWSER, msg);
+}
+class PongHandler : public CefV8Handler
+{
+public:
+	PongHandler(CefRefPtr<CefFrame> frame, int id) : m_frame(frame), m_id(id) {}
+	bool Execute(const CefString&, CefRefPtr<CefV8Value>, const CefV8ValueList&, CefRefPtr<CefV8Value>&, CefString&) override
+	{
+		if (m_frame && m_frame->IsValid())
+			pong(m_frame, m_id, 1);
+		return true;
+	}
+
+private:
+	CefRefPtr<CefFrame> m_frame;
+	int					m_id;
+	IMPLEMENT_REFCOUNTING(PongHandler);
+};
+
 class HelperApp : public CefApp, public CefRenderProcessHandler
 {
 public:
 	CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
 
-	void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override
+	// a process for pages of the net (webui_backend_cef.cpp, g_foreign): the main thread of a page with a video starves
+	// under this switch
+	void OnBeforeCommandLineProcessing(const CefString&, CefRefPtr<CefCommandLine> cl) override
+	{
+		if (cl->HasSwitch("webui-foreign"))
+			cl->RemoveSwitch("disable-frame-rate-limit");
+	}
+
+	void OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override
 	{
 		// the bridge to the game only for the pages of the game: the main frame of https://webui.local/; other content a view may show (an allowed host of an addon) never gets it. The game
 		// checks the origin of each message again
-		no_webrtc(context);
+		// only under a page of ours: the main frame of webui.local and its frames of any address (a page of a whole site,
+		// webui_backend::create_site, and the player of YouTube in a frame are none: their main frame is another one or
+		// lives in another process). A script put into every frame of www.youtube.com ended the process ("V8 error:
+		// Maybe value is Nothing"); the policy of WebRTC (no UDP past a proxy) holds there without it
+		CefRefPtr<CefFrame> top = browser->GetMainFrame();
+		if (top && is_webui(top->GetURL().ToString()))
+			no_webrtc(context);
 		if (!frame->IsMain() || !is_webui(frame->GetURL().ToString()))
 			return; // sub-frames get no bridge: a page could script a frame of another path and speak as it
 		CefRefPtr<CefV8Handler> handler = new BridgeHandler();
@@ -164,14 +203,15 @@ public:
 		context->Eval(kShim, "webui://shim.js", 1, ret, exc);
 	}
 
-	// no WebRTC in any frame: ICE (STUN) would reach any host past the request filter of the game
+	// no WebRTC in the pages of the addons and their frames: ICE (STUN) would reach any host past the request filter of the game
 	static void no_webrtc(CefRefPtr<CefV8Context> context)
 	{
-		CefRefPtr<CefV8Value> global = context->GetGlobal();
-		for (const char* n : {"RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCSessionDescription",
-							  "RTCIceCandidate"})
-			global->SetValue(n, CefV8Value::CreateUndefined(),
-							 cef_v8_propertyattribute_t(V8_PROPERTY_ATTRIBUTE_READONLY | V8_PROPERTY_ATTRIBUTE_DONTDELETE));
+		CefRefPtr<CefV8Value> ret;
+		CefRefPtr<CefV8Exception> exc;
+		context->Eval("for (const n of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel',"
+					  " 'RTCSessionDescription', 'RTCIceCandidate'])"
+					  " try { Object.defineProperty(globalThis, n, { value: undefined, writable: false, configurable: false }); }"
+					  " catch (e) {}", "webui://no_webrtc.js", 1, ret, exc);
 	}
 
 	// Lua -> the page (webui.send of Lua): delivered here, in the process that holds the document, and only to the main
@@ -179,10 +219,28 @@ public:
 	bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefProcessId,
 								  CefRefPtr<CefProcessMessage> message) override
 	{
-		if (message->GetName() != "webui.recv")
+		const bool ping = message->GetName() == "webui.ping"; // does the page still get frames (View::watch of the game)
+		if (!ping && message->GetName() != "webui.recv")
 			return false;
 		if (!frame || !frame->IsMain() || !is_webui(frame->GetURL().ToString()))
 			return true;
+		if (ping)
+		{
+			const int id = message->GetArgumentList()->GetInt(0);
+			pong(frame, id, 0);
+			CefRefPtr<CefV8Context> c = frame->GetV8Context();
+			if (!c || !c->Enter())
+				return true;
+			CefRefPtr<CefV8Value> raf = c->GetGlobal()->GetValue("requestAnimationFrame");
+			if (raf && raf->IsFunction())
+			{
+				CefV8ValueList a;
+				a.push_back(CefV8Value::CreateFunction("webuiPong", new PongHandler(frame, id)));
+				raf->ExecuteFunction(nullptr, a);
+			}
+			c->Exit();
+			return true;
+		}
 		CefRefPtr<CefV8Context> context = frame->GetV8Context();
 		if (!context || !context->Enter())
 			return true;

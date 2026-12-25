@@ -8,6 +8,7 @@ import { LEVELS, MAP } from '../levels.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const HTML = `
+<canvas class="ground"></canvas>
 <div class="world"><svg class="route" viewBox="0 0 ${MAP.w} ${MAP.h}" preserveAspectRatio="none"></svg></div>
 <div class="sweep"></div>
 <div class="grid"></div>
@@ -24,6 +25,34 @@ const ENTRY = [470, 2600];          // the southern edge of the map: the way int
 let q, ctx, world, svg, path, ghost, dot, rects = {}, info = null, pct = -1, coordsAt = 0;
 let cam = { x: ENTRY[0], y: ENTRY[1], z: 1 }, from = null, to = null, flyT0 = 0, FLY = 5200, len = 0;
 let start = ENTRY, end = null;
+
+// the map with its toning, once for the life of the page; the camera takes its part of it for the canvas
+let ground = null, groundCtx = null, mapPicture = null, mapAsked = false;
+function loadMap() {
+	if (mapAsked) return;
+	mapAsked = true;
+	const img = new Image();
+	img.onload = () => {
+		const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight), g = c.getContext('2d');
+		g.filter = 'sepia(0.35) saturate(0.7) brightness(0.62) contrast(1.1)';
+		g.drawImage(img, 0, 0);
+		mapPicture = c;
+		if (world) place();
+	};
+	img.onerror = () => { mapAsked = false; };
+	img.src = '/tex/ui/ui_global_map.png';
+}
+function drawGround() {
+	if (!mapPicture) return;
+	const w = Math.round(innerWidth * devicePixelRatio), h = Math.round(innerHeight * devicePixelRatio);
+	if (ground.width !== w || ground.height !== h) { ground.width = w; ground.height = h; }
+	const kx = mapPicture.width / MAP.w, ky = mapPicture.height / MAP.h;
+	const vw = innerWidth / cam.z, vh = innerHeight / cam.z;
+	groundCtx.fillStyle = '#080806';
+	groundCtx.fillRect(0, 0, w, h);
+	groundCtx.imageSmoothingQuality = 'medium';
+	groundCtx.drawImage(mapPicture, (cam.x - vw / 2) * kx, (cam.y - vh / 2) * ky, vw * kx, vh * ky, 0, 0, w, h);
+}
 
 // the map always fills the width of the screen (it is narrow: 1024 x 2634)
 const minZoom = () => innerWidth / MAP.w * 1.02;
@@ -87,7 +116,8 @@ function showLevel(i) {
 function place() {
 	const half = innerWidth / 2 / cam.z;
 	cam.x = Math.min(Math.max(cam.x, half), MAP.w - half);
-	world.style.transform = `translate3d(${innerWidth / 2 - cam.x * cam.z}px, ${innerHeight / 2 - cam.y * cam.z}px, 0) scale(${cam.z})`;
+	drawGround();
+	world.style.transform = `translate(${innerWidth / 2 - cam.x * cam.z}px, ${innerHeight / 2 - cam.y * cam.z}px) scale(${cam.z})`;
 	world.style.setProperty('--iz', (1 / cam.z).toFixed(4));
 }
 
@@ -97,6 +127,9 @@ export default {
 		ctx = c;
 		q = ctx.build(root, HTML);
 		world = q('.world');
+		ground = q('canvas.ground');
+		groundCtx = ground.getContext('2d', { alpha: false });
+		loadMap();
 		svg = q('svg.route');
 		ghost = document.createElementNS(SVGNS, 'path'); ghost.setAttribute('class', 'ghost');
 		path = document.createElementNS(SVGNS, 'path'); path.setAttribute('class', 'path');

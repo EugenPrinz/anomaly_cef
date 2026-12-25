@@ -3,4 +3,7 @@
 	<string id="ui_st_webui_addons">
 		<text>Аддоны WebUI</text>
 	</string>
+	<string id="ui_st_webui_menu_wait">
+		<text>Загрузка меню</text>
+	</string>
 </string_table>

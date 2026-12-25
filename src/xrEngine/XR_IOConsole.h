@@ -150,6 +150,14 @@ public:
 	void Show();
 	void Hide();
 
+protected:
+	// windowed: the mouse is the system's while the console is open, so the window can be moved
+	bool m_mouse_released;
+	void release_mouse(bool release);
+
+public:
+	bool mouse_released() const { return m_mouse_released; }
+
 	void Execute(LPCSTR cmd);
 	void ExecuteScript(LPCSTR str);
 	void ExecuteCommand(LPCSTR cmd, bool record_cmd = true);

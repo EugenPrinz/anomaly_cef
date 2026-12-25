@@ -2969,6 +2969,10 @@
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
       <ExcludedFromBuild Condition="'$(EnableWebUI)'!='true'">true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="ext\webui\webui_dds.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <ExcludedFromBuild Condition="'$(EnableWebUI)'!='true'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="ext\webui\webui_backend_cef.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp20</LanguageStandard>

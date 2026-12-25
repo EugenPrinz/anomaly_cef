@@ -29,7 +29,7 @@ it you get the regular xray-monolith engine with no CEF.
    ```
    Repeat after changes in `src\xrGame\ext\webui\helper\` (the pages' JS bridge `window.webui` lives there) or after
    switching CEF versions.
-3. Build the engine (the `shared`/`gpu` paths and the studio 3D preview are DX11 only; DX10 is `cpu` only, DX9 has no pages):
+3. Build the engine (the pages work on DX8–DX11; the `shared`/`gpu` paths need DX10 or DX11, DX8 and DX9 use `cpu`; the studio 3D preview is DX11 only, the others show the icons of the game instead of models):
    ```powershell
    $msb = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
    & $msb src\engine-vs2022.sln /p:Configuration=DX11 /p:Platform=x64 /p:EnableWebUI=true /m /nologo /v:minimal
@@ -48,9 +48,9 @@ Below, `<игра>` is the game folder.
    ```
    `-Remove` deletes `bin\cef\` (the exe then runs with `webui.available() == false`, and the native interfaces stay in place).
 
-You must run `AnomalyDX11.exe` specifically: the AVX build and the other stock exes from the launcher know neither webui
-nor the fork's shader functions, and crash on `hud_cursor.s` (`attempt to call method 'clamp'`). Untick AVX in the
-launcher, or run `bin\AnomalyDX11.exe -dbg` directly.
+With AVX ticked the launcher starts `AnomalyDX11AVX.exe`. Build it too (`/p:Configuration=DX11-AVX`) or untick AVX. The stock
+exes know neither webui nor the fork's shader functions, and crash on `hud_cursor.s` (`attempt to call method 'clamp'`). For
+debugging run `bin\AnomalyDX11.exe -dbg` directly.
 
 The browser profile lives in `<игра>\webui_cache\`, **not** under `appdata\`: the engine scans `appdata` at startup and
 crashes on Chromium's files. The CEF log is `appdata\logs\webui_cef.log`.
@@ -68,3 +68,9 @@ crashes on Chromium's files. The CEF log is `appdata\logs\webui_cef.log`.
 - `error C1902` (program database manager mismatch): an `mspdbsrv.exe` from another MSVC version is still running.
   Close other builds and VS, run `Stop-Process -Name mspdbsrv -Force`, and try again.
 - `warning LNK4042` for `lj_vm.obj` (LuaJIT) is expected.
+
+## The release archive
+
+`tools\pack_webui.ps1 -Version <version> -Zip` puts the archive for players together in `_build\release\`: the exes, the CEF
+runtime with its licenses, the files of `mods\webui`, the list of files to remove the mod by. The script stops if a file of the
+original repository's `gamedata\` or a demo from `mods\webui_demo` got into it.

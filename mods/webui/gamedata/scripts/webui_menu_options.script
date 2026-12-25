@@ -201,7 +201,8 @@ local function row_of(m, path, v)
 	return r
 end
 
-local function node_of(m, path, g)
+-- jobs: the pages whose rows are read later, a few ms a frame (tree_task)
+local function node_of(m, path, g, jobs)
 	local p = path == "" and g.id or (path .. SEP .. g.id)
 	local n = { id = g.id, path = p, label = tr("ui_mm_menu_" .. g.id) }
 	if g.sh then
@@ -216,32 +217,77 @@ local function node_of(m, path, g)
 		end
 		n.keybinds = (p == "control/keybind") or nil
 		n.rows = {}
-		for _, v in ipairs(g.gr or {}) do
-			if type(v) == "table" and not hidden(v) then
-				local ok, r = pcall(row_of, m, p, v)
-				if ok and r then n.rows[#n.rows + 1] = r
-				elseif not ok then printf("! webui_menu_options: row %s/%s: %s", p, tostring(v.id), tostring(r)) end
-			end
-		end
+		jobs[#jobs + 1] = { path = p, rows = n.rows, list = g.gr or {} }
 	else
 		n.kids = {}
 		for _, k in ipairs(g.gr or {}) do
-			if type(k) == "table" and k.id then n.kids[#n.kids + 1] = node_of(m, p, k) end
+			if type(k) == "table" and k.id then n.kids[#n.kids + 1] = node_of(m, p, k, jobs) end
 		end
 	end
 	return n
 end
 
--- the model is made once and kept (a UIOptions builds its XML: the costly part); the values are read again each time
-function tree()
-	local t0 = device():time_continual()
-	safe(sync_axr)
-	local m = get_model()
-	local tabs = {}
-	for _, g in ipairs(ui_options.options) do
-		if type(g) == "table" and g.id then tabs[#tabs + 1] = node_of(m, "", g) end
-	end
-	return { tabs = tabs, lua_ms = device():time_continual() - t0 }
+-- the model is made once and kept (a UIOptions builds its XML: the costly part); the values are read again each time, a
+-- few ms a frame (all at once they stopped the game for 0.3-0.6 s). done(ok, tree)
+local building = nil -- the tree in the making: its waiting pages
+local function row(m, path, v)
+	if type(v) ~= "table" or hidden(v) then return nil end
+	local ok, r = pcall(row_of, m, path, v)
+	if ok then return r end
+	printf("! webui_menu_options: row %s/%s: %s", path, tostring(v.id), tostring(r))
+	return nil
+end
+function tree(done)
+	if building then building[#building + 1] = done return end
+	building = { done }
+	local clock = webui_menu.clock
+	local t0 = clock()
+	local m, tabs, jobs, job, at = nil, {}, {}, 1, 1
+	local model_ms, spent, slow, slow_id, count, frames = 0, 0, 0, "", 0, 0
+	webui_menu.task(function(over)
+		local a = clock()
+		frames = frames + 1
+		if not m then
+			local ok, err = pcall(function()
+				safe(sync_axr)
+				m = get_model()
+				for _, g in ipairs(ui_options.options) do
+					if type(g) == "table" and g.id then tabs[#tabs + 1] = node_of(m, "", g, jobs) end
+				end
+			end)
+			model_ms = clock() - a
+			if not ok then
+				local all = building
+				building = nil
+				for _, fn in ipairs(all) do fn(false, err) end
+				return true
+			end
+			return false
+		end
+		while jobs[job] do
+			local j = jobs[job]
+			local v = j.list[at]
+			if v == nil then
+				job, at = job + 1, 1
+			else
+				local t = clock()
+				local r = row(m, j.path, v)
+				if r then j.rows[#j.rows + 1] = r end
+				t = clock() - t
+				if t > slow then slow, slow_id = t, j.path .. SEP .. tostring(type(v) == "table" and v.id) end
+				at, count = at + 1, count + 1
+				if over() then break end
+			end
+		end
+		spent = spent + (clock() - a)
+		if jobs[job] then return false end
+		printf("%s", string.format("~ webui_menu_options: the tree: %d rows in %d ms, %d frames; the main thread: the model %.0f ms, the rows %.0f ms (the slowest %s %.1f ms)",
+			count, clock() - t0, frames, model_ms, spent, slow_id, slow))
+		local all = building
+		building = nil
+		for _, fn in ipairs(all) do fn(true, { tabs = tabs, lua_ms = math.floor(model_ms + spent) }) end
+		return true
+	end)
 end
 
 -- an option by its full id (path/opt), only a real row of the tree
@@ -307,7 +353,8 @@ function apply(changes)
 		m.Keybinds_Shown = false
 		m:On_Accept() -- the native apply: axr, functors, console, cfg_save, on_option_change; vid_restart at the end
 	end
-	model = nil -- the next one reads the values again
+	-- the model stays (its values are read again each time); what this apply left in it must not repeat with the next
+	m.Need_Restart, m.Need_VidRestart, m.Change_Done, m.Save_AXR, m.Save_CFG = nil, nil, nil, nil, nil
 	return res
 end
 
@@ -441,7 +488,7 @@ local function current_binds()
 	if not f then return {} end
 	local s = f:read("*a")
 	f:close()
-	os.remove(path)
+	getFS():file_delete("$app_data_root$", name .. ".ltx") -- os.remove is taken from the scripts by the engine
 	return bound_in(s)
 end
 
@@ -494,7 +541,7 @@ function on_message(view, m, rep, permitted)
 	local t = m.type
 	if WRITES[t] and not permitted then return rep(false, "no permission " .. tostring(webui_menu.PERM.options)) end
 	local ok, r
-	if t == "options.tree" then ok, r = pcall(tree)
+	if t == "options.tree" then tree(rep) return
 	elseif t == "options.apply" then ok, r = pcall(apply, m.changes)
 	elseif t == "options.defaults" then ok, r = pcall(defaults, m.path)
 	elseif t == "options.preset" then ok, r = pcall(preset, m.path, m.preset)

@@ -1,8 +1,11 @@
 #include "stdafx.h"
+#include "../../xrEngine/load_par.h" // [ext:webui]
 #include "dxRenderDeviceRender.h"
 
 #include "ResourceManager.h"
 #include "../../xrEngine/shader_bus.h"
+
+ENGINE_API extern int psFrameLatency; // [ext:webui] rs_frame_latency (Environment.cpp)
 
 // a shader bus texture lane's $user$bus_ alias and the texture it shows
 struct bus_texture_slot
@@ -28,6 +31,8 @@ static void bus_textures_release()
 // rebuilds the slots when a lane's texture changed and follows targets whose surface moved
 static void bus_textures_update()
 {
+	if (load_par::g_uploading) // [ext:webui] a worker may be loading one of them right now
+		return;
 	const u32 serial = ShaderBus::texture_serial();
 	if (serial != bus_texture_serial)
 	{
@@ -475,6 +480,27 @@ void dxRenderDeviceRender::End()
 	}
 # endif
 
+# if defined(USE_DX11)
+	{
+		// [ext:webui] rs_frame_latency: each frame that waits for the screen is 16 ms more between a click and its answer.
+		// With v-sync the queue is always full; the menu needs no overlap of the CPU and the GPU, the game needs one frame
+		const bool menu = g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive();
+		const UINT want = psFrameLatency ? UINT(psFrameLatency) : use_vsync ? (menu ? 1u : 2u) : 3u;
+		static UINT now = 0;
+		static void* device = nullptr;
+		if (want != now || device != HW.pDevice)
+		{
+			now = want;
+			device = HW.pDevice;
+			IDXGIDevice1* dxgi = nullptr;
+			if (SUCCEEDED(HW.pDevice->QueryInterface(__uuidof(IDXGIDevice1), (void**)&dxgi)))
+			{
+				dxgi->SetMaximumFrameLatency(want);
+				_RELEASE(dxgi);
+			}
+		}
+	}
+# endif
 	if (!Device.m_SecondViewport.IsSVPFrame() && !Device.m_SecondViewport.isCamReady) {
 		HW.m_pSwapChain->Present(present_interval, present_flags);
 	}

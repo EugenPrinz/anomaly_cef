@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- [ext:webui] the main menu while its page is on the way (webui_menu.script): a quiet line of text in the middle, not
+     in the frame of a button (one button alone looked like a broken menu) -->
+<w>
+	<wait x="312" y="540" width="400" height="30">
+		<label x="0" y="0" width="400" height="30">
+			<text font="letterica18" r="200" g="200" b="190" a="200" align="c" vert_align="c"/>
+		</label>
+	</wait>
+</w>

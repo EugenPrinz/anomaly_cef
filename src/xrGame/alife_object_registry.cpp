@@ -9,6 +9,7 @@
 #include "stdafx.h"
 #include "alife_object_registry.h"
 #include "ai_debug.h"
+#include "../xrEngine/load_par.h" // [ext:webui]
 
 CALifeObjectRegistry::CALifeObjectRegistry(LPCSTR section)
 {
@@ -136,6 +137,7 @@ CSE_ALifeDynamicObject* CALifeObjectRegistry::get_object(IReader& file_stream)
 void CALifeObjectRegistry::load(IReader& file_stream)
 {
 	Msg("* Loading objects...");
+	load_par::step("A-Life: the objects of the save"); // [ext:webui]
 	R_ASSERT2(file_stream.find_chunk(OBJECT_CHUNK_DATA), "Can't find chunk OBJECT_CHUNK_DATA!");
 
 	m_objects.clear();
@@ -148,6 +150,7 @@ void CALifeObjectRegistry::load(IReader& file_stream)
 			continue;
 
 		add(tpSE_Abstract);
+		load_par::pulse(load_par::alife); // [ext:webui]
 	}
 
 	Msg("* %d objects are successfully loaded", m_objects.size());

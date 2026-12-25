@@ -21,9 +21,9 @@
 
 local VIEW = "hud_web"       -- the view of the widget (addon.ltx [hud]); also the addon folder
 local WINDOW = "hud"         -- the window id of the modes: webui_window hud web|native
-local EDIT_KEY = "DIK_F8"    -- the layout editor (F7 is custom17 in Anomaly's controls)
 
-local FAST_MS = 100          -- vitals, the weapon
+local FAST_MS = 100          -- vitals, the weapon: looked at whole this often; what the player waits for (a shot, a reload,
+                             -- another weapon or fire mode, a wound) is seen each frame and sent in that frame (jumped)
 local SLOW_MS = 500          -- icons, belt, quick slots
 local MARK_MS = 1000         -- the markers of the compass
 
@@ -286,12 +286,32 @@ local function push_cam(force)
 	send_raw(string.format('{"type":"hud_web.cam","h":%.2f,"x":%.2f,"z":%.2f}', h, p.x, p.z))
 end
 
+-- each frame, a few numbers and no tables: something the player looks for on the HUD has just changed
+local seen = { id = nil, mag = nil, ammo = nil, mode = nil, hp = nil, st = nil }
+local function fire_mode(w) return w:cast_Weapon():GetFireMode() end
+local function jumped()
+	local a = db.actor
+	local hp, st = a.health, a.power
+	local id, mag, ammo, mode = -1, 0, 0, 0
+	local w = a:active_item()
+	if w and IsWeapon(w) then
+		id, mag, ammo = w:id(), w:get_ammo_in_magazine(), w:get_ammo_type()
+		local ok, m = pcall(fire_mode, w)
+		mode = ok and m or 0
+	end
+	local yes = id ~= seen.id or mag ~= seen.mag or ammo ~= seen.ammo or mode ~= seen.mode
+		or math.abs(hp - (seen.hp or 9)) > 0.01 or math.abs(st - (seen.st or 9)) > 0.05
+	if yes then seen.id, seen.mag, seen.ammo, seen.mode, seen.hp, seen.st = id, mag, ammo, mode, hp, st end
+	return yes
+end
+
 local function push(force)
 	-- no actor (the level is still loading, it is being left, the page said ready too early): nothing to send; the next
 	-- push after the actor exists sends it all (the last strings are cleared with the state of the level)
 	if not db.actor then return end
 	local now = time_global()
-	if force or now >= next_fast then
+	local jump = jumped()
+	if force or jump or now >= next_fast then
 		next_fast = now + FAST_MS
 		local s = enc({ type = "hud_web.fast", bars = bars(), weapon = weapon_state() or false })
 		if force or s ~= last_fast then last_fast = s; send_raw(s) end
@@ -393,10 +413,6 @@ local function on_gui(name)
 	next_slow = 0
 end
 
-local function on_key_press(dik)
-	if dik == DIK_keys[EDIT_KEY] and db.actor and main_hud_shown and main_hud_shown() then set_editing(true) end
-end
-
 local function on_message(m)
 	if type(m) ~= "table" or type(m.type) ~= "string" then return end
 	if webui_bridge.source and webui_bridge.source(VIEW) ~= VIEW then return end -- only the page of this addon
@@ -442,5 +458,5 @@ function on_game_start()
 	RegisterScriptCallback("GUI_on_hide", on_gui)
 	RegisterScriptCallback("actor_item_to_belt", on_gui)
 	RegisterScriptCallback("actor_item_to_ruck", on_gui)
-	RegisterScriptCallback("on_key_press", on_key_press)
+	if webui_kit_addons and webui_kit_addons.register_settings then webui_kit_addons.register_settings("hud_web", edit) end
 end

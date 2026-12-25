@@ -8,12 +8,13 @@
 //                  frame something moved, x, y in 1/10000 of the screen, d metres x10
 //   enemy_hp_list  { t: [{ id, name, grp, rank, kind: s|m, rel: e|n|f, hp, dead }] }   the set or a health changed
 //   enemy_hp_hit   { id, head }                  the player hit a target shown
-//   enemy_hp_ui    { panel, pins }               F10: the settings panel (the view has the mouse); pins: the engine
+//   enemy_hp_ui    { panel, pins }               the settings panel (the view has the mouse); pins: the engine
 //                                                draws the cards at the heads (webui.pin) - the page lays them out in
 //                                                an atlas and says where: enemy_hp.cells { atlas: [x,y,w,h] | null,
 //                                                cells: [[id, x, y, w, h], ...] }
 // Page -> Lua: enemy_hp.ready { cfg }, enemy_hp.config { cfg }, enemy_hp.panel_done, enemy_hp.bench.
 // Only transform and opacity change per frame: small dirty rects, no layout.
+import { tx } from '/kit/js/lang.js';
 import bridge from '/kit/js/bridge.js';
 import { game } from '/kit/js/game.js';
 import { createPanel } from './panel.js';
@@ -128,7 +129,7 @@ export function setInfo(b, t, s) {
 
 export function flash(b, crit) {
 	if (crit) {
-		b.pop.textContent = 'КРИТ';
+		b.pop.textContent = tx('КРИТ', 'CRIT');
 		restart(b.root, 'is-crit');
 	} else restart(b.root, 'is-hit');
 }
@@ -158,9 +159,11 @@ export function place(b, x, y, d, on) {
 const bars = new Map();      // id -> bar
 const info = new Map();      // id -> the last list entry (settings change -> redraw)
 
+// an empty table of Lua may come as {}
+const arr = (v) => (Array.isArray(v) ? v : []);
 function onList(m) {
 	const seen = new Set();
-	for (const t of m.t || []) {
+	for (const t of arr(m.t)) {
 		seen.add(t.id);
 		info.set(t.id, t);
 		let b = bars.get(t.id);
@@ -180,7 +183,7 @@ function onList(m) {
 }
 
 function onPos(m) {
-	const p = m.p || [];
+	const p = arr(m.p);
 	for (let i = 0; i + 4 < p.length; i += 5) {
 		const b = bars.get(p[i]);
 		if (!b) continue;
@@ -193,7 +196,7 @@ function onPos(m) {
 // { type: 'anchors', f, a: [[key, x, y, dist, flags], ...] } x, y in CSS px, dist m, flags 1 on screen, 2 seen,
 // 4 object gone
 function onAnchors(m) {
-	const a = m.a || [];
+	const a = arr(m.a);
 	for (let i = 0; i < a.length; i++) {
 		const r = a[i];
 		const b = bars.get(Number(r[0]));
@@ -303,7 +306,7 @@ function timed(fn) {
 setInterval(() => {
 	const now = performance.now();
 	const secs = (now - meter.t0) / 1000;
-	const txt = `enemy_hp: ${(meter.msgs / secs).toFixed(0)} сообщ./с · JS ${(meter.msgs ? meter.js / meter.msgs : 0).toFixed(3)} мс/сообщ. · полос ${bars.size}`;
+	const txt = tx(`enemy_hp: ${(meter.msgs / secs).toFixed(0)} сообщ./с · JS ${(meter.msgs ? meter.js / meter.msgs : 0).toFixed(3)} мс/сообщ. · полос ${bars.size}`, `enemy_hp: ${(meter.msgs / secs).toFixed(0)} msg/s · JS ${(meter.msgs ? meter.js / meter.msgs : 0).toFixed(3)} ms/msg · bars ${bars.size}`);
 	meter.msgs = 0; meter.js = 0; meter.t0 = now;
 	meterEl.hidden = !settings.meter;
 	if (settings.meter) meterEl.textContent = txt;
@@ -328,8 +331,9 @@ const panel = createPanel(panelRoot, {
 });
 const demo = createDemo({ makeBar, setInfo, setHp, flash, place, settings: () => settings, area: panel.demoArea });
 
+let dev = false;
 function showPanel(on) {
-	panel.show(on);
+	panel.show(on, dev);
 	demo.preview(on);
 	if (panelOpen !== on) { panelOpen = on; applyMode(); }
 }
@@ -343,6 +347,7 @@ game.on('enemy_hp_ui', (m) => {
 	askStored();
 	if ('pins' in m && !!m.pins !== pinsOk) { pinsOk = !!m.pins; cellsSent = ''; applyMode(); }
 	else if ('pins' in m) { cellsSent = ''; sendCells(); }   // Lua forgot them (a reload): again
+	if ('dev' in m) dev = !!m.dev;
 	if ('panel' in m) showPanel(!!m.panel);
 });
 bridge.on('anchors', timed(onAnchors));

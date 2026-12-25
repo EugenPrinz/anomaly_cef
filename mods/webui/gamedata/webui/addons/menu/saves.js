@@ -2,9 +2,10 @@
 // and the character; search, sort, filter by kind; delete with a question; load and save through the game's own code
 // (scripts/webui_menu_saves.script). Lua opens it with { type: 'menu.open', mode: 'load' | 'save' }.
 import kit, { h, signal, computed, effect, ui } from '/kit/js/kit.js';
-import { t, call, mock, menuBackground, menuState, setState, thumbUrl, keyName, ready, shown as markShown } from './common.js';
+import { t, call, mock, menuBackground, menuState, loadState, onOpen, thumbUrl, keyName, ready, shown as markShown } from './common.js';
 
 await kit.boot({ page: 'menu.saves', mock });
+await loadState(); // the language: the texts below are made once
 
 const mode = signal('load');
 const saves = signal([]);        // { name, date, order, kind, character, thumb, info? }
@@ -34,7 +35,7 @@ const shown = computed(() => {
 });
 
 function thumb(s, cls) {
-	const img = h('img', { class: cls, alt: '', loading: 'lazy', decoding: 'async' });
+	const img = h('img', { class: cls, alt: '' });
 	if (s && s.thumb) {
 		img.onerror = () => { img.removeAttribute('src'); img.classList.add('sv-none'); };
 		img.src = thumbUrl(s.name, s.date);
@@ -159,7 +160,8 @@ async function del() {
 	} catch (e) { kit.toast({ kind: 'bad', text: t('error', e.message) }); }
 }
 
-// the headers of the saves, 40 a call, the visible ones (and the selected) first, then the rest
+// the headers of the saves, 4 a call (each answer fills its rows at once), the visible ones (and the selected) first
+const BATCH = 4;
 let infoRun = 0;
 async function readInfo() {
 	const run = ++infoRun;
@@ -169,23 +171,36 @@ async function readInfo() {
 	};
 	for (let names = order(); names.length && run === infoRun; names = order()) {
 		try {
-			const r = await call('saves.info', { names: names.slice(0, 40) });
+			const r = await call('saves.info', { names: names.slice(0, BATCH) }, 20000);
 			const dates = new Map(saves.peek().map((s) => [s.name, s.date]));
-			for (const n of names.slice(0, 40)) info.set(n, { ...(r?.[n] || { valid: false }), date: dates.get(n) });
+			for (const n of names.slice(0, BATCH)) info.set(n, { ...(r?.[n] || { valid: false }), date: dates.get(n) });
 		} catch (e) { console.error('saves.info', e); return; }
 		infoTick.value++;
 		list.kitRefresh?.();
 	}
 }
 
+// preloaded hidden: the list and the headers are read right away, so the window opens with them
+let opened = false;
+(async () => {
+	try {
+		const r = await call('saves.list');
+		if (opened || !Array.isArray(r?.saves)) return;
+		saves.value = r.saves;
+		readInfo();
+	} catch { /* open() asks again */ }
+})();
+
 async function open(m) {
+	opened = true;
 	mode.value = m === 'save' ? 'save' : 'load';
 	q.value = '';
 	kind.value = 'all';
 	const t0 = performance.now();
 	try {
 		const r = await call('saves.list');
-		saves.value = Array.isArray(r?.saves) ? r.saves : [];
+		const now = Array.isArray(r?.saves) ? r.saves : [];
+		if (JSON.stringify(now) !== JSON.stringify(saves.peek())) saves.value = now; // the same: the rows stay as they are
 	} catch (e) { saves.value = []; kit.toast({ kind: 'bad', text: t('error', e.message) }); }
 	// the headers read before stay while the file did not change (its date)
 	const dates = new Map(saves.peek().map((s) => [s.name, s.date]));
@@ -200,7 +215,7 @@ async function open(m) {
 	readInfo();
 }
 
-kit.bridge.on('menu.open', (m) => { if (m.state) setState(m.state); open(m.mode); });
+onOpen((m) => open(m.mode));
 // Esc: the kit closes the window (its onClose asks Lua to close the view)
 document.addEventListener('keydown', (e) => {
 	if (e.defaultPrevented || e.target.closest?.('input, textarea')) return;

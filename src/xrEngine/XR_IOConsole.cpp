@@ -159,6 +159,7 @@ void CConsole::Initialize()
 
 	m_mouse_pos.x = 0;
 	m_mouse_pos.y = 0;
+	m_mouse_released = false;
 	m_last_cmd = NULL;
 
 	m_cmd_history.reserve(m_cmd_history_max + 2);
@@ -216,6 +217,17 @@ void CConsole::RemoveCommand(IConsole_Command* cc)
 void CConsole::OnFrame()
 {
 	m_editor->on_frame();
+
+	// the window got the focus back: the device has hidden the cursor and clipped it to the window again
+	if (m_mouse_released && Device.b_is_Active)
+	{
+		RECT clip;
+		if (GetClipCursor(&clip) && (clip.right - clip.left) < GetSystemMetrics(SM_CXVIRTUALSCREEN))
+		{
+			ClipCursor(NULL);
+			while (ShowCursor(TRUE) < 0) {}
+		}
+	}
 
 	if (Device.dwFrame % 10 == 0)
 	{
@@ -690,11 +702,60 @@ void CConsole::Show()
 	m_editor->IR_Capture();
 	Device.seqRender.Add(this, 1);
 	Device.seqFrame.Add(this);
+	release_mouse(true);
 
 	//SECUROM_MARKER_HIGH_SECURITY_OFF(11)
 }
 
 extern CInput* pInput;
+extern u32 g_screenmode;
+
+void CConsole::release_mouse(bool release)
+{
+	if (release == m_mouse_released)
+	{
+		return;
+	}
+	if (release && (g_screenmode == 2 || !Device.b_is_Active || !pInput))
+	{
+		return;
+	}
+	m_mouse_released = release;
+
+	// the mouse goes non-exclusive (the keyboard stays as it is: the console types), the cursor shows and leaves the
+	// window
+	pInput->mouse_exclusive(release ? false : pInput->get_exclusive_mode());
+	if (release)
+	{
+		ClipCursor(NULL);
+		while (ShowCursor(TRUE) < 0) {}
+		// the window does not set its cursor (WM_SETCURSOR) until the mouse moves: the arrow now, not what was last
+		SetCursor(LoadCursor(NULL, IDC_ARROW));
+	}
+	else
+	{
+		// back to what the device keeps (OnWM_Activate counts the cursor by one either way): in the focused window
+		// hidden and clipped, out of focus shown once (count 0) - the device hides it when the focus comes back. A
+		// console closed out of focus left it shown one too many, the Windows cursor stayed over the game
+		bool focused = psDeviceFlags2.test(rsAlwaysActive) ? !!Device.b_hide_cursor : !!Device.b_is_Active;
+		if (focused)
+		{
+			while (ShowCursor(FALSE) >= 0) {}
+			if (Device.m_hWnd)
+			{
+				RECT winRect;
+				GetClientRect(Device.m_hWnd, &winRect);
+				MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
+				ClipCursor(&winRect);
+			}
+		}
+		else
+		{
+			while (ShowCursor(FALSE) > 0) {}
+			while (ShowCursor(TRUE) < 0) {}
+		}
+	}
+}
 
 void CConsole::Hide()
 {
@@ -709,6 +770,7 @@ void CConsole::Hide()
 	// if ( g_pGameLevel ||
 	// ( g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive() ))
 
+	release_mouse(false);
 	if (pInput->get_exclusive_mode())
 	{
 		SetCursorPos(m_mouse_pos.x, m_mouse_pos.y);

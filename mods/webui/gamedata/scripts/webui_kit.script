@@ -29,7 +29,7 @@
 --   webui_kit.set_theme(name, vars, view)  the theme of every open page of the kit (or of one view)
 --   webui_kit.addons_provider = fn(page) -> { { id, module, css, theme }, ... }   who lists the addons of a page
 --                                        (by default the registry of stage 1a, webui_addons, when it is there)
---   webui_kit.open_showcase()            the showcase page of the kit (also Scroll Lock)
+--   webui_kit.open_showcase()            the showcase page of the kit (mods/webui_demo: Scroll Lock)
 --   webui_kit.icons(view, opts)          3D models in the item cells of a kit page in <view> (ui.itemGrid): one line
 --                                        does it all - the cells messages, the per-frame update, no3d, the cleanup
 --                                        when the view closes. opts as for webui_icons3d.new. -> the icons object
@@ -584,17 +584,22 @@ function ops.strings(view, a)
 	return out
 end
 
--- { binds = { "kUSE", ... } } -> { kUSE = "F", ... } (the key bound to an action, its localized name)
+-- the name of a key for the player. A letter or a digit - as printed on the key ("F"): the localized name of the system
+-- follows the keyboard layout (a Russian one said "а" for F); the rest (Space, Ctrl, F5, the mouse) - localized
+function key_name(dik)
+	if not (dik and dik > 0 and dik_to_keyname) then return "" end
+	local raw = safe(dik_to_keyname, dik, false)
+	local key = type(raw) == "string" and raw:match("^k(%w)$")
+	return key or safe(dik_to_keyname, dik, true) or tostring(dik)
+end
+
+-- { binds = { "kUSE", ... } } -> { kUSE = "F", ... } (the key bound to an action, its name for the player)
 function ops.keys(view, a)
 	local out = {}
 	for _, b in ipairs(type(a.binds) == "table" and a.binds or {}) do
 		local code = key_bindings and key_bindings[b]
 		local dik = code and safe(bind_to_dik, code)
-		if dik and dik > 0 then
-			out[b] = dik_to_keyname and safe(dik_to_keyname, dik, true) or tostring(dik)
-		else
-			out[b] = ""
-		end
+		out[b] = key_name(dik)
 	end
 	return out
 end
@@ -730,7 +735,7 @@ local function on_webui_message(view, m, raw, seq)
 		-- (a hidden page sends empty cells itself: the models go with them)
 		if m.type == "cells" then
 			local cells = type(m.cells) == "table" and m.cells or {}
-			if #cells > 0 then hide_weapon_for(view) end -- (a window with no 3D cells keeps the weapon)
+			if #cells > 0 and not vi.icons.flat then hide_weapon_for(view) end -- (a window with no 3D cells keeps the weapon)
 			vi.icons:layout(seq or 0, cells, m.hover)
 		end
 	end
@@ -796,9 +801,9 @@ local function hide_showcase()
 	end
 end
 
--- the first opening is a show too: the page is loaded hidden a few seconds after the level (no frames, no input), so
--- Scroll Lock only shows it, with its data there already. webui_kit.preload_showcase = false: load it on first use
-preload_showcase = true
+-- the showcase is a demo: its page is loaded on first use. webui_kit.preload_showcase = true: hidden a few seconds after
+-- the level (no frames, no input), so Scroll Lock only shows it, with its data there already
+preload_showcase = false
 preload_at = nil
 local PRELOAD_DELAY = 4000
 showcase_preload = function()
@@ -808,6 +813,11 @@ showcase_preload = function()
 	if preload_at == false or t < preload_at then return end
 	preload_at = false
 	if not webui or not webui.available() or webui.is_open(VIEW_SHOWCASE) then return end
+	-- the browser is still starting: preloaded when it is up
+	if webui_bridge.core_state and webui_bridge.core_state() ~= "ready" then
+		webui_bridge.when_ready(function() preload_at = 0 showcase_preload() end, "showcase_preload")
+		return
+	end
 	webui.open(VIEW_SHOWCASE, "kit/showcase.html")
 	webui.hud(VIEW_SHOWCASE, false)
 	webui.focus(VIEW_SHOWCASE, false)
@@ -840,7 +850,7 @@ function open_showcase()
 			no3d_queue = no3d_queue or {}
 			no3d_queue[#no3d_queue + 1] = sec
 		end })
-		hide_weapon_for(VIEW_SHOWCASE)
+		if not showcase_icons.flat then hide_weapon_for(VIEW_SHOWCASE) end
 	end
 	showcase_shown = true
 	if webui.is_open(VIEW_SHOWCASE) then
@@ -899,10 +909,8 @@ local function on_showcase_event(kind)
 	elseif kind == "blur" and showcase_shown then hide_showcase() end
 end
 
-local function on_key_press(dik)
-	if dik == DIK_keys.DIK_SCROLL then
-		if showcase_shown then hide_showcase() else open_showcase() end
-	end
+function toggle_showcase()
+	if showcase_shown then hide_showcase() else open_showcase() end
 end
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -921,7 +929,6 @@ function on_game_start()
 	RegisterScriptCallback("on_webui_message", on_webui_message)
 	RegisterScriptCallback("on_webui_event", on_webui_event)
 	RegisterScriptCallback("actor_on_update", tick)
-	RegisterScriptCallback("on_key_press", on_key_press)
 	RegisterScriptCallback("on_before_level_changing", on_before_level_changing)
 	for _, cb in ipairs({ "actor_on_item_take", "actor_on_item_drop", "actor_on_item_use", "actor_item_to_ruck",
 		"actor_item_to_slot", "actor_item_to_belt", "actor_on_item_take_from_box", "actor_on_item_put_in_box",

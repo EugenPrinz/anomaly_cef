@@ -62,7 +62,9 @@ module   = main.js                ; ES-модуль для страниц, по�
 pages    = inventory, trade       ; для каких страниц кита модуль ('*' или пусто — модуль решает сам)
 css      = main.css, extra.css    ; стили, которые кит подключит вместе с модулем
 permissions = money.write, storage ; что страницы аддона могут кроме чтения (§15); опасные игрок может выключить
-hosts    = api.example.com        ; хосты для запросов страниц аддона — только с правом network (по умолчанию выкл.)
+hosts    = api.example.com        ; сайты для запросов данных (до 8) — с правом network, после согласия игрока
+embeds   = youtube                ; плеер YouTube во фрейме — тоже с правом network
+sites    = youtube, google        ; целые сайты в окне игры — тоже с правом network
 
 [windows]                         ; страницы окон: <window id> = <страница>
 inventory      = inventory.html   ; заменить окно игры
@@ -84,8 +86,11 @@ inventory = inv_extra.js, inv_extra.css
 | `module`, `pages`, `css` | `[addon]` | файл `.js`; список id; список файлов | отдаёт киту через `webui_bridge.addons_for_page(page)` (§9) |
 | `permissions` | `[addon]` | список прав | права вызовов SDK и событий (§15); видно в `webui.addons()` (`permissions`, `granted`) и `webui_permission` |
 | `description` | `[addon]` | строка (UTF-8) | описание для страницы аддонов; видно в `webui.addons()` |
+| `name_rus`, `description_rus`, … | `[addon]` | строка (UTF-8) | тот же текст для игры на этом языке: `<ключ>_<язык>`, язык — как в `localization.ltx` (`rus`, `eng`, `ukr`…). Работает для `name` и `description`, а в `[dialog]` — для `text` и `answer`. Нет ключа — берётся общий; украинская игра сначала ищет `_ukr`, потом `_rus`. Общий ключ лучше писать по-английски |
 | `fps` | `[addon]` | число 1..240 | сколько кадров в секунду рисуют страницы аддона (окна и виджеты HUD). По умолчанию — частота экрана, но не больше 60. Больше 60 — только на мониторе с такой частотой и только в режиме отрисовки gpu (ограничение CEF). Меньше — дешевле (эффекты HUD на 30). Lua может переопределить через `webui.frame_rate(view, n)`; `n = 0` возвращает значение аддона |
-| `hosts` | `[addon]` | список хостов | разрешает запросы и переходы на `https://<хост>` (и поддомены) и добавляет их в `connect-src` страниц аддона — только когда право `network` включено |
+| `hosts` | `[addon]` | список хостов, до 8 | запросы данных (`fetch`) на `https://<хост>` и поддомены — пока игрок разрешает `network`. Открыть чужую страницу (переход, фрейм) нельзя |
+| `embeds` | `[addon]` | `youtube` | фрейм `https://www.youtube-nocookie.com/embed/…` — пока игрок разрешает `network` |
+| `sites` | `[addon]` | `youtube`, `google` | целый сайт в отдельном браузере поверх прямоугольника страницы: `game.net.site_open(сайт, запрос, x, y, w, h)`, дальше `site_rect`, `site_show`, `site_go`, `site_close` — пока игрок разрешает `network`. Сайт не видит ни страницу, ни мост, ни игру; ссылки на другие сайты и вход в аккаунт закрыты. Страница узнаёт о нём из `bridge.on('webui.site', m)`: `url`, `title`, `loading`, `back`, `forward`, либо `blocked`, `error`, `closed` |
 | `<window id> = <страница>` | `[windows]` | файл `.html` или URL | кандидат на страницу окна (§3, §4) |
 | `<вьюха> = <страница>` | `[hud]` | файл `.html` | кандидат на HUD-виджет с этим именем вьюхи (§8) |
 | `<window id> = <файлы>` | `[extend]` | `.js` и `.css` через запятую | вставляются в `<head>` страницы-победителя окна (§6) |
@@ -142,6 +147,7 @@ inventory = inv_extra.js, inv_extra.css
 |---|---|
 | консоль `webui_mode web\|native` | режим игры целиком (по умолчанию `web`), сохраняется в `user.ltx` |
 | консоль `webui_window <id> web\|native\|default` | режим одного окна поверх общего (`default` — снять), сохраняется; без аргументов — список |
+| HUD-виджеты (`[hud]`) | идут за тем же режимом: в native движок закрывает виджет (событие `closed`), в web открывает снова. Один виджет: `webui_window hud:<имя> web\|native`; у `hud_web` окно называется `hud` |
 | Lua `webui.set_mode(m)`, `webui.set_window_mode(id, m)` | то же из скрипта (для будущей вкладки опций) |
 
 **Соглашение для каждого окна, которое переносится на web** (этапы 2+ и аддоны со своими окнами):
@@ -166,7 +172,7 @@ webui_bridge.open_window("X", {
 у открытого окна — закрыть и открыть снова.
 
 Стандартные страницы этапов регистрируются так же, как аддоны, но с низким приоритетом:
-`webui.register_window("inventory", "demo/grid.html", -100, "webui demo")` (так делает демо).
+`webui.register_window("inventory", "addons/hello/inventory.html", -100, "hello")`.
 
 ---
 
@@ -315,7 +321,13 @@ export default {
 ### Консоль
 
 `webui_mode`, `webui_window`, `webui_paint`, `webui_reload`, `webui_autoreload`, `webui_stats`, `webui_list`,
-`webui_open`, `webui_close`, `webui_focus`, `webui_eval`, `webui_devtools` — описание в README модуля.
+`webui_open`, `webui_close`, `webui_focus`, `webui_eval`, `webui_devtools`, `webui_game_frames` — описание в README модуля.
+
+### Спрятанная страница
+
+Окно, которое спрятали, но не закрыли, не получает кадров, а его таймеры и сообщения работают. Страница узнаёт об этом
+обычным способом: `document.hidden` и событие `visibilitychange`. Правила: спрятанной не опрашивать игру и не крутить
+анимации; данные, пришедшие заранее, можно разложить по DOM сразу, тогда окно откроется уже готовым.
 
 ---
 
@@ -417,7 +429,7 @@ await game.storage.set('best', 42);                        // хранилище
 
 Протокол поверх `window.webui`: `{type:'kit.call', rid, fn, args, via?}` и `{type:'kit.batch', rid, calls, via?}` →
 `{type:'kit.res', rid, ok, data | error:{code, message}}`; `{type:'kit.on'|'kit.off', event}` →
-`{type:'kit.event', event, data}`.
+`{type:'kit.event', event, data}`. Lua → страница `{type:'kit.hello'}`: повтори свои `kit.on` / `kit.sub` (страница загрузилась или скрипты игры начались заново); кит отвечает сам.
 
 ### 13.1. Кто что делает
 
@@ -493,7 +505,7 @@ await game.storage.set('best', 42);                        // хранилище
 | **Происхождение.** `window.webui` есть только у **главного** кадра страницы `https://webui.local/` (вложенные кадры моста не получают: иначе страница могла бы говорить от имени кадра с другим путём); мост берёт кадр из «вошедшего» контекста V8 (вызов `parent.webui.send` из вложенного кадра — от вложенного кадра); процесс игры повторно проверяет каждое сообщение: только главный кадр, только документ `webui.local`, остальное — в лог и в мусор | `helper\webui_helper.cpp`, `webui_backend_cef.cpp` | сделано |
 | **Отправитель.** Аддон отправителя берётся из URL, **с которым загрузился документ** (`history.pushState` его не меняет), и читается так же, как обработчик файлов читает путь (раскодирование, пустые сегменты и `.` пропускаются, `..` — нет прав): `addons/<папка>/...` → `<папка>`, остальные страницы → `core`, иначе `""` (нет прав). Имя папки `core` зарезервировано. Lua получает его с каждым сообщением (`webui_bridge.on_message(view, raw, seq, source)`, `webui_bridge.context(view)`) | `webui_backend_cef.cpp` (`addon_of_url`), `webui.cpp`, `webui_bridge.script` | сделано |
 | **Вьюха не меняет аддон.** Страница не может перевести свою вьюху на страницу другого аддона или игры (код аддона ушёл бы, а вьюха получила бы чужие права через ссылку и её параметры); переходы самого движка (`webui.navigate`, перезагрузка) можно | `OnBeforeBrowse` | сделано |
-| **Переходы.** Кадр не уходит с `https://webui.local/` (кроме `about:blank` и https-хостов **своего** аддона с включённым `network`; такое содержимое моста не получает); вложенный кадр другого аддона не открывается | `OnBeforeBrowse` | сделано |
+| **Переходы.** Кадр не уходит с `https://webui.local/` (кроме `about:blank` и фрейма с плеером YouTube у аддона с `embeds = youtube` и включённым `network`; моста он не получает); вложенный кадр другого аддона не открывается | `OnBeforeBrowse` | сделано |
 | **Запросы.** Всё, кроме `https://webui.local/`, `data:`, `blob:`, хостов **своего** аддона с `network` и (только с `-dbg`) DevTools, отменяется — страницы, `fetch`, воркеры (фильтр стоит на контексте запросов, аддон берётся по браузеру вьюхи); перенаправления туда, куда нельзя, — тоже; WebRTC выключен (объекты `RTCPeerConnection` и др. убраны, UDP без прокси запрещён), DNS-prefetch и preconnect выключены; заблокированный хост — один раз в лог | `RequestFilter` (`CefRequestContextHandler`), `OnResourceRedirect`, хелпер | сделано |
 | **CSP** на каждом ответе: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'` (+ хосты своего аддона с `network`); `object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'self'; frame-ancestors 'self'`. Значит: нет встроенных `<script>`, обработчиков `onclick="..."`, `eval`/`new Function`, удалённых скриптов; WebAssembly можно | обработчик схемы | сделано |
 | **Права аддона.** Чтение (`game.read`, `actor.read`, `inventory.read`, `world.read`) есть у всех; остальное — только объявленное в `[addon] permissions` (необъявленное — отказ без вопроса). Объявленные опасные (`inventory.write`, `money.write`, `actor.write`, `spawn`, `world.write`, `relations.write`, `network`) в состоянии **«спросить»**: при первом вызове игра спрашивает игрока (ниже); прочие объявленные включены. Состояния — `webui_permission <аддон> <право> on\|off\|ask\|default` (сохраняется), Lua `webui.permission_state(addon, perm)`. `network` — не вызов, а доступ к хостам: работает только в состоянии `on`. При сборке реестра в лог — какие опасные права просит аддон и в каком они состоянии | `webui.cpp`, `webui_bridge.script` | сделано; вкладка в меню опций — в плане (этап опций) |

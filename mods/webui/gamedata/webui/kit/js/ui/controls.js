@@ -1,4 +1,5 @@
 // webui kit: buttons and form controls. Every prop that may change can be a signal: the control follows it.
+import { tx } from '../lang.js';
 import { h, clamp } from '../dom.js';
 import { isSignal, effect } from '../state.js';
 import { define } from '../registry.js';
@@ -39,7 +40,7 @@ define('button', (p = {}) => {
 
 // the ✕ of a window
 define('closeButton', (p = {}) => h('button', {
-	type: 'button', class: ['kit-btn', 'kit-btn--ghost', 'kit-btn--icon', 'kit-close', p.class], title: p.title ?? 'Закрыть (Esc)',
+	type: 'button', class: ['kit-btn', 'kit-btn--ghost', 'kit-btn--icon', 'kit-close', p.class], title: p.title ?? tx('Закрыть (Esc)', 'Close (Esc)'),
 	text: '✕', onclick: p.onClick,
 }));
 

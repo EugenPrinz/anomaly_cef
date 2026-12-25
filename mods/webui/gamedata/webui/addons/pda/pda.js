@@ -1,9 +1,12 @@
 // The web PDA (window "pda"): the frame, the header and the tabs of the native PDA (configs\ui\pda_16.xml), on the kit.
 // Lua: scripts\webui_pda.script (the protocol is at its top). README.md here: how it is built and how addons extend it.
-import kit, { h, signal, effect, computed, bridge } from '/kit/js/kit.js';
-import { at, line, btn, tut, UX, U, onPda } from './skin.js';
+import kit, { h, signal, effect, bridge } from '/kit/js/kit.js';
+import * as skin from './skin.js';
+import { at, line, btn, tut, UX, U, onPda, setStrings, T, L } from './skin.js';
 import { tasksTab } from './tasks.js';
 import { rankingTab, relationsTab, contactsTab, logsTab } from './tabs.js';
+import { encyclopediaTab } from './encyclopedia.js';
+import { radioTab } from './radio.js';
 
 const inGame = bridge.inGame;
 let mock;
@@ -19,31 +22,61 @@ const S = {
 	time: signal(''), date: signal(''), battery: signal(1),
 	level: signal(''), levelName: signal(''),
 	tasks: signal({ list: [], active: null, finished: [] }),
-	visible: signal(true),
+	// in the game the view is kept loaded hidden: not seen until Lua says so (kit.visible)
+	visible: signal(!inGame),
 };
 const send = (type, data) => bridge.send(type, data);
 
+// -dbg: every press on the page (where, the page size, what is under it) and every tab switch go to the game log
+let dbg = false;
+const desc = (el) => {
+	if (!el || el.nodeType !== 1) return String(el);
+	const c = typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : '';
+	const extra = el.dataset?.tab || el.dataset?.tut || '';
+	return `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${c}${extra ? `[${extra}]` : ''}`;
+};
+for (const type of ['pointerdown', 'click', 'wheel', 'contextmenu']) {
+	document.addEventListener(type, (e) => {
+		if (!dbg) return;
+		const under = document.elementFromPoint(e.clientX, e.clientY);
+		console.info(`pda: ${type} ${Math.round(e.clientX)},${Math.round(e.clientY)} button ${e.button}${type === 'wheel' ? ` dy ${Math.round(e.deltaY)}` : ''}`
+			+ ` (page ${innerWidth}x${innerHeight}) target ${desc(e.target)} under ${desc(under)} < ${desc(under?.parentElement)}`);
+	}, { capture: true, passive: true });
+}
+
+let firstState;
+const stateCame = new Promise((r) => { firstState = r; });
 onPda('pda.state', (m) => {
+	dbg = !!m.dbg;
+	if (m.tr) setStrings(m.tr);
 	kit.batch(() => {
 		if (Array.isArray(m.tabs)) S.tabs.value = m.tabs;
 		S.time.value = m.time || ''; S.date.value = m.date || ''; S.battery.value = m.battery ?? 1;
 		S.level.value = m.level || ''; S.levelName.value = m.level_name || '';
-		if (m.tab) showTab(m.tab, false);
+		if (m.tab && built) showTab(m.tab, false);
+		else if (m.tab) S.tab.value = m.tab;
 	});
+	firstState();
 });
 onPda('pda.clock', (m) => kit.batch(() => { S.time.value = m.time || ''; S.date.value = m.date || ''; S.battery.value = m.battery ?? 1; }));
 onPda('pda.tasks', (m) => { S.tasks.value = { list: m.list || [], active: m.active || null, finished: Array.isArray(m.finished) ? m.finished : [] }; });
-onPda('pda.show', (m) => { if (m.tab) showTab(m.tab, false); });
-document.addEventListener('kit:visible', (e) => { S.visible.value = !!e.detail; });
+document.addEventListener('kit:visible', (e) => { S.visible.value = !!e.detail; if (!e.detail) kit.layers.closeTop('hidden'); });
 
-// a text field has the keyboard: the PDA key types a letter instead of closing the PDA (Lua checks this)
+// a text field has the keyboard: the keys of the PDA type letters instead of closing it (Lua checks this)
 let typing = false;
 const isField = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
-document.addEventListener('focusin', (e) => { const t = isField(e.target); if (t !== typing) { typing = t; send('pda.typing', { on: t }); } });
-document.addEventListener('focusout', () => setTimeout(() => { const t = isField(document.activeElement); if (t !== typing) { typing = t; send('pda.typing', { on: t }); } }, 0));
+const sayTyping = () => { const t = isField(document.activeElement); if (t !== typing) { typing = t; send('pda.typing', { on: t }); } };
+document.addEventListener('focusin', sayTyping);
+document.addEventListener('focusout', () => setTimeout(sayTyping, 0));
+
+// a menu or a dialog of the kit is open: Esc is its (Lua keeps the key from the engine and says pda.escape)
+let modal = false;
+const sayModal = () => { const m = kit.layers.count() > 0; if (m !== modal) { modal = m; send('pda.modal', { on: m }); } };
+new MutationObserver(() => queueMicrotask(sayModal)).observe(document.body, { childList: true, subtree: true });
+onPda('pda.escape', () => { kit.layers.closeTop('escape'); setTimeout(sayModal, 0); });
 
 // ---------------------------------------------------------------------------------------------------------- the frame
-const pda = { kit, S, send, page, showTab: null, map: null };
+const pda = { kit, S, send, page, showTab: null, map: null, skin };
 const root = h('div', { class: 'pda' });
 document.body.append(root);
 
@@ -80,13 +113,16 @@ const BUILT = {
 	eptRanking: rankingTab,
 	eptRelations: relationsTab,
 	eptContacts: contactsTab,
+	eptEncyclopedia: encyclopediaTab,
+	eptRadio: radioTab,
 	eptLogs: logsTab,
 };
 const made = new Map(); // id -> page element
 let tabList = [];
+let built = false;
 
 function buildTabs() {
-	const base = (S.tabs.peek().length ? S.tabs.peek() : [{ id: 'eptTasks', label: 'Задания', web: true }])
+	const base = (S.tabs.peek().length ? S.tabs.peek() : [{ id: 'eptTasks', label: T('pda_btn_quests', L('Карта', 'Area map')), web: true }])
 		.map((t) => ({ ...t, create: t.web && BUILT[t.id] ? BUILT[t.id] : null }));
 	tabList = kit.hooks.run('pda.tabs', base, pda) || base;
 	tabBar.replaceChildren();
@@ -115,12 +151,14 @@ function markActive() {
 
 function showTab(id, tell = true) {
 	const t = tabList.find((x) => x.id === id) || tabList.find((x) => x.id === 'eptTasks');
+	if (dbg) console.info(`pda: tab ${id} -> ${t ? t.id : 'none'} (${!t ? '-' : t.create ? 'web' : 'native'}${tell ? ', by the user' : ''})`);
 	if (!t) { S.tab.value = id; return; }
 	if (!t.create) {
-		// not built here: the native PDA on this tab (Lua puts the web one away until the native closes)
+		// not built here (a tab of a mod): the native PDA on it; choosing a tab of the page there brings the page back
 		if (tell) send('pda.native', { tab: t.id });
 		return;
 	}
+	const t0 = performance.now();
 	S.tab.value = t.id;
 	if (!made.has(t.id)) {
 		let el;
@@ -130,14 +168,14 @@ function showTab(id, tell = true) {
 		made.set(t.id, el);
 		pages.append(el);
 	}
-	for (const [id, el] of made) el.hidden = id !== t.id;
+	for (const [tid, el] of made) el.hidden = tid !== t.id;
 	markActive();
 	if (tell) { send('pda.tab', { id: t.id }); tut('pda.tab'); }
 	document.dispatchEvent(new CustomEvent('pda:tab', { detail: t.id }));
+	pda.lastTabMs = performance.now() - t0;
 }
 pda.showTab = (id) => showTab(id);
-
-effect(() => { S.tabs.value; buildTabs(); const cur = S.tab.peek(); if (!made.has(cur)) showTab(cur, false); });
+pda.tabIds = () => tabList.map((t) => t.id);
 
 // keys of the PDA itself (the game keys come through Lua): Tab/Shift+Tab is focus; 1..9 with Ctrl - tabs
 document.addEventListener('keydown', (e) => {
@@ -152,3 +190,13 @@ root.append(kit.slot('pda.header'), kit.slot('pda.overlay'));
 
 window.pda = pda; // DevTools; addons get it as the ctx of the pda.* hooks
 send('pda.hello');
+// the tabs are built when the strings of the game are here (the first state), at most a little later
+await Promise.race([stateCame, new Promise((r) => setTimeout(r, 1500))]);
+built = true;
+effect(() => { S.tabs.value; buildTabs(); const cur = S.tab.peek(); if (!made.has(cur)) showTab(cur, false); });
+
+// the page tests of tools\tests\webui_pda (a browser only, never in the game)
+if (!inGame) {
+	const st = new URLSearchParams(location.search).get('selftest');
+	if (st && st.startsWith('/__test/')) import(st).then((m) => m.run(pda));
+}

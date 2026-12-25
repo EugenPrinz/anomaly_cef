@@ -109,6 +109,7 @@ end
 
 local function web_ready(e)
 	if not webui or not webui.available or not webui.available() then return false, "webui is not available" end
+	if webui_bridge.core_state and webui_bridge.core_state() ~= "ready" then return false, "the browser is starting" end
 	if webui.addon_enabled and not webui.addon_enabled(e.folder) then return false, "the addon is switched off" end
 	local page = webui_bridge and webui_bridge.route(e.window)
 	if type(page) ~= "string" or page:sub(1, #e.folder + 8) ~= "addons/" .. e.folder .. "/" then
@@ -171,7 +172,22 @@ end
 
 -- the registry changed (an addon on/off, webui_reload): read the entries again. The dialogs already in the game's XML
 -- stay (they are read once a game); a new [dialog] shows after the next game load
+-- the page of the talk loaded hidden after the level: the first talk only shows it (the engine takes the view "talk"
+-- when its page is the one of the route). Later than the inventory: one page at a time while the level starts
+local function preload_talk()
+	if not (webui and webui.available and webui.available() and webui.hidden and webui_bridge.route) then return end
+	if db.actor and db.actor:is_talking() then return end
+	local page = webui_bridge.route("talk")
+	if not page or webui.is_open("talk") then return end
+	webui.open("talk", page)
+	webui.hud("talk", false)
+	webui.hidden("talk", true)
+end
+
 function on_game_start()
+	RegisterScriptCallback("actor_on_first_update", function()
+		CreateTimeEvent("webui_kit_dialog", "preload", 2, function() safe(preload_talk) return true end)
+	end)
 	RegisterScriptCallback("on_webui_event", function(view, kind)
 		if kind == "addons" or kind == "reloaded" then
 			local old = by_id

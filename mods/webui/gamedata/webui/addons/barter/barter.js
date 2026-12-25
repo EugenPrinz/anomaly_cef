@@ -9,6 +9,7 @@
 // alife.create_in_actor (spawn), game_object.change_goodwill (relations.write), game.storage (storage). No Lua of its
 // own: the phrase in the talk is [dialog] of addon.ltx (the kit makes it and opens this window with the NPC).
 // The window paints at once; every piece of data fills in when it comes, nothing waits for a reply before drawing.
+import { tx, lang } from '/kit/js/lang.js';
 import kit, { ui, h, signal, computed, effect, batch, game, toast } from '/kit/js/kit.js';
 import * as L from './logic.js';
 
@@ -126,7 +127,7 @@ effect(() => { give.value; get.value; proposal.value = null; });
 const maxSide = () => rules.peek()?.t.max_items_side ?? 16;
 function put(list, id) {
 	if (list.peek().includes(id)) return true;
-	if (list.peek().length >= maxSide()) { toast({ kind: 'warn', text: `Не больше ${maxSide()} вещей с одной стороны` }); return false; }
+	if (list.peek().length >= maxSide()) { toast({ kind: 'warn', text: tx(`Не больше ${maxSide()} вещей с одной стороны`, `At most ${maxSide()} items on a side`) }); return false; }
 	list.value = [...list.peek(), id];
 	return true;
 }
@@ -142,8 +143,18 @@ const putByHand = (list, id) => { const ok = put(list, id); if (ok) tut('barter.
 // ------------------------------------------------------------------------------------------------- the data
 const STORE = (k) => `${k}.${NPC_ID}`;
 
+// the texts of barter.json: "name_en", "says_en", "lines_en" stand next to the Russian ones
+function localized(o) {
+	if (!o || typeof o !== 'object') return o;
+	for (const k of Object.keys(o)) {
+		if (lang === 'en' && o[`${k}_en`] !== undefined) o[k] = o[`${k}_en`];
+		else localized(o[k]);
+	}
+	return o;
+}
+
 // barter.json: the addon's own file (same origin)
-fetch('barter.json').then((r) => r.json()).then((cfg) => { rules.value = L.compile(cfg); })
+fetch('barter.json').then((r) => r.json()).then((cfg) => { rules.value = L.compile(localized(cfg)); })
 	.catch((e) => toast({ kind: 'bad', title: 'barter.json', text: String(e) }));
 
 // who he is (the addon's Lua: goodwill, rank, profile, what he wears)
@@ -172,7 +183,7 @@ game.batch(NPC_READS.map((r) => [`game_object.${r}`, NPC_ID]))
 			rank: v.character_rank || 0, goodwill: v.goodwill || 0, general: v.general_goodwill || 0, faction_goodwill: v.community_goodwill || 0,
 			relation: v.relation || 'neutral' };
 	})
-	.catch((e) => { line.value = { text: `(нет данных о собеседнике: ${e.code || e})`, kind: 'bad' }; });
+	.catch((e) => { line.value = { text: tx(`(нет данных о собеседнике: ${e.code || e})`, `(no data about the other person: ${e.code || e})`), kind: 'bad' }; });
 
 // the day, the stock of the day and his patience (from the save: game.storage)
 Promise.all([game.get_game_time(), npcReady])
@@ -213,15 +224,16 @@ const saveSold = () => game.storage.set(STORE('stock'), { day: day.peek(), profi
 const saveMood = () => game.storage.set(STORE('mood'), { day: day.peek(), profile: npc.peek()?.info.profile, ...mood.peek() }).catch(() => {});
 
 // ------------------------------------------------------------------------------------------------- the deal
-const permText = (e) => (e?.code === 'E_PERMISSION' ? 'Игра не дала права: ' : '') + (e?.message || e?.code || String(e));
+const permText = (e) => (e?.code === 'E_PERMISSION' ? tx('Игра не дала права: ', 'The game did not allow it: ') : '') + (e?.message || e?.code || String(e));
 
-async function transferAll(ids, to) {
-	if (!ids.length) return { ok: [], bad: null };
-	const res = L.A(await game.batch(ids.map((id) => ['actor.transfer', id, to])));
-	const ok = [];
-	ids.forEach((id, i) => { if (res[i]?.ok) ok.push(id); });
-	const badOne = ok.length === ids.length ? null : (res.find((r) => !r?.ok) || { error: { code: 'E_FAILED', message: 'no answer' } });
-	return { ok, bad: badOne ? badOne.error : null };
+// the ids `toNpc` go to him, `toActor` come to the player -> { a, b: the ones that moved, bad: the first error }
+async function swap(toNpc, toActor) {
+	if (!toNpc.length && !toActor.length) return { a: [], b: [], bad: null };
+	const res = L.A(await game.batch([...toNpc.map((id) => ['actor.transfer', id, 'npc']), ...toActor.map((id) => ['actor.transfer', id, 'actor'])]));
+	const moved = (ids, from) => ids.filter((_, i) => res[from + i]?.ok);
+	const a = moved(toNpc, 0), b = moved(toActor, toNpc.length);
+	const all = a.length === toNpc.length && b.length === toActor.length;
+	return { a, b, bad: all ? null : (res.find((r) => !r?.ok)?.error || { code: 'E_FAILED', message: 'no answer' }) };
 }
 
 async function doDeal(v) {
@@ -230,13 +242,10 @@ async function doDeal(v) {
 	const real = gets.filter((it) => !it.stock), units = gets.filter((it) => it.stock);
 	busy.value = true;
 	try {
-		// 1) the player's things to him (the first deal asks the player for inventory.write)
-		const a = await transferAll(gives.map((it) => it.id), 'npc');
-		if (a.bad) { await transferAll(a.ok, 'actor'); throw a.bad; }
-		// 2) his things to the player
-		const b = await transferAll(real.map((it) => it.id), 'actor');
-		if (b.bad) { await transferAll(b.ok, 'npc'); await transferAll(a.ok, 'actor'); throw b.bad; }
-		// 3) the goods of the day appear (spawn: can not be undone, so the last)
+		// 1) the things of both sides change hands in one batch: one question of inventory.write for the whole deal
+		const { a, b, bad } = await swap(gives.map((it) => it.id), real.map((it) => it.id));
+		if (bad) { await swap(b, a); throw bad; }
+		// 2) the goods of the day appear (spawn: can not be undone, so the last)
 		const bySec = {};
 		for (const u of units) bySec[u.sec] = (bySec[u.sec] || 0) + 1;
 		try {
@@ -244,8 +253,7 @@ async function doDeal(v) {
 				for (let left = n; left > 0; left -= 10) await game.alife.create_in_actor(sec, Math.min(10, left));
 			}
 		} catch (e) {
-			await transferAll(b.ok, 'npc');
-			await transferAll(a.ok, 'actor');
+			await swap(b, a);
 			throw e;
 		}
 		// done: the page shows it at once (the game's push confirms in the next frame)
@@ -264,10 +272,10 @@ async function doDeal(v) {
 		say(v.verdict === 'generous' ? 'generous' : 'accept');
 		const delta = L.goodwillOf(R, v.verdict, v);
 		goodwill(delta);
-		toast({ kind: 'good', title: 'Сделка', text: `Отдано: ${gives.length}, получено: ${gets.length}` });
+		toast({ kind: 'good', title: tx('Сделка', 'Deal'), text: tx(`Отдано: ${gives.length}, получено: ${gets.length}`, `Given: ${gives.length}, received: ${gets.length}`) });
 		tut('barter.deal');
 	} catch (e) {
-		toast({ kind: 'bad', title: 'Сделка не состоялась', text: permText(e) });
+		toast({ kind: 'bad', title: tx('Сделка не состоялась', 'No deal'), text: permText(e) });
 		say('refuse');
 	} finally {
 		busy.value = false;
@@ -279,7 +287,7 @@ function goodwill(delta) {
 	game.call('game_object.change_goodwill', NPC_ID, delta).then((gw) => {
 		const info = { ...npc.peek().info, goodwill: gw, general: npc.peek().info.general + delta };
 		npcInfoData.value = info;
-		toast({ kind: delta > 0 ? 'good' : 'warn', text: `${npc.peek().info.name}: отношение ${delta > 0 ? '+' : ''}${delta}` });
+		toast({ kind: delta > 0 ? 'good' : 'warn', text: tx(`${npc.peek().info.name}: отношение ${delta > 0 ? '+' : ''}${delta}`, `${npc.peek().info.name}: attitude ${delta > 0 ? '+' : ''}${delta}`) });
 	}).catch((e) => console.warn('barter: goodwill', e));
 }
 
@@ -335,12 +343,12 @@ function askHim() {
 	const R = rules.peek(), N = npc.peek();
 	if (giveItems.peek().length && !getItems.peek().length) {
 		const pick = L.offerFor(R, N, giveItems.peek(), [...stockLeft.peek(), ...theirs.peek()]);
-		if (!pick.length) { line.value = { text: 'За это мне дать нечего.', kind: '' }; return; }
+		if (!pick.length) { line.value = { text: tx('За это мне дать нечего.', 'I have nothing to give you for that.'), kind: '' }; return; }
 		batch(() => { for (const it of pick) put(get, it.id); });
-		line.value = { text: 'Могу дать вот это.', kind: '' };
+		line.value = { text: tx('Могу дать вот это.', 'I can give you this.'), kind: '' };
 	} else if (getItems.peek().length) {
 		const c = L.counter(R, N, giveItems.peek(), getItems.peek(), mine.peek(), R.t.max_items_side ?? 16);
-		if (!c || (!c.add.length && !c.drop.length)) { line.value = { text: c ? 'Да тут и так всё честно.' : 'У тебя нет ничего, что мне бы подошло.', kind: '' }; return; }
+		if (!c || (!c.add.length && !c.drop.length)) { line.value = { text: c ? tx('Да тут и так всё честно.', 'It is a fair deal already.') : tx('У тебя нет ничего, что мне бы подошло.', 'You have nothing I would want.'), kind: '' }; return; }
 		proposal.value = c;
 		say('counter');
 	} else {
@@ -351,12 +359,12 @@ function askHim() {
 // ------------------------------------------------------------------------------------------------- the view
 kit.override('itemTooltip', (it, base) => {
 	const el = base(it);
-	if (it.bx) el.append(h('div', { class: 'bt-tip bt-tip--bad', text: `Не возьмёт: ${it.bx}` }));
+	if (it.bx) el.append(h('div', { class: 'bt-tip bt-tip--bad', text: tx(`Не возьмёт: ${it.bx}`, `Will not take it: ${it.bx}`) }));
 	else if (it.bv != null) {
-		el.append(h('div', { class: 'bt-tip' }, h('span', { class: 'kit-muted', text: it.bw != null ? 'Он даст за это ' : 'Он просит ' }),
+		el.append(h('div', { class: 'bt-tip' }, h('span', { class: 'kit-muted', text: it.bw != null ? tx('Он даст за это ', 'He gives for it ') : tx('Он просит ', 'He asks ') }),
 			h('b', { text: kit.fmt.money(it.bv) }), it.bw && it.bw !== 1 ? h('span', { class: it.bw > 1 ? 'bt-up' : 'bt-down', text: ` ×${it.bw}` }) : null));
 	}
-	if (it.stock) el.append(h('div', { class: 'bt-tip kit-accent', text: 'Только по бартеру, только сегодня' }));
+	if (it.stock) el.append(h('div', { class: 'bt-tip kit-accent', text: tx('Только по бартеру, только сегодня', 'Barter only, today only') }));
 	return el;
 });
 
@@ -411,10 +419,10 @@ effect(() => {
 	marker.hidden = !(sums.value.give || sums.value.get);
 });
 const VERDICT = {
-	nothing: ['Положите вещи на стол', ''], empty: ['Вы ничего не предлагаете', 'warn'], refused_item: ['Он это не возьмёт', 'bad'],
-	refuse: ['Откажет', 'bad'], counter: ['Почти — поторгуется', 'warn'], accept: ['Согласится', 'good'], generous: ['Щедро — отношение вырастет', 'gold'],
+	nothing: [tx('Положите вещи на стол', 'Put items on the table'), ''], empty: [tx('Вы ничего не предлагаете', 'You offer nothing'), 'warn'], refused_item: [tx('Он это не возьмёт', 'He will not take it'), 'bad'],
+	refuse: [tx('Откажет', 'He will refuse'), 'bad'], counter: [tx('Почти — поторгуется', 'Almost: he will haggle'), 'warn'], accept: [tx('Согласится', 'He will agree'), 'good'], generous: [tx('Щедро — отношение вырастет', 'Generous: his attitude will improve'), 'gold'],
 };
-const verdictText = computed(() => (mood.value.fed ? ['На сегодня он закончил', 'bad'] : VERDICT[verdict.value.verdict] || ['', '']));
+const verdictText = computed(() => (mood.value.fed ? [tx('На сегодня он закончил', 'He is done for today'), 'bad'] : VERDICT[verdict.value.verdict] || ['', '']));
 
 // the NPC: portrait, name, faction and role, attitude, his words
 const portrait = h('img', { class: 'bt-npc__face', alt: '' });
@@ -429,9 +437,9 @@ const who = h('div', { class: 'bt-npc' }, portrait,
 	h('div', { class: 'bt-npc__info' },
 		h('div', { class: 'bt-npc__name', text: computed(() => npc.value?.info.name || '…') }),
 		h('div', { class: 'kit-muted kit-small', text: computed(() => (npc.value ? `${npc.value.info.community_name} · ${npc.value.role.name}` : '')) }),
-		h('div', { class: 'kit-small' }, h('span', { class: 'kit-muted', text: 'Отношение: ' }),
+		h('div', { class: 'kit-small' }, h('span', { class: 'kit-muted', text: tx('Отношение: ', 'Attitude: ') }),
 			h('span', { class: computed(() => `bt-att bt-att--${att.value.kind}`), text: computed(() => att.value.label) }),
-			h('span', { class: 'kit-dim', text: computed(() => (npc.value ? `  (${npc.value.bonus >= 0 ? '+' : ''}${Math.round(npc.value.bonus * 100)}% к ценам в вашу пользу)` : '')) }))),
+			h('span', { class: 'kit-dim', text: computed(() => (npc.value ? tx(`  (${npc.value.bonus >= 0 ? '+' : ''}${Math.round(npc.value.bonus * 100)}% к ценам в вашу пользу)`, `  (${npc.value.bonus >= 0 ? '+' : ''}${Math.round(npc.value.bonus * 100)}% to prices in your favor)`) : '')) }))),
 	h('div', { class: computed(() => `bt-say bt-say--${line.value.kind}`), text: computed(() => `«${line.value.text}»`) }));
 
 // his counter-offer
@@ -440,36 +448,36 @@ const counterBox = h('div', { class: 'bt-counter', hidden: computed(() => !propo
 		const c = proposal.value;
 		if (!c) return '';
 		const parts = [];
-		if (c.add.length) parts.push(`добавь ${c.add.map((it) => it.name).join(', ')}`);
-		if (c.drop.length) parts.push(`${c.drop.map((it) => it.name).join(', ')} я оставлю себе`);
-		return `Он: «${parts.join('; ')} — и по рукам».`;
+		if (c.add.length) parts.push(tx(`добавь ${c.add.map((it) => it.name).join(', ')}`, `add ${c.add.map((it) => it.name).join(', ')}`));
+		if (c.drop.length) parts.push(tx(`${c.drop.map((it) => it.name).join(', ')} я оставлю себе`, `I keep ${c.drop.map((it) => it.name).join(', ')}`));
+		return tx(`Он: «${parts.join('; ')} — и по рукам».`, `He says: "${parts.join('; ')}, and we have a deal."`);
 	}) }),
-	ui.button({ label: 'Согласен', variant: 'primary', size: 'sm', onClick: acceptCounter }),
-	ui.button({ label: 'Нет', size: 'sm', onClick: () => { proposal.value = null; } }));
+	ui.button({ label: tx('Согласен', 'Agreed'), variant: 'primary', size: 'sm', onClick: acceptCounter }),
+	ui.button({ label: tx('Нет', 'No'), size: 'sm', onClick: () => { proposal.value = null; } }));
 
 const sumLine = (label, s) => h('div', { class: 'bt-sum' }, h('span', { class: 'kit-muted', text: label }), h('b', { text: money(s) }));
 const centre = h('div', { class: 'bt-col bt-centre' },
 	anchor(who, 'barter.npc'),
-	anchor(ui.panel({ title: 'Вы отдаёте', class: 'bt-table', body: [gGive, sumLine('Он оценит в ', () => sums.value.give)] }), 'barter.offer'),
+	anchor(ui.panel({ title: tx('Вы отдаёте', 'You give'), class: 'bt-table', body: [gGive, sumLine(tx('Он оценит в ', 'He values it at '), () => sums.value.give)] }), 'barter.offer'),
 	h('div', { class: 'bt-balance', 'data-tut': 'barter.balance' }, scale,
 		h('div', { class: computed(() => `bt-verdict bt-verdict--${verdictText.value[1]}`), text: computed(() => verdictText.value[0]) })),
-	anchor(ui.panel({ title: 'Вы получаете', class: 'bt-table', body: [gGet, sumLine('Он просит ', () => sums.value.get)] }), 'barter.ask'),
+	anchor(ui.panel({ title: tx('Вы получаете', 'You get'), class: 'bt-table', body: [gGet, sumLine(tx('Он просит ', 'He asks '), () => sums.value.get)] }), 'barter.ask'),
 	anchor(counterBox, 'barter.counter'),
 	h('div', { class: 'kit-row bt-buttons' },
-		anchor(ui.button({ label: 'Предложить обмен', variant: 'primary', hotkey: 'Enter', disabled: computed(() => busy.value || mood.value.fed || !npc.value),
+		anchor(ui.button({ label: tx('Предложить обмен', 'Offer the trade'), variant: 'primary', hotkey: 'Enter', disabled: computed(() => busy.value || mood.value.fed || !npc.value),
 			onClick: offer }), 'barter.deal'),
-		anchor(ui.button({ label: computed(() => (giveItems.value.length && !getItems.value.length ? 'Что дашь за это?' : 'Чего хочешь?')),
-			tip: 'Пусть он сам предложит', disabled: computed(() => busy.value || mood.value.fed || !npc.value), onClick: askHim }), 'barter.askhim'),
+		anchor(ui.button({ label: computed(() => (giveItems.value.length && !getItems.value.length ? tx('Что дашь за это?', 'What will you give for this?') : tx('Чего хочешь?', 'What do you want?'))),
+			tip: tx('Пусть он сам предложит', 'Let him make an offer'), disabled: computed(() => busy.value || mood.value.fed || !npc.value), onClick: askHim }), 'barter.askhim'),
 		h('div', { class: 'kit-grow' }),
-		ui.button({ label: 'Убрать всё', variant: 'ghost', disabled: busy, onClick: () => batch(() => { give.value = []; get.value = []; }) })));
+		ui.button({ label: tx('Убрать всё', 'Clear the table'), variant: 'ghost', disabled: busy, onClick: () => batch(() => { give.value = []; get.value = []; }) })));
 
 const left = h('div', { class: 'bt-col bt-side' },
-	anchor(ui.panel({ title: 'Ваши вещи', class: 'bt-inv', body: gMine }), 'barter.mine'));
+	anchor(ui.panel({ title: tx('Ваши вещи', 'Your items'), class: 'bt-inv', body: gMine }), 'barter.mine'));
 const right = h('div', { class: 'bt-col bt-side', 'data-tut': 'barter.theirs' },
 	ui.tabs({ fill: true, items: [
-		{ id: 'his', label: 'Его вещи', content: () => h('div', { class: 'bt-inv' }, gHis) },
-		{ id: 'stock', label: 'Только сегодня', badge: computed(() => stockLeft.value.length || ''), content: () => h('div', { class: 'bt-inv' },
-			h('div', { class: 'kit-muted kit-small bt-note', text: 'Этого у него не купить за деньги. Запас обновится завтра.' }), gStock) },
+		{ id: 'his', label: tx('Его вещи', 'His items'), content: () => h('div', { class: 'bt-inv' }, gHis) },
+		{ id: 'stock', label: tx('Только сегодня', 'Today only'), badge: computed(() => stockLeft.value.length || ''), content: () => h('div', { class: 'bt-inv' },
+			h('div', { class: 'kit-muted kit-small bt-note', text: tx('Этого у него не купить за деньги. Запас обновится завтра.', 'He does not sell these for money. New stock tomorrow.') }), gStock) },
 	] }));
 
 // what he values and refuses (from the config)
@@ -484,23 +492,28 @@ effect(() => {
 	const down = Object.entries(w).filter(([, f]) => f < 1);
 	const chip = ([g, f], cls) => h('span', { class: ['bt-chip', cls], text: `${R.groups[g]?.name || g} ×${f}` });
 	wants.replaceChildren(...[
-		up.length ? h('span', { class: 'kit-muted', text: 'Ценит:' }) : null, ...up.map((x) => chip(x, 'bt-chip--up')),
-		down.length ? h('span', { class: 'kit-muted', text: 'Не очень нужно:' }) : null, ...down.map((x) => chip(x, 'bt-chip--down')),
-		L.A(N.faction.refuses).length ? h('span', { class: 'kit-muted', text: 'Не возьмёт:' }) : null,
+		up.length ? h('span', { class: 'kit-muted', text: tx('Ценит:', 'Values:') }) : null, ...up.map((x) => chip(x, 'bt-chip--up')),
+		down.length ? h('span', { class: 'kit-muted', text: tx('Не очень нужно:', 'Does not need much:') }) : null, ...down.map((x) => chip(x, 'bt-chip--down')),
+		L.A(N.faction.refuses).length ? h('span', { class: 'kit-muted', text: tx('Не возьмёт:', 'Will not take:') }) : null,
 		...L.A(N.faction.refuses).map((g) => h('span', { class: 'bt-chip bt-chip--bad', text: R.groups[g]?.name || g }))].filter(Boolean));
 });
 
 const win = ui.window({
-	title: computed(() => `Бартер${npc.value ? ` — ${npc.value.info.name}` : ''}`), sub: 'вещь на вещь, без денег', icon: '⇄',
+	title: computed(() => tx(`Бартер${npc.value ? ` — ${npc.value.info.name}` : ''}`, `Barter${npc.value ? ` - ${npc.value.info.name}` : ''}`)), sub: tx('вещь на вещь, без денег', 'goods for goods, no money'), icon: '⇄',
 	class: 'bt-win', center: true,
 	tools: kit.tutorial?.button ? [kit.tutorial.button()] : [],   // "?" - the lesson of this page, when the kit has one
 	body: h('div', { class: 'bt-body' }, left, centre, right),
 	footer: h('div', { class: 'bt-foot' }, wants, h('div', { class: 'kit-grow' }),
-		h('span', { class: 'kit-dim kit-small', text: 'Двойной клик — на стол / со стола · перетаскивание между сетками · Enter — предложить' })),
-	onClose: () => { if (kit.bridge.inGame) kit.bridge.send('close'); else toast('В игре окно закрылось бы'); return false; },
+		h('span', { class: 'kit-dim kit-small', text: tx('Двойной клик — на стол / со стола · перетаскивание между сетками · Enter — предложить', 'Double click: to / from the table · drag between the grids · Enter: offer') })),
+	onClose: () => { if (kit.bridge.inGame) kit.bridge.send('close'); else toast(tx('В игре окно закрылось бы', 'In the game the window would close')); return false; },
 });
+// seen once he and the rules are known (an empty window flashed first), at most a little later
+win.style.visibility = 'hidden';
+const seen = () => { win.style.visibility = ''; };
+setTimeout(seen, 500);
+effect(() => { if (npc.value && rules.value) seen(); });
 document.body.append(win);
 
 // the NPC went away / died / turned hostile: the kit closes the window in 1 s; no deal meanwhile
-const GONE = { far: 'Он ушёл.', dead: 'Сделка сорвалась.', hostile: 'Он больше не настроен торговать.', gone: 'Меняться больше не с кем.' };
+const GONE = { far: tx('Он ушёл.', 'He left.'), dead: tx('Сделка сорвалась.', 'The deal fell through.'), hostile: tx('Он больше не настроен торговать.', 'He is no longer willing to trade.'), gone: tx('Меняться больше не с кем.', 'There is no one left to trade with.') };
 game.on('npc_gone', (e) => { busy.value = true; line.value = { text: GONE[e?.why] || GONE.gone, kind: 'bad' }; });

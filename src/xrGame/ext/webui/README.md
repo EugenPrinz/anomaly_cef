@@ -33,7 +33,7 @@ order, conflicts and hot reload. The whole addon API (engine + Lua + JS) is spec
 | `webui.url(page)` | the URL a page becomes |
 | `webui.frame_seq(name)` | the frame tag (`sendFrame`) of the page frame on the screen in this game frame, 0 - none |
 | `webui.frame_sync(name, true/false)` | Lua draws for the frames of this view (3D cells): a frame the page sent with `sendFrame(m, {hold: true})` waits, at most 2 game frames, until its message is with Lua. Off by default (a page without 3D never waits); `webui_icons3d` turns it on itself. Pages ask the hold only for moves of models already on the screen (drag, scroll, resize): new cells (an open, a tab, new items) show a spinner and never make a frame wait |
-| `webui.hidden(name, true/false)` | a view kept loaded but not seen: the browser stops painting it (no frames, no `requestAnimationFrame`); show it again with `false` |
+| `webui.hidden(name, true/false)` | a view kept loaded but not seen: no frames, no `requestAnimationFrame`; show it again with `false`. With `webui_game_frames 1` the browser keeps what it painted, so it is shown at once; its timers go on, and the page hears `{type:"webui.hidden", on}` (the kit turns it into `document.hidden` and `visibilitychange`). New data repaints a hidden page at most 4 times a second |
 | `webui.paint_mode(name)` | `"cpu"`, `"shared"` or `"gpu"`: how the pixels of the view reach the renderer |
 | `webui.stats(name)` | JSON: paints, browser thread ms, shown/held/dropped frames, main thread ms of the view |
 | `webui.in_menu()` | the main menu is shown |
@@ -49,17 +49,20 @@ order, conflicts and hot reload. The whole addon API (engine + Lua + JS) is spec
 | `webui.permission(addon, perm)` / `webui.set_permission(addon, perm, "on"/"off"/"")` | the effective permission / the player's switch (as `webui_permission`) |
 | `webui.addons()` `dialogs` | per addon `[{ name, text, answer, window, who, reach }]` from its `[dialog]` / `[dialog:<name>]` sections (text, answer UTF-8 → cp1251; who stalker/trader/any; reach 1..50 m, default 6; at most 16): the kit's DXML script turns them into talk phrases that open the window |
 | `webui.anchors(view, list)` | world points the engine projects each frame (after the camera) and sends to the page itself, no Lua per frame (`webui_anchors.cpp`): list `{ {key, id, bone \| center = true, up, los, use} \| {key, pos = vector \| {x, y, z}, up, los}, ... }`, at most 32, nil / {} clears. The page gets `{type: "anchors", f: frame, a: [[key, x, y, dist, flags], ...]}`: x, y in the view's CSS px (clamped when off screen; behind the camera mirrored), dist m; flags 1 on the screen, 2 line of sight (rays camera → point, at most 4 a frame in turn, the object itself does not block), 4 the object is gone, 8 usable now (`use`, it is what the actor looks at). Not sent to a hidden view; cleared with the view and on reload |
-| the web loading screen | the page routed for the window id `loading` waits in the hidden view `webui-loading`. At the first LoadBegin it is shown and drawn over the native loading screen (native until its first new frame) in LoadDraw and the precache frames (`x_ray.cpp`, `device.cpp`, `[ext:webui]`), its textures answered there too; the page gets `load.begin / load.stage / load.tip / load.level / load.precache / load.wait_key / load.dismissed / load.end` (UTF-8, `t` ms since begin). When the native screen goes it stays over the game until the page sends `load.done` (or 800 ms), then hides. A blocking stage presents at its LoadDraw only (the stage rate). Log: `~ webui: loading screen: N ms total, presents P, the longest gap G ms` |
+| the web loading screen | the page routed for the window id `loading` waits in the hidden view `webui-loading`. At the first LoadBegin it is shown and drawn over the native loading screen (native until its first new frame) in LoadDraw and the precache frames (`x_ray.cpp`, `device.cpp`, `[ext:webui]`), its textures answered there too; the page gets `load.begin / load.stage / load.tip / load.level / load.precache / load.wait_key / load.dismissed / load.end / load.hidden` (UTF-8, `t` ms since begin). When the native screen goes it stays over the game until the page sends `load.done` (or 800 ms), then hides. A blocking stage presents at its LoadDraw only (the stage rate). Log: `~ webui: loading screen: N ms total, presents P, the longest gap G ms` |
 | `webui.world_surface(view, origin, du, dv)` / `(view, nil)` | the page is on a model in the world: origin - the world point of its pixel (0,0), du / dv - the world vectors to (w,0) and (0,h) (not necessarily orthogonal; call it each frame if the model moves). Focused, the view is not drawn on the screen and each mouse event is a ray from the camera through the cursor on that plane: on the page - its CSS pixel, off it - a mouse leave (presses dropped, releases kept). `webui.world_hit(view)` - vector(u, v, 1 on the page \| 0) of the last ray |
 | `webui.pin(view, key, x, y, w, h, ax, ay)` | a cell of the page (CSS px) drawn with its point (ax, ay; fractions of the cell) at the anchor `key` of the same view (`webui.anchors`) in the same game frame - no lag on fast turns; hidden when the anchor is off the screen, out of sight or gone. Pinning a key again changes its cell; `webui.unpin(view[, key])`; `webui.pin_scale(view, key, ref_dist)` scales it by ref_dist / distance (0.35..1.5); `webui.pin_atlas(view, x, y, w, h)` - the part of the page with the cards, not drawn in place (the rest of the page draws as usual). At most 32 per view; cleared on reload |
-| `webui.pda_screen(view, on)` | the page of view is the screen of the 3D PDA in the hands: Level.cpp draws it into the PDA's target instead of the native window (`[ext:webui]`), the mouse on the PDA (the native cursor, clamped to its screen) goes to it instead of the native widgets, the keys go to it and to the PDA as before; not drawn over the screen meanwhile, Esc kept (the PDA closes as usual) |
+| `webui.pda_screen(view, on)` | the page of view is the screen of the 3D PDA in the hands: Level.cpp draws it into the PDA's target instead of the native window (`[ext:webui]`), the mouse on the PDA (the native cursor, clamped to its screen) goes to it instead of the native widgets, the keys go to it and to the PDA as before; not drawn over the screen meanwhile, Esc kept (the PDA closes as usual). While a text field of a page or of a site has the focus, a key only types: `webui::type_key` (Level_input.cpp, `[ext:webui]`) takes it before the scripts (`on_key_press`), the game's actions and the movement; Esc, F1-F12, the console and the screenshot stay the game's |
 | `webui.keep_esc(view, on)` | Esc goes to the page only, the focus stays (the page gives the input back with `webui.blur()`) |
 | `webui.pp_set(view, slot, params, fade_ms)` / `webui.pp_clear(view, slot, fade_ms)` | the game's post-process per view (`webui_fx.cpp`): slot 0..3, params `{ blur, gray, duality = {h, v}, noise = {intensity, grain, fps}, color_base / color_gray / color_add = {r, g, b} }` (missing = neutral, clamped), faded from what is on the screen; summed like the game's own effectors (one effector of ours in the actor's camera); slot -1 clears all of the view. A level only |
 | `webui.displace(map_view, strength)` | the page of `map_view` (a small view of its own, not hud) is the displacement of the frame: R,G offset (0.5 none), B blur, A mask, times strength 0..1 (0 off). Drawn into the game's distortion mask before the frame is combined (`r4_rendertarget_phase_combine.cpp`, `[ext:webui]`; `shaders\r3\webui_displace`): one quad, no pass of its own; needs the distortion option on; DX11. One map at a time |
 | `webui.cam_shake(view, amplitude, period_ms, duration_ms)` | the camera turned by a smooth noise, ±1.5° at most (amplitude 0..1), period 20..2000 ms, 50..5000 ms long, out over the last 30%; no input or aim touched; one per view, 0 stops it |
 | `webui.frame_rate(view, n)` / `webui.frame_rate(view)` | the most frames a second of a view: 1..the screen's refresh rate (over 60 on a fast screen), 240 at most; 0 - back to `[addon] fps` of its page's addon, else the default (the screen's rate up to 60). Above 60 only in the gpu paint mode (a CEF limit); a lower rate costs less (HUD effects at 30) |
+| `webui.save_warm(name)` / `webui.save_warm_state(name)` | a thread reads and unpacks a saved game ahead; `CSavedGameWrapper(name)` takes it then (without it: tens of ms on the main thread). The state: 0 none, 1 being read, 2 ready, 3 failed |
 | built-in addons | the folders `menu`, `pda`, `tutorial` (kBuiltinAddons in webui.cpp; the manifest's `builtin = 1` alone gives nothing): `builtin = true` in `webui.addons()`; only they may declare `addons.manage addons.host ui.windows tasks.write options.write saves.write game.control` (on when declared, never asked; another addon declaring one is refused at registration with a log line); switchable off like any addon |
 | `webui.addon_enabled(folder)` / `webui.set_addon_enabled(folder, on)` | the player's switch of a whole addon (as `webui_addon`): off - listed by `webui.addons()` with `enabled = false`, nothing of it loaded (windows, HUD, extends, theme, module, hosts), all its permissions "off". Applied at the next update (the registry and every page again, one reload for all the switches of a frame), then `on_webui_event("", "addons", '{"folder":true,...}')` - scripts with a native fallback switch back on it. A permission switched (`webui_permission`, `set_permission`): `on_webui_event("", "permission", "<addon> <perm> <state now>")` |
+| `webui.site_open(view, site, query, x, y, w, h, via)` | a whole site (`youtube`, `google`) in a browser of its own over a rect (CSS px) of the page: "" or why not (`args`, `permission`, `undeclared`, `failed`). `query`: a search, "" - the home page, `v=<id>` - a video of YouTube. `via`: the addon whose module runs in a page that hosts others (the PDA), "" - the addon of the page. The page hears `{type:"webui.site"}` |
+| `webui.site_rect(view, x, y, w, h)` / `webui.site_go(view, what)` / `webui.site_show(view, on)` / `webui.site_close(view)` | moves it; back, forward, reload, stop, home; puts it away for a while (its video is paused, no sound); closes it |
 | `webui.debug()` | the game runs with `-dbg` (DevTools, the audit of SDK calls) |
 | `webui.views()` | the open views as JSON |
 | `webui.model_radius/size/center(path)` | the bounds of a model `meshes\<path>.ogf` (0 / zeros - none or not a skeleton model) |
@@ -109,14 +112,18 @@ fill / rim rig and a constant ambient, alpha test for `aref` models; rigid and 1
 shader compiled per skinning mode). No sun, fog, rain, night, tonemapping, bloom or DOF reach them, and the page frame
 and the models are drawn in the same UI draw. Lua: `webui.preview_set(view, key, visual)`,
 `preview_place(view, key, x, y, w, h)` (fractions), `preview_rotate(view, key, heading, pitch, bank)`,
-`preview_light(view, key, k)`, `preview_remove`, `preview_clear`; `webui_icons3d` uses them itself (same API for the
+`preview_light(view, key, k)`, `preview_remove`, `preview_clear`;
+`preview_camera(view, key, dist, px, py)` puts the center of the model (`webui.model_center`) at that point (meters: x
+right, y up, z forward) instead of framing it to its cell - a zoom and a pan for a big view, `dist` 0 frames it again;
+`preview_bone_visible(view, key, bone, on)` hides or shows a part of the model of this cell (an addon that is not on the
+weapon), also before it is loaded; `webui.model_bone(path, bone)` is the place of a bone in the axes of the model, or nil; `webui_icons3d` uses them itself (same API for the
 pages). `preview_set` never loads in the frame that asks: it gives 1 when the model is already loaded (a pool of the
 models of closed cells, by path: a reopen or a tab back costs nothing), 0 when it is queued - the queue loads ~4 ms
 a game frame (at least one model), and `webui_bridge.on_preview(view, fn(key, ok), id)` says when (then `fn(nil)` once
 for the frame) - and -1 when refused. `preview_auto(view, key, pitch, yaw)` turns a model by its own box once loaded
 (the turn `webui_icons3d` computed in Lua), `preview_prewarm(visual)` loads one into the pool ahead:
 `webui_icons3d` prewarms the player's things after the level loads and each thing taken, and sends "i3d" only with the
-cells whose models are on the screen (the kit shows a spinner in the rest). On DX9/DX10, or with `opts.studio = false`, the old path: each cell gets a camera-attached `script_attachment`
+cells whose models are on the screen (the kit shows a spinner in the rest). On DX8-DX10 the renderer has no studio: the page is told `i3d { off }` and shows the icons of the game (`Icons.flat`). With `opts.studio = false`, the old path: each cell gets a camera-attached `script_attachment`
 with the world model of the item, drawn in the HUD pass under the page. The model is turned by its box axes (the longest along the long side of the cell, the thinnest toward the
 camera, then a small tilt), scaled and moved until its projected box fills the cell (`fill`), and lit by a key light
 of its own plus one dim fill (`lights = "cell" | "shared" | "none"`); the hovered cell gets a brighter key light,
@@ -145,8 +152,8 @@ webui.focus("shop", true)
 webui_bridge.on("shop", function(m) if m and m.type == "buy" then ... end end)
 ```
 
-`mods\webui\gamedata\scripts\webui_demo.script` with `gamedata\webui\demo\` is the full demo (Home — the screen page,
-End — a page on the object under the crosshair); `webui_inventory.script` (Insert) — the grid inventory with 3D models.
+The demos and the debug keys are in `mods\webui_demo\` (never in a release): Home - the screen page, End - a page on the object
+under the crosshair, Scroll Lock - the showcase of the UI kit.
 
 ### Frame sync: page and Lua in the same frame
 
@@ -166,16 +173,26 @@ an event, a timer: anything that runs before the next paint), only when somethin
 thread of the page (`--disable-threaded-scrolling`), so a scroll is seen by `requestAnimationFrame` in the frame that
 shows it. CSS animations of `transform`/`opacity` run on the compositor and are not tagged: do not move cells with them.
 
+### Frames of the pages (`webui_game_frames`)
+
+In the `gpu` mode a view is made with `external_begin_frame_enabled`: it paints when the game says so. The main thread
+sends everything of its frame (Lua, the anchors, the input), then `webui_backend::begin_frames()` gives a BeginFrame to
+the views that are due: at once after a message, an input or a show, otherwise up to the view's frame rate (a rate asked
+for with `fps` / `webui.frame_rate` is never exceeded). `draw_view` takes the newest picture right before it draws it, so
+a light page can show the data of the same game frame. Views with `webui.frame_sync` take it at the start of the frame as
+before: their models are drawn earlier. While the game makes no frames (a load) a thread of the backend paints the views.
+Measurements: `docs/webui/notes/2026-12-24_latency.md`, `tools/tests/webui_cef/latency_bench.cpp`.
+
 ### Paint modes (`webui_paint cpu|shared|gpu`)
 
 | Mode | Pixels | The main thread |
 |---|---|---|
 | `cpu` | CEF paints on the CPU; the dirty rects are copied (straight alpha) into a slot | uploads the dirty rect (`UpdateSubresource`) |
-| `shared` | as `cpu`, but the browser thread uploads into a D3D11 texture of its own device shared with the game (keyed mutex) | one GPU copy |
+| `shared` | as `cpu`, but the browser thread uploads into a D3D11 texture of its own device shared with the game (DX11: a keyed mutex; DX10 opens only textures without one, so the browser waits for its GPU before it gives the frame) | one GPU copy |
 | `gpu` (default) | CEF paints on the GPU (`shared_texture_enabled`, `OnAcceleratedPaint`); a pixel shader on the browser's device copies it into the shared texture (straight alpha, the tag cleared) | one GPU copy |
 
-`shared` and `gpu` need DX11 (the renderer gives the adapter LUID, `g_webui_adapter_luid`); with DX10 or when the
-device fails the views fall back to `cpu` (the log says why: `paint modes up to [...]`). Changing `webui_paint` makes
+`shared` and `gpu` need DX10.1 or DX11 (the renderer gives the adapter LUID, `g_webui_adapter_luid`, and opens a test
+texture before the first page, `g_webui_can_open`); on DX8 and DX9, or when any of it fails, the views fall back to `cpu` (the log says why: `paint modes up to [...]`). Changing `webui_paint` makes
 the open views again (the pages start again).
 
 ### Modes: web or native windows
@@ -198,6 +215,11 @@ broken page (`web` raising an error) — the game stays playable. The choice is 
 mode of an open window means closing it and opening it again. C++ open points route the same way (`webui::route(id)`
 in `webui.cpp`; the hooks at the open points come with the stages that move those windows).
 
+The HUD widgets of addons (`[hud]`) follow the mode too: in native mode the engine closes the widget and its script gets
+the event `closed`; back in web mode it opens again (checked 4 times a second). One widget: `webui_window hud:<name>
+web|native`; the web HUD (`hud_web`) has the window id `hud`. A view that a script opens itself (the world terminal)
+checks `webui.window_mode(id)`.
+
 ### Addons
 
 `gamedata\webui\addons\<folder>\addon.ltx` (the full format: `docs\webui\addon_api.md`):
@@ -206,6 +228,7 @@ in `webui.cpp`; the hooks at the open points come with the stages that move thos
 [addon]
 name     = My inventory
 permissions = inventory.write, storage   ; what its pages may do besides reading (docs\webui\addon_api.md §15)
+sites    = youtube, google              ; whole sites over a page of the addon (webui.site_open), the same permission
 hosts    = api.example.com              ; with the network permission (off until the player switches it on)
 version  = 1.0
 priority = 100            ; the load order: lower first; the higher wins a conflict (a tie: the later folder)
@@ -276,13 +299,17 @@ Every view gets `--health`, `--radiation`, `--psy`, `--bleeding`, `--stamina` (0
 | `webui_paint cpu\|shared\|gpu` | how the pixels reach the renderer (saved); the open views are made again |
 | `webui_reload [view]` | the addons again and every page (or one view) reloaded from the disk |
 | `webui_autoreload 0\|1` | reload when a file under `gamedata\webui` changes (saved) |
+| `webui_game_frames 0\|1` | 1 (default, saved): the pages paint for the frames of the game and their newest picture is taken right before it is drawn; 0: by the clock of CEF, taken at the start of a frame. The open views are made again |
+| `rs_frame_latency 0..3` | an engine setting: how many finished frames may wait for the screen. 0 (default): with v-sync 1 in the main menu and 2 in the game, without it 3 as Windows does |
 | `webui_preload 0\|1` | start CEF in the main menu (default 1, saved): the files of `bin\cef\` are read once at the start of the game by a thread, then CEF starts in the main menu and a hidden page (`core/warm.html`) brings the page process up, so the first window opens at once |
 | `webui_bench_json [rounds]` | (a game loaded) what JSON costs for 50 / 300 / 1000 items, hop by hop: the Lua build (`webui_kit.item`), `json_encode`, cp1251 → UTF-8, IPC, the string into V8, `JSON.parse`, the page's apply, its next frame, and back for a small action; one `~ webui json bench` line per size, p50/p95 (`webui_bench_json.script`, `demo/bench_json.html`) |
 | `webui_stats` | the counters since the last call into the log: game frame times, per view paints, browser thread ms, shown/held/dropped frames, main thread ms |
 | `webui_list` | the views, the addons, the windows and their modes, the widgets, the conflicts |
-| `webui_load_pulses 0\|1` | frames of the web loading page from inside the long load steps (the textures on a thread of their own, the geometry, the objects brought online after the loader). Off by default: a crash in the detail render after a load was seen with it; on - to test it |
+| `webui_load_overlay 0\|1` | the web loading screen on a layer of its own over the window (DirectComposition), shown by the browser thread: no pauses while the main thread loads (on by default; not over an exclusive full screen). `0` - drawn by the main thread between the steps of the load, `load_fps` |
+| `load_parallel 0\|1` | the parallel loading (`xrEngine\load_par.cpp`): every part at once, from the next load on; `docs\webui\notes\2026-12-23_parallel_loading.md`. The parts one by one (saved, all but `load_timing` off by default): `load_timing` (the lines `* [load]` of the log), `load_textures_async`, `load_disk_order`, `load_slice_prefetch\|scripts\|alife\|spawn\|update\|level`, `load_read_ahead`; `load_fps` - the frames of the loading page (30) |
 | `webui_addon <folder> on\|off\|default` | the player's switch of an addon (saved, default on); no arguments - the list |
-| `webui_permission <addon> <perm> on\|off\|ask\|default` | the player's switch of a permission of an addon (saved); no arguments - the list |
+| `webui_network 0\|1` | the network of all addons at once (default 1, saved); 0 - no request leaves, whatever was allowed |
+| `webui_permission <addon> <perm> on\|session\|off\|ask\|default` | the player's switch of a permission of an addon (saved); no arguments - the list |
 | `webui_open <view> <page>`, `webui_close <view>`, `webui_focus <view>`, `webui_eval <view> <js>`, `webui_devtools <view>` | by hand, in a level or in the main menu (DevTools only with `-dbg`) |
 
 `-webui_bench` on the command line: in the main menu the game runs `demo/bench.html` (the whole page changes 3 times a
@@ -329,7 +356,7 @@ Lua webui.*  ──►  webui.cpp (xrGame, C++17)  ──►  webui_backend.h  �
                     │ HUD quad / menu layer / dialog, registry, console   │ (3 per view): ready → latched
                     ▼                                                     ▼
 renderer: CTexture "$webui$<view>" ◄── IWebUITextureSource (xrEngine\webui_textures.h) ◄── the latched slot
-          apply_webui: a GPU copy of the shared texture (DX11), or an upload of the dirty rect (CPU)
+          apply_webui: a GPU copy of the shared texture (DX10, DX11), or an upload of the dirty rect (CPU)
 ```
 
 - **Processes.** The game is the browser process; `bin\cef\webui_helper.exe` (`helper\`) is the renderer/GPU/utility

@@ -1,7 +1,8 @@
 <!doctype html>
 <!-- [ext:webui] the question of a dangerous permission of an addon (webui_bridge.ask_permission). A page of the game in a
      view of its own ("webui-consent") that holds the mouse and the keyboard: the addon can neither draw it nor click
-     it. It takes nothing from its address; it answers only the question Lua sent it. -->
+     it. It takes nothing from its address; it answers only the question Lua sent it. The network has a stricter one
+     (#box.net): the sites, what they get, a wait before the allowing buttons, a tick for "always". -->
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -12,16 +13,23 @@
 <body>
 <div id="shade" hidden>
 	<div id="box" role="dialog" aria-modal="true" aria-labelledby="title">
-		<div id="title">Разрешение для аддона</div>
+		<div id="title"></div>
 		<div id="who"></div>
 		<div id="what"></div>
 		<div id="perm"></div>
-		<div id="buttons">
-			<button id="always" disabled>Разрешить всегда</button>
-			<button id="once" disabled>Только сейчас</button>
-			<button id="deny" disabled>Запретить</button>
+		<div id="net" hidden>
+			<div class="cap" id="sites-cap"></div>
+			<ul id="sites"></ul>
+			<div class="cap" id="risk-cap"></div>
+			<ul id="risk"></ul>
+			<label id="trust"><input type="checkbox" id="trusted"><span id="trust-text"></span></label>
 		</div>
-		<div id="hint">Esc или 60 секунд без ответа — запрет. Изменить потом: консоль <code>webui_permission</code>.</div>
+		<div id="buttons">
+			<button id="always" disabled></button>
+			<button id="once" disabled></button>
+			<button id="deny" disabled></button>
+		</div>
+		<div id="hint"></div>
 	</div>
 </div>
 <script src="consent.js"></script>

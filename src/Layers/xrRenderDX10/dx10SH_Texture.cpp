@@ -16,10 +16,7 @@
 #include "StateManager/dx10ShaderResourceStateCache.h"
 
 #include "../../xrEngine/webui_textures.h" // [ext:webui]
-#ifdef USE_DX11
-#include <d3dx11tex.h> // [ext:webui] webui_decode_texture
-#include <mutex>
-#endif
+#include "../../xrEngine/load_par.h" // [ext:webui]
 
 #define		PRIORITY_HIGH	12
 #define		PRIORITY_NORMAL	8
@@ -320,7 +317,7 @@ void CTexture::apply_theora(u32 dwStage)
 };
 
 // [ext:webui] the frame of the web view of the name ("$webui$<view>") for this game frame: when its version changed,
-// DX11 copies the shared texture of the browser on the GPU (the whole frame); otherwise only the rect that changed
+// the shared texture of the browser is copied on the GPU (the whole frame); without one only the rect that changed
 // since this texture took a frame is uploaded from the CPU (the whole frame after the surface was made). The surface
 // is remade when the size changes. No view or no frame yet - no surface, the shader reads zeros (transparent)
 void CTexture::apply_webui(u32 dwStage)
@@ -368,7 +365,6 @@ void CTexture::webui_update()
 		bool took = false;
 		if (pSurface)
 		{
-#ifdef USE_DX11
 			if (f.shared)
 			{
 				// the textures of the slots of the view, opened once each (a slot keeps its handle until it is remade)
@@ -387,8 +383,8 @@ void CTexture::webui_update()
 						webui_release_shared();
 						empty = 0;
 					}
-					ID3D11Texture2D* opened = nullptr;
-					const HRESULT hr = HW.pDevice->OpenSharedResource((HANDLE)f.shared, __uuidof(ID3D11Texture2D),
+					ID3DTexture2D* opened = nullptr;
+					const HRESULT hr = HW.pDevice->OpenSharedResource((HANDLE)f.shared, __uuidof(ID3DTexture2D),
 																	  (void**)&opened);
 					if (SUCCEEDED(hr))
 					{
@@ -401,7 +397,12 @@ void CTexture::webui_update()
 				}
 				if (at >= 0)
 				{
-					ID3D11Texture2D* from = (ID3D11Texture2D*)m_webui_opened[at];
+					ID3DTexture2D* from = (ID3DTexture2D*)m_webui_opened[at];
+#ifndef USE_DX11
+					// no keyed mutex (g_webui_plain_shared): the browser gave the frame when its GPU was done with it
+					HW.pDevice->CopyResource(pSurface, from);
+					took = true;
+#else
 					IDXGIKeyedMutex* km = nullptr;
 					if (SUCCEEDED(from->QueryInterface(__uuidof(IDXGIKeyedMutex), (void**)&km)))
 					{
@@ -418,11 +419,10 @@ void CTexture::webui_update()
 						}
 						km->Release();
 					}
+#endif
 				}
 			}
-			else
-#endif
-			if (f.bits)
+			else if (f.bits)
 			{
 				unsigned dx = f.dirty_x, dy = f.dirty_y, dw = f.dirty_w, dh = f.dirty_h;
 				if (whole)
@@ -469,10 +469,8 @@ void CTexture::webui_release_shared()
 {
 	for (int i = 0; i < 3; ++i)
 	{
-#ifdef USE_DX11
 		if (m_webui_opened[i])
-			((ID3D11Texture2D*)m_webui_opened[i])->Release();
-#endif
+			((ID3DTexture2D*)m_webui_opened[i])->Release();
 		m_webui_opened[i] = nullptr;
 		m_webui_shared[i] = nullptr;
 	}
@@ -497,71 +495,7 @@ namespace
 
 #ifdef USE_DX11
 void webui_preview_register(); // [ext:webui] webui_preview.cpp
-
-// [ext:webui] a texture file of the game (DDS bytes) -> RGBA8 rows (the pages get the textures of the game as PNG).
-// D3DX converts any format (BC1..BC7, ...) into an uncompressed staging texture; the main thread maps it
-namespace
-{
-	// a device of its own (WARP: the CPU, nothing of the game's GPU queue) and a lock: webui decodes on a worker thread,
-	// never with the device or the immediate context of the game
-	std::mutex					g_webui_decode_lock;
-	ID3D11Device*				g_webui_decode_device = nullptr;
-	ID3D11DeviceContext*		g_webui_decode_context = nullptr;
-
-	bool webui_decode_texture(const void* data, unsigned size, std::vector<unsigned char>& rgba, unsigned& w,
-							  unsigned& h)
-	{
-		if (!data || !size)
-			return false;
-		std::lock_guard<std::mutex> lock(g_webui_decode_lock);
-		if (!g_webui_decode_device)
-		{
-			const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
-			if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 3, D3D11_SDK_VERSION,
-										 &g_webui_decode_device, nullptr, &g_webui_decode_context)))
-				return false;
-		}
-		D3DX11_IMAGE_LOAD_INFO li;
-		li.MipLevels = 1;
-		li.Usage = D3D11_USAGE_STAGING;
-		li.BindFlags = 0;
-		li.CpuAccessFlags = D3D11_CPU_ACCESS_READ;
-		li.MiscFlags = 0;
-		li.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-		li.Filter = D3DX11_FILTER_NONE;
-		li.MipFilter = D3DX11_FILTER_NONE;
-		ID3D11Resource* res = nullptr;
-		if (FAILED(D3DX11CreateTextureFromMemory(g_webui_decode_device, data, size, &li, nullptr, &res, nullptr)) || !res)
-			return false;
-		ID3D11Texture2D* tex = nullptr;
-		bool ok = false;
-		if (SUCCEEDED(res->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&tex)))
-		{
-			D3D11_TEXTURE2D_DESC d;
-			tex->GetDesc(&d);
-			D3D11_MAPPED_SUBRESOURCE m;
-			if (d.Format == DXGI_FORMAT_R8G8B8A8_UNORM &&
-				SUCCEEDED(g_webui_decode_context->Map(tex, 0, D3D11_MAP_READ, 0, &m)))
-			{
-				w = d.Width;
-				h = d.Height;
-				rgba.resize(size_t(w) * h * 4);
-				for (unsigned y = 0; y < h; ++y)
-					memcpy(&rgba[size_t(y) * w * 4], (const u8*)m.pData + size_t(y) * m.RowPitch, size_t(w) * 4);
-				g_webui_decode_context->Unmap(tex, 0);
-				ok = true;
-			}
-			tex->Release();
-		}
-		res->Release();
-		return ok;
-	}
-
-	struct webui_decode_registrar
-	{
-		webui_decode_registrar() { g_webui_decode_texture = &webui_decode_texture; }
-	} g_webui_decode_registrar;
-}
+#endif
 
 // [ext:webui] the adapter of the device of the game, for the D3D11 device of the browser (webui_textures.h)
 namespace
@@ -570,6 +504,10 @@ namespace
 	{
 		if (!HW.pDevice)
 			return false;
+#ifndef USE_DX11
+		if (!HW.pDevice1) // a BGRA texture opens only on a device of DX10.1
+			return false;
+#endif
 		IDXGIDevice* dxgi = nullptr;
 		if (FAILED(HW.pDevice->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi)))
 			return false;
@@ -590,16 +528,29 @@ namespace
 		return ok;
 	}
 
+	bool webui_can_open(void* handle)
+	{
+		ID3DTexture2D* t = nullptr;
+		const HRESULT hr = HW.pDevice->OpenSharedResource((HANDLE)handle, __uuidof(ID3DTexture2D), (void**)&t);
+		_RELEASE(t);
+		return SUCCEEDED(hr);
+	}
+
 	struct webui_adapter_registrar
 	{
 		webui_adapter_registrar()
 		{
 			g_webui_adapter_luid = &webui_adapter_luid;
+			g_webui_can_open = &webui_can_open;
+#ifndef USE_DX11
+			g_webui_plain_shared = true;
+#endif
+#ifdef USE_DX11
 			webui_preview_register(); // webui_preview.cpp: this call also keeps it in the exe
+#endif
 		}
 	} g_webui_adapter_registrar;
 }
-#endif
 
 void CTexture::apply_avi(u32 dwStage)
 {
@@ -705,6 +656,7 @@ void CTexture::Load()
 		return;
 	}
 
+	load_par::scope timed(load_par::t_texture); // [ext:webui]
 	Preload();
 
 	bool bCreateView = true;

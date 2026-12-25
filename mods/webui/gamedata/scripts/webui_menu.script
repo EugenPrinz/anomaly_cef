@@ -67,36 +67,115 @@ local function send(view, t) if webui.is_open(view) then webui_bridge.send(view,
 -- routing
 
 -- the page of a web window, or nil for the native one. Only when the browser is up (webui.route says native while it
--- starts): until then, and for the rest of the run when it is not up within WAIT_MS of the first main menu that wanted
--- the web, the native windows work as always. A page takes the input only once it said menu.ready (loaded and
--- painted); a page not ready within WAIT_MS gives its window back to the native one for the run.
-local WAIT_MS = 5000
+-- starts): until then the native windows work as always, and the menu turns web by itself on the first frame after it
+-- is up (tick asks every frame) when no window of the menu is open. A page takes the input only once it said
+-- menu.ready (loaded and painted). A page not ready within WAIT_MS (a cold start from a hard disk takes 6-8 s), or one
+-- that failed to load, gives its window to the native one for RETRY_MS, or until it says menu.ready after all; only
+-- FAILS_MAX failures in a row make it native for the run (the reason in the log).
+local WAIT_MS = 15000
+local SUB_WAIT_MS = 5000     -- the options, load, save: preloaded, and the player waits for the click
+local RETRY_MS = 10000
+local FAILS_MAX = 3
+local fails = {}            -- window id -> failures in a row
+local retry_at = {}         -- window id -> native until then
 local want_since = nil      -- the first moment the main menu wanted the web while the browser was not up
 local ready = {}            -- view -> the page said menu.ready (it is loaded and painted)
 local opened_at = {}        -- view -> when its page was opened / navigated (or shown while not ready)
 local asked_at = {}         -- view -> when it was asked to show (the timing lines of the log)
 local painted_at = {}       -- view -> it said menu.shown since that request
 
-local function now() return device():time_continual() end
+-- time_continual goes back by the time the window was inactive when the player returns to it (the waits and the retry
+-- would start again): this one only goes forward
+local clock_last, clock_add = 0, 0
+local function now()
+	local t = device():time_continual()
+	if t < clock_last then clock_add = clock_add + clock_last - t end
+	clock_last = t
+	return t + clock_add
+end
+
+-- a failure of the page of window id: native for RETRY_MS, for the run after FAILS_MAX in a row
+local function failed(id, why)
+	fails[id] = (fails[id] or 0) + 1
+	if fails[id] >= FAILS_MAX then
+		broken[id] = true
+		printf("%s", string.format("! webui_menu: [%s] %s: %d times in a row, the native window for this run", id, why, fails[id]))
+	else
+		retry_at[id] = now() + RETRY_MS
+		printf("%s", string.format("! webui_menu: [%s] %s: the native window, the web again in %d s", id, why, RETRY_MS / 1000))
+	end
+end
 
 function window_page(id)
 	if not webui or broken[id] then return nil end
+	if retry_at[id] and now() < retry_at[id] then return nil end
 	local page = webui.route(id)
 	if page and page ~= "" then return page end
 	return nil
 end
 
--- the main menu wants the web but the browser is not up yet: wait at most WAIT_MS, then native for the run
+-- the main menu wants the web but the browser is not up yet: the native menu meanwhile (said once), the web one on
+-- the first frame after it is up (tick)
 local function wait_browser()
 	if broken.main_menu then return end
 	local m = webui.window_mode and webui.window_mode("main_menu") or ""
 	if m == "" then m = webui.mode() end
 	if m ~= "web" or (webui.window_page and webui.window_page("main_menu") or "") == "" then want_since = nil return end
-	want_since = want_since or now()
-	if now() - want_since > WAIT_MS then
-		broken.main_menu = true
-		printf("~ webui_menu: the browser is not up after %d ms (%s): the native menu for this run", WAIT_MS,
-			tostring(webui.last_error and webui.last_error() or ""))
+	if want_since then return end
+	want_since = now()
+	local st = webui_bridge.core_state and webui_bridge.core_state() or "?"
+	printf("%s", string.format("~ webui_menu: the native menu while the browser is %s; the web one when it is up", st))
+end
+
+-- does the player want the web main menu, and may it still come
+local function web_wanted()
+	if not webui or broken.main_menu or (retry_at.main_menu and now() < retry_at.main_menu) then return false end
+	local m = webui.window_mode and webui.window_mode("main_menu") or ""
+	if m == "" then m = webui.mode() end
+	if m ~= "web" or (webui.window_page and webui.window_page("main_menu") or "") == "" then return false end
+	return not (webui_bridge.core_state and webui_bridge.core_state() == "failed")
+end
+
+-- while the page of the main menu is on the way: the native menu shows its picture and a quiet "loading", not its
+-- buttons (they would jump into those of the page). Not for longer than VEIL_MS: then the native buttons
+local VEIL_MS = 15000
+local veil = nil            -- { menu, wnd, text }: the "loading" of this native menu
+local veil_since = nil
+-- rawequal: "==" of two windows is an error of luabind ("No such operator [__eq]"), and there are two after the menu was made anew
+local function veil_here() return veil ~= nil and rawequal(veil.menu, menu) end
+local function veil_make()
+	local xml = CScriptXmlInit()
+	xml:ParseFile("ui_webui_menu_wait.xml")
+	local v = { menu = menu }
+	v.wnd = xml:InitStatic("wait", menu)
+	v.text = xml:InitStatic("wait:label", v.wnd)
+	v.text:TextControl():SetText(tr("ui_st_webui_menu_wait"))
+	return v
+end
+local function update_veil()
+	if not menu or not menu.shniaga then return end
+	local coming = not native_child and web_wanted() and not (main_on and ready[VIEW])
+	if coming then
+		veil_since = veil_since or now()
+		if now() - veil_since > VEIL_MS then coming = false end
+	else
+		veil_since = nil
+	end
+	if coming and not veil_here() then veil = safe(veil_make) or { menu = menu } end
+	if veil_here() and veil.wnd then
+		-- it comes in only if the wait is seen at all, and breathes
+		local t = coming and now() - veil_since or 0
+		veil.wnd:Show(coming and t > 400)
+		if coming then
+			local a = math.min(1, (t - 400) / 300) * (0.75 + 0.25 * math.cos((t - 400) / 400))
+			veil.text:TextControl():SetTextColor(GetARGB(math.max(0, math.floor(200 * a)), 200, 200, 190))
+		end
+	end
+	local buttons = not coming and not main_on
+	-- with them the native button of the addons (webui_kit_addons) and the text at the bottom: the page has its own
+	if veil_here() and not veil.text_below then veil.text_below = menu:FindChild("webui_mm_disclaimer") end
+	for _, w in pairs({ menu.shniaga, menu.webui_addons_btn, veil_here() and veil.text_below or nil }) do
+		if w:IsShown() ~= buttons then w:Show(buttons) end
 	end
 end
 
@@ -116,7 +195,12 @@ end
 -- the page in its view; hidden = true: loaded but not shown (a preload)
 local function load_view(view, page, hidden)
 	if webui.is_open(view) then
-		if loaded_page[view] ~= page then
+		if not loaded_page[view] and webui.page_url(view) == webui.url(page) then
+			-- the scripts started anew (a level loaded), the page of the menu before it is still there and works: loading it
+			-- again would show it without its background at the first Esc
+			loaded[view], ready[view] = true, true
+			log("[%s] kept from before the load", view)
+		elseif loaded_page[view] ~= page then
 			webui.navigate(view, page)
 			loaded[view], ready[view], opened_at[view] = false, false, now()
 		end
@@ -173,14 +257,52 @@ local function top_view()
 end
 
 ---------------------------------------------------------------------------------------------------------------------
+-- long work in small parts: a task is called each frame of the menu until it returns true; over() - its time of this
+-- frame is spent. The game keeps drawing meanwhile (the saves, the options)
+
+local SLICE_MS = 4
+local tasks = {}
+function clock() return webui.now_ms and webui.now_ms() or device():time_continual() end
+function task(fn) tasks[#tasks + 1] = fn end
+local function run_tasks()
+	if #tasks == 0 then return end
+	local till = clock() + SLICE_MS
+	local function over() return clock() >= till end
+	local list = tasks
+	tasks = {}
+	for i, fn in ipairs(list) do
+		local ok, done = true, false
+		if i == 1 or not over() then ok, done = pcall(fn, over) end
+		if not ok then printf("! webui_menu: a task failed: %s", tostring(done)) done = true end
+		if not done then tasks[#tasks + 1] = fn end
+	end
+	-- the first one waited for nothing: the others get their turn first next time
+	if #tasks > 1 then
+		-- (in one line, tasks[#tasks + 1] = table.remove(tasks, 1), the index is taken before the remove: a hole, a task lost)
+		local first = table.remove(tasks, 1)
+		tasks[#tasks + 1] = first
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------
 -- the state of the menu for the pages
 
+-- from the list of files the engine keeps (it adds a save when it writes one): file_list_open_ex reads the folder from the
+-- disk again, over a second on a busy hard disk, and the menu waited for it. The page of the saves does read the disk
 local function newest_save()
-	local fl = getFS():file_list_open_ex("$game_saves$", bit_or(FS.FS_ListFiles, FS.FS_RootOnly), "*.scop")
-	if not fl or fl:Size() == 0 then return nil end
-	fl:Sort(FS.FS_sort_by_modif_down)
-	local n = fl:GetAt(0):NameFull()
-	return n:sub(1, #n - 5)
+	local fs = getFS()
+	if not fs:exist("$game_saves$", "") then return nil end -- no folder yet: file_list_open would give a broken list
+	local fl = fs:file_list_open("$game_saves$", bit_or(FS.FS_ListFiles, FS.FS_RootOnly))
+	local best, best_t
+	for i = 0, fl:Size() - 1 do
+		local n = fl:GetAt(i)
+		if n:sub(-5):lower() == ".scop" then
+			local t = fs:get_file_age(fs:update_path("$game_saves$", n))
+			if not best_t or t > best_t then best, best_t = n:sub(1, #n - 5), t end
+		end
+	end
+	fl:Free()
+	return best
 end
 
 local function lang()
@@ -189,9 +311,11 @@ local function lang()
 end
 
 function state()
+	local t0 = clock()
 	local in_level = level.present() and true or false
 	local alive = in_level and db.actor ~= nil and db.actor:alive() or false
 	local last = newest_save()
+	local t1 = clock()
 	local flavor = ""
 	if anomaly_flavor and anomaly_flavor.get_flavor then flavor = " - " .. tostring(safe(anomaly_flavor.get_flavor) or "") end
 	local b = {}
@@ -216,9 +340,9 @@ function state()
 	end
 	local function keyname(bind)
 		local dik = bind_to_dik(bind)
-		return dik and dik > 0 and dik_to_keyname(dik) or ""
+		return webui_kit.key_name(dik)
 	end
-	return {
+	local s = {
 		in_level = in_level, alive = alive, last_save = last or "", has_last_save = last ~= nil,
 		version = tr("ui_st_game_version") .. flavor .. (DEV_DEBUG and " (debug)" or ""),
 		disclaimer = tr("ui_mm_disclaimer"), lang = lang(), debug = dbg() or false,
@@ -228,6 +352,11 @@ function state()
 		addons = webui_kit_addons ~= nil,
 		windows = { options = window_page("options") ~= nil, load = window_page("load") ~= nil, save = window_page("save") ~= nil },
 	}
+	local t2 = clock()
+	if t2 - t0 > 10 then
+		printf("%s", string.format("~ webui_menu: the state took %.0f ms (the list of the saves %.0f)", t2 - t0, t1 - t0))
+	end
+	return s
 end
 
 function push_state()
@@ -386,26 +515,31 @@ function tick(m)
 	menu = m
 	if not choice_checked then check_choice() end
 	if choice_dlg then return end
+	update_veil()
+	run_tasks()
 	if not native_child then
 		local page = window_page("main_menu")
 		if page then
-			want_since = nil
+			if want_since then
+				printf("%s", string.format("~ webui_menu: the browser is up %d ms after the menu wanted it: the web menu", now() - want_since))
+				want_since = nil
+			end
 			if not main_on or loaded_page[VIEW] ~= page or not webui.is_open(VIEW) then open_main(page) end
 		else
 			if main_on then close_main() end
 			wait_browser()
 		end
 	end
-	-- a page that is not ready in time: its window is native for the run
+	-- a page that is not ready in time: its window is native for a while (for the run after FAILS_MAX in a row)
 	if main_on and not ready[VIEW] and opened_at[VIEW] and now() - opened_at[VIEW] > WAIT_MS then
-		printf("! webui_menu: the main menu page is not ready in %d ms: the native menu for this run", WAIT_MS)
-		broken.main_menu = true
+		opened_at[VIEW] = nil
+		failed("main_menu", string.format("the page is not ready in %d ms", WAIT_MS))
 		close_main()
 	end
-	if sub and not ready[sub.view] and opened_at[sub.view] and now() - opened_at[sub.view] > WAIT_MS then
+	if sub and not ready[sub.view] and opened_at[sub.view] and now() - opened_at[sub.view] > SUB_WAIT_MS then
 		local id = sub.id
-		printf("! webui_menu: the page of [%s] is not ready in %d ms: the native window for this run", id, WAIT_MS)
-		broken[id] = true
+		opened_at[sub.view] = nil
+		failed(id, string.format("the page is not ready in %d ms", SUB_WAIT_MS))
 		close_sub()
 		open_native(id)
 	end
@@ -413,7 +547,7 @@ function tick(m)
 	local t = top_view()
 	if t and loaded[t] and ready[t] and webui.is_open(t) and not webui.is_focused(t) and not any_focused() then
 		webui.focus(t, true)
-		if asked_at[t] then printf("~ webui_menu: [%s] input %d ms after the request", t, now() - asked_at[t]) asked_at[t] = nil end
+		if asked_at[t] then printf("%s", string.format("~ webui_menu: [%s] input %d ms after the request", t, now() - asked_at[t])) asked_at[t] = nil end
 	end
 	if not sub then preload() end
 end
@@ -491,10 +625,14 @@ local function on_message(view, m)
 	if t == "menu.ready" or t == "menu.shown" then
 		-- the page is loaded and painted (it says so after its first frames): now it may take the input
 		ready[view] = true
+		-- it works: its failures in a row start again from 0
+		-- and a late one does not wait for its retry
+		if view == VIEW then fails.main_menu, retry_at.main_menu = nil, nil end
+		for id, v in pairs(VIEW_OF) do if v == view then fails[id], retry_at[id] = nil, nil end end
 		if t == "menu.shown" and asked_at[view] and not painted_at[view] then
 			painted_at[view] = true
-			printf("~ webui_menu: [%s] painted %d ms after the request%s", view, now() - asked_at[view],
-				tonumber(m.data_ms) and string.format(" (its data %d ms)", m.data_ms) or "")
+			printf("%s", string.format("~ webui_menu: [%s] painted %d ms after the request%s", view, now() - asked_at[view],
+				tonumber(m.data_ms) and string.format(" (its data %d ms)", m.data_ms) or ""))
 		end
 		rep(true, {})
 	elseif t == "menu.state" then
@@ -522,21 +660,26 @@ end
 local function on_event(view, kind)
 	if kind == "loaded" or kind == "reloaded" then
 		loaded[view] = true
-		if opened_at[view] then printf("~ webui_menu: [%s] page loaded in %d ms", view, now() - opened_at[view]) end
+		if opened_at[view] then printf("%s", string.format("~ webui_menu: [%s] page loaded in %d ms", view, now() - opened_at[view])) end
 		if view == VIEW then
 			push_state()
 		elseif sub and view == sub.view then
 			send(view, { type = "menu.open", id = sub.id, mode = sub.mode, state = state() })
 		end
-	elseif kind == "load_error" then
+	elseif kind == "crashed" then
+		-- the engine reloads it (and gave the input back): loaded / menu.ready again, its WAIT_MS counts from now
+		loaded[view], ready[view] = false, false
+		if opened_at[view] then opened_at[view] = now() end
+	elseif kind == "timeout" then
+		-- no frame since it opened: its WAIT_MS in tick gives the window to the native one
+		loaded[view], ready[view] = false, false
+	elseif kind == "load_error" or kind == "failed" then
 		loaded[view], ready[view] = false, false
 		if view == VIEW then
-			printf("! webui_menu: the main menu page failed to load: the native menu")
-			broken.main_menu = true
+			failed("main_menu", "the page failed to load")
 			close_main()
 		else
-			for id, v in pairs(VIEW_OF) do if v == view then broken[id] = true end end
-			printf("! webui_menu: the page of [%s] failed to load: its windows are native", view)
+			for id, v in pairs(VIEW_OF) do if v == view then failed(id, "the page failed to load") end end
 			if sub and sub.view == view then
 				local id = sub.id
 				close_sub()
@@ -574,6 +717,7 @@ local function patch()
 		orig.Show(self, f)
 		menu = self
 		native_child = not f
+		if f then safe(update_veil) end
 		if not f and main_on then close_main() end
 	end
 	C.OnButton_options_clicked = function(self)
@@ -602,6 +746,7 @@ local function on_main_menu(m)
 		-- a new native menu (the menu opened again): the pages come back on its first frame
 		main_on, sub = false, nil
 	end
+	safe(update_veil) -- before the first frame of this menu
 end
 
 function early_init()
@@ -613,13 +758,25 @@ function early_init()
 		webui_bridge.on_events(v, function(kind) on_event(v, kind) end)
 	end
 	RegisterScriptCallback("main_menu_on_init", on_main_menu)
+	-- the page of the main menu loads as soon as the browser is up (behind the logo of the start), not when the menu shows
+	webui_bridge.when_ready(function()
+		if main_on or webui.is_open(VIEW) then return end
+		local page = window_page("main_menu")
+		if page then
+			load_view(VIEW, page, true)
+			printf("~ webui_menu: the page of the main menu loads before the menu")
+		end
+	end, "menu_main")
 	-- the Lua of the kit answers the pages (texts, the addons of a page) and the addons manager: their on_game_start
 	-- runs only when a game starts, the first main menu comes before it (RegisterScriptCallback keeps one of each)
 	if webui_kit and webui_kit.on_game_start then safe(webui_kit.on_game_start) end
 	if webui_kit_addons and webui_kit_addons.on_game_start then safe(webui_kit_addons.on_game_start) end
+	if webui_kit_api and webui_kit_api.menu_init then safe(webui_kit_api.menu_init) end
 end
 
 function on_game_start()
 	early_init()
 	RegisterScriptCallback("on_localization_change", function() push_state() end)
+	-- the hidden page gets the buttons of a level now: else the menu opens with those of the start menu for some frames
+	RegisterScriptCallback("actor_on_first_update", function() safe(push_state) end)
 end

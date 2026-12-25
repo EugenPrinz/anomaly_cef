@@ -5,7 +5,7 @@
 //   hud_fx.state  { hp, rad, psy, bleed, st, em (s since the emission began, -1 none), em_len, storm, rain, mask,
 //                   respi }                                   scripts\webui_hud_fx.script, ~20/s, only on change
 //   hud_fx.hit    { a, d (deg from the camera, false - none), k (hit type) }
-//   hud_fx.panel  { on }  the settings panel (F6 in the game: the view gets the mouse)
+//   hud_fx.panel  { on }  the settings panel (the addons manager opens it: the view gets the mouse)
 //   hud_fx.bench  { on, fx, scale, fps }  hud_fx.perf_reset, hud_fx.perf_req   the bench of the Lua script
 //   Without the Lua script (or in a browser) the CSS variables of webui_bridge (--health, --radiation, --psy,
 //   --bleeding, --stamina, --emission on <html>) and the SDK event actor_hit (dir, type) drive the same effects.
@@ -322,7 +322,7 @@ const panel = createPanel(document.getElementById('panel'), {
 });
 bridge.on('hud_fx.panel', (m) => {
 	panelOpen = !!m.on;
-	panel.show(panelOpen);
+	panel.show(panelOpen, !!m.dev);
 	if (panelOpen) { setIdle(false); wake(); meterAt = 0; }
 });
 bridge.on('hud_fx.perf_reset', () => perf.reset());

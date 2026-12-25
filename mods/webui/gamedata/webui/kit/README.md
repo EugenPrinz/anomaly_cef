@@ -4,7 +4,7 @@
 маленькое реактивное состояние, фокус для клавиатуры и геймпада, данные игры из Lua и страничная часть API аддонов.
 Обычные ES-модули и CSS: без сборки, без npm, работает офлайн, грузится из `gamedata\webui\kit\` как `https://webui.local/kit/...`.
 
-Витрина всех компонентов — `kit/showcase.html` (в игре — **Scroll Lock**, см. ниже; в браузере — тоже, с данными-заглушками).
+Витрина всех компонентов — `kit/showcase.html` (в игре — **Scroll Lock** с модом `mods/webui_demo`, см. ниже; в браузере — тоже, с данными-заглушками).
 
 ## Состав
 
@@ -29,6 +29,7 @@ kit/
   js/addons.js            темы, слоты виджетов, хуки, загрузчик аддонов
   js/textures.js          текстуры игры: регионы атласов, склейка рамок, переменные скина (kit.tex)
   js/icons3d.js           прозрачные окна под 3D-модели предметов (конвенция 'cells' / 'no3d' / 'i3d')
+  js/scroll.js            прокрутка: список, который крутят, становится отдельным слоем (плавно рядом с игрой); колесо после упора в край
   js/tutorial.js          обучение: уроки со спотлайтом по данным (JSON), F1 — уроки окна; css/tutorial.css
   js/mock.js              «игра понарошку» для браузера (актор, рюкзак, тайник, торговец, склад на 3000, API игры)
   js/api_catalog.js       белый список API игры как данные (генерируется tools/gen_api.lua)
@@ -112,6 +113,20 @@ python -m http.server 8080 -d mods\webui\gamedata\webui
 частями) и `js/mock.js` — «игру понарошку», отвечающую на тот же протокол. Параметры адреса: `?theme=pda`,
 `?tab=grid` (витрина), `?debug=1` (лог сообщений в консоль), `?addons=addons/x/main.js,...` (аддоны без Lua).
 Страница может дать свой mock: `kit.boot({ mock: (msg, emit) => ... })` или отключить его: `mock: false`.
+
+## Язык страницы (`js/lang.js`)
+
+Движок отдаёт страницам язык игры как `navigator.language`, поэтому он известен сразу, до первого сообщения из Lua:
+
+```js
+import kit from '/kit/js/kit.js';
+kit.tx('Закрыть', 'Close');     // русский текст - в русской и украинской игре, английский - в любой другой
+kit.lang;                       // 'ru' | 'en'
+```
+
+В обычном браузере язык задаёт адрес: `?lang=en`, `?lang=ru`. Названия предметов, уровней и группировок так не
+переводят: они приходят из таблицы строк игры уже на нужном языке. Сайты (`sites`) получают язык Windows.
+Имя и описание аддона на двух языках - ключи `name_rus`, `description_rus` в `addon.ltx`.
 
 ## Дизайн-система
 
@@ -228,6 +243,7 @@ ui.itemGrid({
   Слои кита (тултип, меню, диалог) непрозрачны и закрывают модели — их движок рисует ПОД страницей.
   Ячейка, которую обрезает её область прокрутки, уходит с `clip: { x, y, w, h }` (видимая часть, доли экрана) — только
   когда движок сказал, что режет модели по ней (`i3d { clip: true }`); до того такая ячейка показывает плоскую иконку.
+  На DX8–DX10 моделей нет: `webui_icons3d` сам говорит об этом странице, и кит показывает иконки игры.
 - **Тексты игры.** Строки игры несут разметку CUIStatic: `%c[ui_gray_1]` (цвет по имени из `color_defs.xml`),
   `%c[a,r,g,b]`, `%c[default]`, `\n` (два символа) — перенос. `kit.gameText(s)` → фрагмент с цветными `<span>` и `<br>`
   (пустые строки по краям убраны, слишком тёмные цвета игры чуть осветлены для тёмных окон), `kit.gameTextPlain(s)` —
@@ -277,7 +293,7 @@ webui_kit.allow(view, id, "box")          -- права страницы на ч
 webui_kit.forbid(view[, id])
 webui_kit.set_theme("pda", { ["--kit-accent"] = "#6edc82" }[, view])
 webui_kit.addons_provider = function(page) return { { id = "x", module = "addons/x/main.js" } } end
-webui_kit.open_showcase()                 -- Scroll Lock в игре
+webui_kit.open_showcase()                 -- Scroll Lock с модом mods/webui_demo
 ```
 
 Права: страница всегда может актора и только те чужие инвентари, что Lua разрешил её виду (`allow`). Действия идут
@@ -487,7 +503,7 @@ catch (e) { if (e instanceof kit.GameError) console.log(e.code, e.message); }   
   пришло с хэндлом; `obj.id`, `obj.sec`, `obj.$obj` — поля. Пустая таблица Lua там, где каталог обещает список
   (`string[]`, `GameObject[]`), на странице — `[]`.
 - **Протокол:** `{type:'kit.call', rid, fn, args, via?}` / `{type:'kit.batch', rid, calls:[{fn, args}], via?}` →
-  `{type:'kit.res', rid, ok, data | error:{code, message}}`; `{type:'kit.on'|'kit.off', event}` → `{type:'kit.event', event, data}`.
+  `{type:'kit.res', rid, ok, data | error:{code, message}}`; `{type:'kit.on'|'kit.off', event}` → `{type:'kit.event', event, data}`. Lua → страница `{type:'kit.hello'}`: повтори свои `kit.on` / `kit.sub` (страница загрузилась или скрипты игры начались заново); кит отвечает сам.
 - **Типы для VS Code:** `kit/game.d.ts` (сигнатуры, права и ограничения в подсказках). Он и `js/api_catalog.js`
   генерируются из каталога: `lua webui\kit\tools\gen_api.lua` (из `mods\webui\gamedata`) — после правки каталога.
 - **В браузере** `mock.js` отвечает на тот же протокол с теми же правами, схемами, лимитами и кодами ошибок; по

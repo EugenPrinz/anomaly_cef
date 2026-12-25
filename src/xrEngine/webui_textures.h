@@ -6,8 +6,8 @@
 //
 // A texture named "$webui$<view>" shows the view <view>: the UI of the HUD draws it, and any model can wear it
 // (game_object:set_shader(id, shader, "$webui$<view>") from Lua). Each time such a texture binds, the renderer asks
-// the source for the frame of the view and takes it when its version changed (CTexture::apply_webui, DX10/DX11 only;
-// DX9 leaves the texture empty).
+// the source for the frame of the view and takes it when its version changed (CTexture::apply_webui; DX10/DX11 can take
+// it on the GPU, DX8/DX9 upload the changed rect).
 //
 // The frame of a view is fixed for a whole game frame (xrGame latches it at the start of the frame), so the page and
 // what Lua did for that page frame (the 3D models of webui_icons3d.script) reach the screen together.
@@ -23,8 +23,8 @@ struct WebUIFrame
 	// frame (taken()): uploading only that keeps a texture that has the frames up to then up to date
 	const void*	bits = nullptr;
 	unsigned	dirty_x = 0, dirty_y = 0, dirty_w = 0, dirty_h = 0;
-	// or on the GPU (DX11): the legacy shared handle of a D3D11 texture (BGRA, straight alpha) with a keyed mutex,
-	// key 0 to acquire and to release; the renderer copies the whole of it
+	// or on the GPU (DX10.1, DX11): the legacy shared handle of a D3D11 texture (BGRA, straight alpha); DX11 - with a keyed
+	// mutex, key 0 to acquire and to release, DX10 - without; the renderer copies the whole of it
 	void*		shared = nullptr;
 };
 
@@ -40,18 +40,23 @@ public:
 // set by xrGame while the web views work; null - no webui in this build or it is off
 inline IWebUITextureSource* g_webui_textures = nullptr;
 
-// set by the DX11 renderer (dx10SH_Texture.cpp): the LUID of the adapter of the device of the game, so the browser
-// makes its own D3D11 device on the same adapter and shares the textures of the frames. Null - not DX11: the frames
-// come on the CPU
+// set by the DX10 and DX11 renderers (dx10SH_Texture.cpp): the LUID of the adapter of the device of the game, so the browser
+// makes its own D3D11 device on the same adapter and shares the textures of the frames. Null or false - DX8, DX9, a
+// device without DX10.1: the frames come on the CPU
 inline bool (*g_webui_adapter_luid)(unsigned& low, long& high) = nullptr;
+// set by them too: can the device of the game open this shared texture. Asked once, before the first page, on the thread
+// of the browser: a page the renderer can't open would take the input and be invisible
+inline bool (*g_webui_can_open)(void* handle) = nullptr;
+// DX10 opens only shared textures without a keyed mutex: the browser waits for its GPU before it gives a frame
+inline bool g_webui_plain_shared = false;
 
-// set by the DX10/DX11 renderer: the texture "$webui$<view>" (if it exists) takes the frame of the view for this game
+// set by the renderer: the texture "$webui$<view>" (if it exists) takes the frame of the view for this game
 // frame now. xrGame calls it right after a view latched a new frame: the renderer binds a texture again only when
 // another one was bound in between, so the binds alone miss frames of a page that is the only thing drawn
 inline void (*g_webui_update_texture)(const char* view) = nullptr;
 
-// set by the DX11 renderer: a texture file of the game (the bytes of a .dds) decoded to RGBA8 rows of w*4 bytes; false -
-// not a texture. Main thread only (it uses the device and its context). The pages get the textures of the game as PNG
+// a texture file of the game (the bytes of a .dds) decoded to RGBA8 rows of w*4 bytes; false - not a texture. Set by
+// xrGame (ext\webui\webui_dds.cpp, a device of its own: any thread, any renderer). The pages get the textures as PNG
 inline bool (*g_webui_decode_texture)(const void* data, unsigned size, std::vector<unsigned char>& rgba, unsigned& w,
 									  unsigned& h) = nullptr;
 

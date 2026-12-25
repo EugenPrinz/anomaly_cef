@@ -2,10 +2,10 @@
 // tasks, the four filters, the map with its nav buttons, the list of tasks (second_task_wnd) and the legend.
 // Coordinates: those of pda_tasks_16.xml (relative to the frame picture, like the native window).
 import kit, { h, effect, computed, game, bridge } from '/kit/js/kit.js';
-import { at, frame9, line, btn, pic, url, tut, UX, U, onPda } from './skin.js';
+import { at, frame9, line, btn, pic, url, tut, UX, U, onPda, T, L, gtext, gplain } from './skin.js';
 import { createMap, FILTERS } from './map.js';
 
-const T = (id, fb) => { const s = game.t(id); return () => { const v = s.value; return v && v !== id ? v : fb || id; }; };
+const Tf = (id, fb) => () => T(id, fb);
 
 export function tasksTab(pda) {
 	const { S, send } = pda;
@@ -23,7 +23,7 @@ export function tasksTab(pda) {
 	const actCaption = h('div', { class: 'pda-task-caption' });
 	const actItem = at(47, 98, 640, 26, { class: 'pda-task-item', 'data-tut': 'pda.tasks.active' }, actIcon, actCaption);
 	const focusBtn = btn('ui_inGame2_pda_center_on_mission_button', { class: 'pda-at', style: `left:${UX(761)};top:${U(101)};width:${UX(15)};height:${U(19)}`,
-		'data-tip': 'Показать задание на карте', onclick: () => focusTask(S.tasks.peek().active) });
+		'data-tip': L('Показать задание на карте', 'Show the task on the map'), onclick: () => focusTask(S.tasks.peek().active) });
 	root.append(actItem, focusBtn);
 
 	// the bar under it: the list button and the filters
@@ -36,7 +36,7 @@ export function tasksTab(pda) {
 	const listBtn = h('button', { type: 'button', class: 'pda-btn pda-at', style: `left:${UX(43)};top:${U(132)};width:${UX(95)};height:${U(19)};` +
 		`--b-e:url("/tex-region/ui_inGame2_pda_missionlist_button_e_back.png");--b-h:url("/tex-region/ui_inGame2_pda_missionlist_button_ht_back.png");--b-t:var(--b-h)`,
 		onclick: () => toggleList() });
-	effect(() => { listBtn.textContent = T('missions_list', 'Задания')(); });
+	effect(() => { listBtn.textContent = T('missions_list'); });
 	root.append(listBtn);
 
 	// the four filters as one box for the tutorials
@@ -47,7 +47,7 @@ export function tasksTab(pda) {
 		const b = btn('ui_inGame2_pda_smallbutton', { class: 'pda-at pda-filter', style: `left:${UX([186, 329, 472, 616][i])};top:${U(132)};width:${UX(143)};height:${U(19)}`,
 			onclick: () => { map.setFilter(f.id, !map.filter(f.id)); sync(); } });
 		const sync = () => b.classList.toggle('on', map.filter(f.id));
-		effect(() => { b.textContent = T(f.label)(); });
+		effect(() => { b.textContent = T(f.label); });
 		sync();
 		root.append(b);
 	});
@@ -61,9 +61,9 @@ export function tasksTab(pda) {
 
 	// nav buttons (btn_nav_parent 684,458 in the map window)
 	const NAV = [
-		['legend', 'Легенда', () => toggleLegend()], ['up', 'Вверх', () => map.pan(0, -0.25)], ['zin', 'Приблизить', () => map.zoom(1.5)],
-		['left', 'Влево', () => map.pan(-0.25, 0)], ['center', 'К игроку', () => map.centerActor()], ['right', 'Вправо', () => map.pan(0.25, 0)],
-		['zout', 'Отдалить', () => map.zoom(1 / 1.5)], ['down', 'Вниз', () => map.pan(0, 0.25)], ['reset', 'Весь уровень', () => map.resetZoom()],
+		['legend', T('pda_legend_caption'), () => toggleLegend()], ['up', L('Вверх', 'Up'), () => map.pan(0, -0.25)], ['zin', L('Приблизить', 'Zoom in'), () => map.zoom(1.5)],
+		['left', L('Влево', 'Left'), () => map.pan(-0.25, 0)], ['center', L('К игроку', 'To the actor'), () => map.centerActor()], ['right', L('Вправо', 'Right'), () => map.pan(0.25, 0)],
+		['zout', L('Отдалить', 'Zoom out'), () => map.zoom(1 / 1.5)], ['down', L('Вниз', 'Down'), () => map.pan(0, 0.25)], ['reset', L('Весь уровень', 'The whole level'), () => map.resetZoom()],
 	];
 	const nav = h('div', { class: 'pda-at pda-nav', 'data-tut': 'pda.map.nav', style: `left:${UX(28 + 684)};top:${U(149 + 458)}` },
 		...NAV.map(([, tip, fn], i) => btn(`ui_inGame2_pda_control_map_button_${i}`, { 'data-tip': tip, onclick: fn })));
@@ -77,11 +77,10 @@ export function tasksTab(pda) {
 	const listBody = h('div', { class: 'pda-dlg-body' });
 	const listWnd = at(33 + 8, 156 + 10, 300, 500, { class: 'pda-dlg', hidden: true, 'data-tut': 'pda.tasks.list' },
 		frame9('ui_icons_PDA_dialog', {}, 0.5),
-		h('div', { class: 'pda-dlg-head' }, h('span', { text: 'Задания' }), count,
+		h('div', { class: 'pda-dlg-head' }, h('span', { text: T('ui_pda_secondary_task') }), count,
 			btn('ui_task_bt_close', { class: 'pda-dlg-close', onclick: () => toggleList(false) })),
 		line('ui_inGame2_pda_map_devider', { class: 'pda-dlg-sep' }),
 		listBody);
-	effect(() => { listWnd.querySelector('.pda-dlg-head > span').textContent = T('ui_pda_secondary_task', 'Задания')(); });
 	root.append(listWnd);
 	function toggleList(on = listWnd.hidden) {
 		listWnd.hidden = !on;
@@ -107,11 +106,10 @@ export function tasksTab(pda) {
 	];
 	const legendWnd = at(33 + 545, 156 + 10, 190, 390, { class: 'pda-dlg', hidden: true },
 		frame9('ui_icons_PDA_dialog', {}, 0.5),
-		h('div', { class: 'pda-dlg-head' }, h('span', { text: computed(T('pda_legend_caption', 'Легенда')) }),
+		h('div', { class: 'pda-dlg-head' }, h('span', { text: T('pda_legend_caption') }),
 			btn('ui_task_bt_close', { class: 'pda-dlg-close', onclick: () => toggleLegend(false) })),
 		h('div', { class: 'pda-dlg-body' }, ...LEGEND.map(([tex, id]) => {
-			const t = T(id);
-			return h('div', { class: 'pda-legend-row' }, h('i', { style: `background-image:${url(tex)}` }), h('span', { text: computed(() => kit.gameTextPlain(t())) }));
+			return h('div', { class: 'pda-legend-row' }, h('i', { style: `background-image:${url(tex)}` }), h('span', { text: gplain(T(id)) }));
 		})));
 	root.append(legendWnd);
 	function toggleLegend(on = legendWnd.hidden) { legendWnd.hidden = !on; }
@@ -134,7 +132,7 @@ export function tasksTab(pda) {
 		const { list, active, finished } = S.tasks.value;
 		const a = list.find((t) => t.id === active);
 		actIcon.style.backgroundImage = a && a.icon ? url(a.icon) : '';
-		actCaption.replaceChildren(a ? kit.gameText(a.title) : document.createTextNode(list.length ? 'Нет активного задания' : 'Нет заданий'));
+		actCaption.replaceChildren(a ? kit.gameText(a.title) : document.createTextNode(T('st_no_active_task', L('Нет активного задания', 'No active task'))));
 		actCaption.classList.toggle('none', !a);
 		actItem._task = a;
 		focusBtn.disabled = !(a && a.lvl);
@@ -143,28 +141,28 @@ export function tasksTab(pda) {
 	});
 	kit.tooltip.attach(actItem, '.pda-task-item', () => (actItem._task ? card(actItem._task) : null));
 
-	const left = (sec) => { const hh = Math.floor(sec / 3600), mm = Math.floor(sec / 60) % 60; return hh ? `${hh} ч ${mm} мин` : `${mm} мин`; };
-	onPda('pda.pin_failed', (m) => kit.toast({ text: m.error === 'at most 3 pinned tasks' ? 'Закрепить можно не больше 3 заданий' : `Не закреплено: ${m.error || ''}`, kind: 'warn' }));
+	const left = (sec) => { const hh = Math.floor(sec / 3600), mm = Math.floor(sec / 60) % 60; return hh ? L(`${hh} ч ${mm} мин`, `${hh} h ${mm} min`) : L(`${mm} мин`, `${mm} min`); };
+	onPda('pda.pin_failed', (m) => kit.toast({ text: m.error === 'at most 3 pinned tasks' ? L('Закрепить можно не больше 3 заданий', 'At most 3 tasks can be pinned') : `${L('Не закреплено', 'Not pinned')}: ${m.error || ''}`, kind: 'warn' }));
 
 	function rows(list, active, finished) {
 		const out = [];
-		if (!list.length) out.push(h('div', { class: 'pda-empty', text: 'Нет заданий' }));
+		if (!list.length) out.push(h('div', { class: 'pda-empty', text: T('st_no_active_task', L('Нет заданий', 'No tasks')) }));
 		for (const t of list) {
 			const row = h('div', { class: ['pda-tl-row', t.id === active && 'active'], 'data-id': t.id,
 				onclick: () => { send('pda.task_active', { id: t.id }); tut('pda.task.active'); focusTask(t.id); } },
 			h('i', { class: 'pda-tl-kind', style: `background-image:${url(t.story ? 'ui_inGame2_PDA_icon_Primary_mission' : 'ui_inGame2_PDA_icon_Secondary_mission')}` }),
 			h('div', { class: 'pda-tl-name' }, kit.gameText(t.title), t.left ? h('span', { class: 'pda-tl-left', text: ' ' + left(t.left) }) : null),
-			h('button', { type: 'button', class: ['pda-pin', t.pinned && 'on'], 'data-tip': t.pinned ? 'Открепить с HUD' : 'Закрепить на HUD',
+			h('button', { type: 'button', class: ['pda-pin', t.pinned && 'on'], 'data-tip': t.pinned ? L('Открепить с HUD', 'Unpin from the HUD') : L('Закрепить на HUD', 'Pin to the HUD'),
 				'data-tut': list.indexOf(t) === 0 ? 'pda.pin' : null,
 				onclick: (e) => { e.stopPropagation(); send('pda.pin', { id: t.id, on: !t.pinned }); tut('pda.pin'); } }, '⚲'),
-			t.lvl ? btn('ui_inGame2_pda_center_on_mission_button', { 'data-tip': 'Показать на карте', onclick: (e) => { e.stopPropagation(); focusTask(t.id); } }) : null);
+			t.lvl ? btn('ui_inGame2_pda_center_on_mission_button', { 'data-tip': L('Показать на карте', 'Show on the map'), onclick: (e) => { e.stopPropagation(); focusTask(t.id); } }) : null);
 			row._task = t;
 			out.push(row);
 		}
 		if (finished.length) {
-			out.push(h('div', { class: 'pda-tl-group', text: 'Завершённые' }));
+			out.push(h('div', { class: 'pda-tl-group', text: L('Завершённые', 'Finished') }));
 			for (const f of finished.slice(0, 30)) {
-				out.push(h('div', { class: ['pda-tl-row', 'done', f.state === 'fail' && 'fail'], 'data-tip': `${f.state === 'fail' ? 'Провалено' : 'Выполнено'} · ${f.time || ''}` },
+				out.push(h('div', { class: ['pda-tl-row', 'done', f.state === 'fail' && 'fail'], 'data-tip': `${f.state === 'fail' ? L('Провалено', 'Failed') : L('Выполнено', 'Completed')} · ${f.time || ''}` },
 					h('i', { class: 'pda-tl-kind', text: f.state === 'fail' ? '✕' : '✓', style: 'font-style:normal;text-align:center' }),
 					h('div', { class: 'pda-tl-name' }, kit.gameText(f.title))));
 			}

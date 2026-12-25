@@ -20,7 +20,7 @@ html:not(.hud-live):not(.hud-edit) .hud-root { visibility: hidden; }
 .vit-main { position: relative; height: 22px; background-size: 100% 100%; }
 .vit-bar { position: relative; }
 .vit-bar[hidden] { display: block; visibility: hidden; }
-.vit-fill { position: absolute; inset: 0; background-size: 100% 100%; background-repeat: no-repeat; transition: clip-path 0.12s linear; }
+.vit-fill { position: absolute; inset: 0; background-size: 100% 100%; background-repeat: no-repeat; transition: clip-path 0.1s linear; }
 .vit-bar--hp { position: absolute; inset: 0; }
 .vit-bar--psy { position: absolute; left: 0; right: 0; top: 0; height: 11px; }
 .vit-bar--st { height: 15px; }

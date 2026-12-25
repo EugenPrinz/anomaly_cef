@@ -29,7 +29,8 @@ const LAST_LEVEL = 'webui.loading_screen.last_level';
 
 let settings = readSettings();
 let L = null;          // the load being shown, null between loads
-let lang = params.get('lang') === 'eng' ? 'eng' : 'rus';
+// the engine gives the browser the language of the game (kit/js/lang.js); load.begin says it once more
+let lang = /^(ru|uk)/i.test(params.get('lang') || navigator.language || '') ? 'rus' : 'eng';
 let theme = null, themeId = '';
 const fx = new FX($('fx'));
 
@@ -256,6 +257,7 @@ let outroTimer = 0;
 function begin(m) {
 	clearTimeout(outroTimer);
 	clearTimeout(primeTimer);
+	gone = false;
 	settings = readSettings();
 	fx.setEnabled(settings.fx !== false && !params.has('nofx'));
 	lang = m.lang === 'rus' || m.lang === 'ukr' ? 'rus' : m.lang ? 'eng' : lang;
@@ -298,6 +300,11 @@ function handle(m) {
 	if (typeof m === 'string') { try { m = JSON.parse(m); } catch { return; } }
 	if (!m || typeof m.type !== 'string' || !m.type.startsWith('load.')) return;
 	if (m.type === 'load.begin') { begin(m); return; }
+	if (m.type === 'load.hidden') {
+		gone = true; // before the way out has ended (a slow page): outro primes then
+		if (!L) { clearTimeout(primeTimer); prime(); }
+		return;
+	}
 	if (!L) begin({ stages: m.stages });  // a missed begin: start from what we have
 	const t = performance.now();
 	switch (m.type) {
@@ -375,8 +382,9 @@ function outro() {
 		body.className = 'idle';
 		fx.setMode('none');
 		call('idle');
-		// the engine hides the view on load.done; once it surely has, the next load's background goes ready
-		primeTimer = setTimeout(prime, 1000);
+		// the engine hides the view on load.done and says load.hidden: only then the next load's background goes ready
+		// (its first frame after a load may take seconds, the view is still on the screen meanwhile)
+		primeTimer = setTimeout(prime, gone ? 0 : DEMO || !bridge ? 1000 : 10000);
 	}, ms);
 }
 
@@ -390,7 +398,7 @@ function afterPaint(fn, timeoutMs = 0) {
 
 // between loads: the theme of the next load mounted fresh and opaque (body.primed), so whatever frame the engine
 // shows first at the next load is that background, never a see-through or a stale one. Then load.ready.
-let primeTimer = 0, primed = '';
+let primeTimer = 0, primed = '', gone = false;
 function prime() {
 	if (L) return;
 	settings = readSettings();
@@ -406,9 +414,12 @@ function prime() {
 
 // ---------------------------------------------------------------- the frame loop (runs only while the view paints)
 
+// the pages of the game get as many frames as they can draw (hundreds a second: a picture without a delay): here those
+// of the display are enough, the rest of the processor and of the GPU is for the load
 let lastT = 0;
 function frame(t) {
 	requestAnimationFrame(frame);
+	if (t - lastT < 10) return; // a display of 75 Hz still gets each of its frames
 	const dt = lastT ? Math.min(t - lastT, 250) : 16;
 	lastT = t;
 	if (!L) return;

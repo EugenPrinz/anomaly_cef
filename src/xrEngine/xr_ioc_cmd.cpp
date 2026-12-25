@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "load_par.h" // [ext:webui]
 #include "igame_level.h"
 
 //#include "xr_effgamma.h"
@@ -1031,6 +1032,7 @@ BOOL dump_cvar_enable = TRUE;
 
 void CCC_Register()
 {
+	load_par::register_commands(); // [ext:webui]
 	// General
 	CMD1(CCC_Help, "help");
 	CMD1(CCC_Quit, "quit");
@@ -1091,6 +1093,9 @@ void CCC_Register()
 	CMD4(CCC_Float, "r2_sunshafts_value", &ps_r2_sun_shafts_value, 0.5, 2.0);
 
 	CMD3(CCC_Mask, "rs_v_sync", &psDeviceFlags, rsVSync);
+	// [ext:webui] how many frames may wait for the screen: 0 - by itself (v-sync: 1 in the main menu, 2 in the game;
+	// without it as Windows does, 3), 1..3 - that many
+	CMD4(CCC_Integer, "rs_frame_latency", &psFrameLatency, 0, 3);
 	// CMD3(CCC_Mask, "rs_disable_objects_as_crows",&psDeviceFlags, rsDisableObjectsAsCrows );
 	CMD1(CCC_Screenmode, "rs_screenmode");
 	CMD3(CCC_Mask, "rs_stats", &psDeviceFlags, rsStatistic);

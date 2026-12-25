@@ -6,6 +6,7 @@
 //   const page = await kit.boot({ page: 'mymod.shop', mock: (msg, emit) => { ... } });
 //   document.body.append(kit.ui.window({ title: 'Торговец', center: true, width: 900, height: 600, body: ... }));
 // Everything is also a named export: import { ui, signal, h, toast } from '/kit/js/kit.js'.
+import { tx, lang } from './lang.js';
 import * as bridgeMod from './bridge.js';
 import * as state from './state.js';
 import * as dom from './dom.js';
@@ -13,6 +14,7 @@ import * as registry from './registry.js';
 import * as layers from './layers.js';
 import * as focus from './focus.js';
 import { icons3d } from './icons3d.js';
+import './scroll.js';
 import { theme, slots, slot, widget, hooks, loadAddons, loadedAddons } from './addons.js';
 import './ui/controls.js';
 import './ui/window.js';
@@ -56,9 +58,9 @@ export async function boot(opts = {}) {
 			m.setToast((o) => toast(o));
 			// a stand-in for the game's own question of a dangerous permission (in the game it is core/consent.html in its
 			// own view: never the page's)
-			m.setAsk(({ perm, fn, addon }) => modal({ title: 'Браузер: вопрос игры', width: 460,
-				body: `«${addon}» хочет право ${perm} (${fn}). В игре этот вопрос задаёт сама игра, а не страница.`,
-				buttons: [{ label: 'Запретить', value: 'deny' }, { label: 'Только сейчас', value: 'once' }, { label: 'Разрешить всегда', value: 'always', variant: 'primary' }] })
+			m.setAsk(({ perm, fn, addon }) => modal({ title: tx('Браузер: вопрос игры', 'The browser: a question of the game'), width: 460,
+				body: tx(`«${addon}» хочет право ${perm} (${fn}). В игре этот вопрос задаёт сама игра, а не страница.`, `"${addon}" asks for the right ${perm} (${fn}). In the game the game itself asks this, not the page.`),
+				buttons: [{ label: tx('Запретить', 'Deny'), value: 'deny' }, { label: tx('Только сейчас', 'Only now'), value: 'once' }, { label: tx('Разрешить всегда', 'Always allow'), value: 'always', variant: 'primary' }] })
 				.then((v) => v || 'deny'));
 			m.start(bridge.emit);
 		}
@@ -110,7 +112,7 @@ const kit = {
 	h, append, textOf, $, $$, on, clear, esc, clamp, placeAt, placeBy, glyph, fmt, gameText, gameTextPlain,
 	layers, focus, icons3d, theme, slots, slot, widget, hooks, loadedAddons,
 	tooltip, contextMenu, modal, confirm, prompt, amount, toast, categoryName, grids: gridApi, GameError: bridgeMod.GameError,
-	tutorial,
+	tutorial, tx, lang,
 	get page() { return booted; },
 };
 window.kit = kit; // for DevTools and classic scripts

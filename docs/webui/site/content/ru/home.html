@@ -1,0 +1,78 @@
+---
+title: anomaly_cef — веб-интерфейсы для S.T.A.L.K.E.R. Anomaly
+description: Экспериментальная версия движка S.T.A.L.K.E.R. Anomaly 1.5.3 со встроенным Chromium. Окна, HUD и игровые механики на HTML, CSS и JavaScript.
+---
+<section class="hero">
+<h1>Веб-интерфейсы для S.T.A.L.K.E.R. Anomaly</h1>
+<p class="sub">Экспериментальная версия движка Anomaly 1.5.3 со встроенным браузером Chromium. Окна, виджеты HUD и игровые механики создаются на HTML, CSS и JavaScript.</p>
+<p class="actions"><a class="btn main" href="wiki:first-addon">Создать аддон</a><a class="btn" href="wiki:index">Документация</a><a class="btn" href="https://youtu.be/hDyNGoyn1h0">Смотреть видео</a></p>
+<p class="note alert"><strong>Это эксперимент, а не готовый мод.</strong> До финальной версии ещё далеко: будут ошибки, недоделанные окна и изменения, после которых старые аддоны и настройки могут перестать работать. Перед установкой сделайте копию сохранений.</p>
+<p class="note">Открытая бета. <a href="https://github.com/EugenPrinz/anomaly_cef/releases">Скачать архив</a> · <a href="wiki:install">как установить</a> · <a href="wiki:build">собрать из исходного кода</a>.</p>
+<div class="example">
+{{tabs examples/hello/diary.js examples/hello/addon.ltx examples/hello/diary.html examples/hello/diary.css}}
+{{demo src="addons/hello/diary.html?ask=money.write&perms=storage,money.write" addr="https://webui.local/addons/hello/diary.html" poster="hello.webp" caption="Окно, созданное этим кодом. Данные игрока имитируются." w=720 h=520}}
+</div>
+</section>
+
+<section>
+<h2>Возможности фреймворка</h2>
+<p class="sub">Примеры интерфейсов, созданных с помощью webui. Снимки экрана из игры.</p>
+<div class="shots two">
+<figure>{{img item-view.webp "Модель M4A1 на весь экран с подписями, привязанными к деталям"}}<figcaption><b>Рендеринг 3D-моделей в интерфейсе</b>Модели из игры отображаются на странице с собственной камерой и освещением. Элементы интерфейса привязываются к костям модели.</figcaption></figure>
+<figure>{{img inventory.webp "Сеточный инвентарь с панелью, которую добавил другой аддон"}}<figcaption><b>Расширяемые окна</b>Окна создаются на HTML, CSS и JavaScript. Аддоны добавляют в них панели и элементы, не изменяя исходные файлы.</figcaption></figure>
+<figure>{{img pda-browser.webp "YouTube на экране 3D-модели КПК в руках игрока"}}<figcaption><b>Веб-содержимое на объектах игрового мира</b>Страницы выводятся на экраны 3D-моделей. Поддерживаются видео, звук и внешние сайты, доступ к сети требует разрешения игрока.</figcaption></figure>
+<figure>{{img hud-layout.webp "Редактор HUD: виджеты разных аддонов на одной сетке"}}<figcaption><b>Модульный HUD</b>Аддоны размещают виджеты на общем слое HUD. Расположение и размер элементов настраиваются во встроенном редакторе.</figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>Интерфейсы в комплекте</h2>
+<p class="sub">Главное меню, КПК, инвентарь, HUD, диалоги и экран загрузки. Оригинальный интерфейс остаётся в игре и включается в настройках.</p>
+<div class="shots">
+<figure>{{img barter.webp "Окно бартера: предметы игрока, область обмена и предметы торговца"}}<figcaption><b>Бартер</b>Обмен предметами с NPC. Просмотр в браузере</figcaption></figure>
+<figure>{{img pda-map.webp "Карта Кордона в КПК"}}<figcaption><b>КПК</b>Карта, задания, контакты и другие вкладки. Просмотр в браузере</figcaption></figure>
+<figure>{{img terminal.webp "Экран терминала со списком контрактов"}}<figcaption><b>Терминал на базе</b>Страница на экране монитора в игровом мире. Просмотр в браузере</figcaption></figure>
+</div>
+<p><a href="wiki:addons">Все аддоны в комплекте</a></p>
+</section>
+
+<section class="row">
+<div>
+<h2>Варианты размещения</h2>
+<p>Место страницы в игре указывается в <a href="wiki:manifest">манифесте</a> аддона.</p>
+</div>
+<div class="table"><table><tbody>
+<tr><td>Окно игры</td><td>Замена инвентаря, КПК, диалогов или главного меню</td></tr>
+<tr><td>Новое окно</td><td>Открывается из разговора с NPC, из списка аддонов или из Lua</td></tr>
+<tr><td>HUD</td><td>Прозрачная страница поверх изображения игры</td></tr>
+<tr><td>Существующая страница</td><td>Дополнительные вкладки, пункты меню и панели</td></tr>
+<tr><td>Объект в игровом мире</td><td>Интерактивный экран монитора или другого устройства</td></tr>
+<tr><td>Экран загрузки</td><td>Отображение фактического хода загрузки</td></tr>
+</tbody></table></div>
+</section>
+
+<section class="row">
+<div>
+<h2>Контроль прав</h2>
+<p>По умолчанию аддонам доступно только чтение данных игры. Потенциально опасные действия выполняются после согласия игрока.</p>
+<p>Страницы не имеют доступа к файлам компьютера. Системная песочница Chromium пока не используется, а права не распространяются на Lua-скрипты модификаций. <a href="wiki:permissions">Подробнее о безопасности</a></p>
+</div>
+{{img consent-ru.webp "Запрос разрешения: аддон «Дневник» запрашивает право изменять количество денег"}}
+</section>
+
+<section class="row">
+<div>
+<h2>Начало работы</h2>
+<p>Требуются 64-разрядная Windows, DirectX 11, Anomaly 1.5.3 и Visual Studio 2022.</p>
+</div>
+<ol>
+<li><a href="wiki:build">Соберите движок</a> с модулем webui из <a href="repo:">исходного кода</a>.</li>
+<li>Создайте резервную копию папки <code>bin</code> и <a href="wiki:install">скопируйте файлы</a> в папку игры.</li>
+<li>Запустите <code>AnomalyDX11.exe</code> и выберите новые окна.</li>
+</ol>
+</section>
+
+<section class="row">
+<h2>Лицензии</h2>
+<div><p>Код webui распространяется по лицензии GNU GPL v3. На движок X-Ray действует лицензия GSC Game World, запрещающая коммерческое использование. CEF и Chromium имеют собственные лицензии. <a href="wiki:license">Подробнее о лицензиях</a></p></div>
+</section>

@@ -42,11 +42,16 @@ size_t xrMemory::mem_usage()
 	_HEAPINFO hinfo = {};
 	int status;
 	size_t bytesUsed = 0;
+	// the whole walk under the lock of the heap: a block freed by another thread between two steps is a "bad node"
+	const HANDLE heap = HANDLE(_get_heap_handle());
+	const bool locked = !!HeapLock(heap);
 	while ((status = _heapwalk(&hinfo)) == _HEAPOK)
 	{
 		if (hinfo._useflag == _USEDENTRY)
 			bytesUsed += hinfo._size;
 	}
+	if (locked)
+		HeapUnlock(heap);
 	switch (status)
 	{
 	case _HEAPEMPTY:

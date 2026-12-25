@@ -7,6 +7,7 @@
 //  - context menu "Сравнить": up to 4 items in a list; the window shows them side by side (stats by category, the best
 //    value marked, a radar for weapons and outfits, the 3D model of each)
 // setup(kit, page, env): env.bare - the page is not built on the kit (the demo grid): no 3D, own DOM hooks.
+import { tx } from '/kit/js/lang.js';
 import * as S from './stats.js';
 import { createView, tut } from './view.js';
 
@@ -136,7 +137,7 @@ export function setup(kit, page, env = {}) {
 		}
 		changed();
 		if (i < 0) tut('compare.add');
-		if (i < 0 && !bare) kit.toast?.({ text: `«${it.short || it.name}» — в сравнении (${list.length}/${S.MAX_LIST})`, timeout: 1800 });
+		if (i < 0 && !bare) kit.toast?.({ text: tx(`«${it.short || it.name}» — в сравнении (${list.length}/${S.MAX_LIST})`, `"${it.short || it.name}" added to the comparison (${list.length}/${S.MAX_LIST})`), timeout: 1800 });
 	}
 
 	const api = {
@@ -163,8 +164,8 @@ export function setup(kit, page, env = {}) {
 	// ------------------------------------------------------------------------------------------ the page hooks
 	let hookedAt = 0;
 	const menuItems = (it) => [
-		{ id: 'item_compare.toggle', label: inList(it.id) ? 'Убрать из сравнения' : 'Сравнить', icon: '⚖', onSelect: () => toggle(it) },
-		list.length > 0 && { id: 'item_compare.open', label: `Окно сравнения (${list.length})`, onSelect: () => view.open() },
+		{ id: 'item_compare.toggle', label: inList(it.id) ? tx('Убрать из сравнения', 'Remove from the comparison') : tx('Сравнить', 'Compare'), icon: '⚖', onSelect: () => toggle(it) },
+		list.length > 0 && { id: 'item_compare.open', label: tx(`Окно сравнения (${list.length})`, `Comparison window (${list.length})`), onSelect: () => view.open() },
 	].filter(Boolean);
 	if (!bare) {
 		kit.hooks.add(`${page.id}.itemMenu`, (items, ctx) => {

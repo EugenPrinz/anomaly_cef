@@ -2,6 +2,7 @@
 // grids, the drag and drop, the tooltip and the inspection card. Draws what model.solve() says; changes go through
 // ctx.actions (actions.js). Only what changed is touched: an item element is refilled when its look changed and moved
 // when its place did (the frames of CEF are copied to the game as dirty rectangles: small changes stay cheap).
+import { tx } from '/kit/js/lang.js';
 import kit, { h, icons3d, tooltip, game } from '/kit/js/kit.js';
 import { dims, SLOT_FITS, stackKey, insideOf, contentsOf, isBackpack, isOutfit } from './model.js';
 
@@ -12,18 +13,18 @@ const px = (n) => `${Math.round(n * CELL)}px`;
 
 // the equipment around the figure (in cells; fractions are fine: the icons scale into the box)
 const GEAR = [
-	{ slot: 8, label: 'КПК', x: 0, y: 0, w: 2, h: 1 },
-	{ slot: 9, label: 'Детектор', x: 0, y: 1.25, w: 2, h: 2 },
-	{ slot: 10, label: 'Фонарь', x: 0, y: 3.5, w: 2, h: 1 },
-	{ slot: 5, label: 'Бинокль', x: 0, y: 4.75, w: 2, h: 1.25 },
-	{ slot: 12, label: 'Голова', x: 3.1, y: 0, w: 2.2, h: 2 },
-	{ slot: 7, label: 'Корпус', x: 2.6, y: 2.25, w: 3.2, h: 3.75 },
-	{ slot: 13, label: 'Рюкзак', x: 6.3, y: 0, w: 2.1, h: 3 },
-	{ slot: 4, label: 'Граната', x: 6.3, y: 3.25, w: 2.1, h: 1.25 },
-	{ slot: 6, label: 'Болт', x: 6.3, y: 4.75, w: 2.1, h: 1.25 },
-	{ slot: 3, label: 'Основное оружие', x: 0, y: 8.15, w: 8.4, h: 2 },
-	{ slot: 2, label: 'Второе оружие', x: 0, y: 10.4, w: 5.2, h: 2 },
-	{ slot: 1, label: 'Нож', x: 5.45, y: 10.4, w: 2.95, h: 1 },
+	{ slot: 8, label: tx('КПК', 'PDA'), x: 0, y: 0, w: 2, h: 1 },
+	{ slot: 9, label: tx('Детектор', 'Detector'), x: 0, y: 1.25, w: 2, h: 2 },
+	{ slot: 10, label: tx('Фонарь', 'Torch'), x: 0, y: 3.5, w: 2, h: 1 },
+	{ slot: 5, label: tx('Бинокль', 'Binoculars'), x: 0, y: 4.75, w: 2, h: 1.25 },
+	{ slot: 12, label: tx('Голова', 'Head'), x: 3.1, y: 0, w: 2.2, h: 2 },
+	{ slot: 7, label: tx('Корпус', 'Body'), x: 2.6, y: 2.25, w: 3.2, h: 3.75 },
+	{ slot: 13, label: tx('Рюкзак', 'Backpack'), x: 6.3, y: 0, w: 2.1, h: 3 },
+	{ slot: 4, label: tx('Граната', 'Grenade'), x: 6.3, y: 3.25, w: 2.1, h: 1.25 },
+	{ slot: 6, label: tx('Болт', 'Bolt'), x: 6.3, y: 4.75, w: 2.1, h: 1.25 },
+	{ slot: 3, label: tx('Основное оружие', 'Primary weapon'), x: 0, y: 8.15, w: 8.4, h: 2 },
+	{ slot: 2, label: tx('Второе оружие', 'Secondary weapon'), x: 0, y: 10.4, w: 5.2, h: 2 },
+	{ slot: 1, label: tx('Нож', 'Knife'), x: 5.45, y: 10.4, w: 2.95, h: 1 },
 ];
 const BELT_Y = 6.55;
 const QUICK_Y = 12.75;
@@ -36,15 +37,15 @@ const FIGURE = `<svg class="gi-figure" viewBox="0 0 100 190" preserveAspectRatio
 <path class="gi-figure__seam" d="M36 52 L64 52 M33 74 L67 74 M50 36 L50 104"/>
 </svg>`;
 
-const CAT_LABEL = { weapon: 'Оружие', ammo: 'Боеприпасы', outfit: 'Снаряжение', artefact: 'Артефакт', consumable: 'Расходник', device: 'Устройство', quest: 'Сюжетный', misc: 'Разное' };
+const CAT_LABEL = { weapon: tx('Оружие', 'Weapon'), ammo: tx('Боеприпасы', 'Ammo'), outfit: tx('Снаряжение', 'Gear'), artefact: tx('Артефакт', 'Artefact'), consumable: tx('Расходник', 'Consumable'), device: tx('Устройство', 'Device'), quest: tx('Сюжетный', 'Story item'), misc: tx('Разное', 'Misc') };
 export const FILTERS = [
-	{ id: 'all', label: 'Всё' },
-	{ id: 'weapon', label: 'Оружие', cats: ['weapon'] },
-	{ id: 'ammo', label: 'Патроны', cats: ['ammo'] },
-	{ id: 'consumable', label: 'Медицина и еда', cats: ['consumable'] },
-	{ id: 'artefact', label: 'Артефакты', cats: ['artefact'] },
-	{ id: 'outfit', label: 'Снаряжение', cats: ['outfit'] },
-	{ id: 'misc', label: 'Прочее', cats: ['misc', 'device', 'quest'] },
+	{ id: 'all', label: tx('Всё', 'All') },
+	{ id: 'weapon', label: tx('Оружие', 'Weapon'), cats: ['weapon'] },
+	{ id: 'ammo', label: tx('Патроны', 'Ammo'), cats: ['ammo'] },
+	{ id: 'consumable', label: tx('Медицина и еда', 'Medicine and food'), cats: ['consumable'] },
+	{ id: 'artefact', label: tx('Артефакты', 'Artefacts'), cats: ['artefact'] },
+	{ id: 'outfit', label: tx('Снаряжение', 'Gear'), cats: ['outfit'] },
+	{ id: 'misc', label: tx('Прочее', 'Other'), cats: ['misc', 'device', 'quest'] },
 ];
 
 export function createBoard(ctx) {
@@ -56,7 +57,7 @@ export function createBoard(ctx) {
 	let lastMouse = { x: 0, y: 0 };
 
 	// ------------------------------------------------------------------------------------------------- the frame
-	const search = h('input', { class: 'gi-search__input', type: 'text', placeholder: 'Поиск по названию…', spellcheck: 'false',
+	const search = h('input', { class: 'gi-search__input', type: 'text', placeholder: tx('Поиск по названию…', 'Search by name…'), spellcheck: 'false',
 		oninput: (e) => { ctx.filter.text = e.target.value.trim().toLowerCase(); ctx.schedule(); if (ctx.filter.text) tut('inv.search'); } });
 	const chips = h('div', { class: 'gi-chips', 'data-tut': 'inv.filters' }, FILTERS.map((f) => h('button', {
 		type: 'button', class: ['gi-chip', f.id === 'all' && 'is-on'], dataset: { f: f.id }, text: f.label,
@@ -70,13 +71,13 @@ export function createBoard(ctx) {
 	const weightFill = h('i', { class: 'gi-weight__fill' });
 	const money = h('span', { class: 'gi-money', 'data-tut': 'inv.money' });
 	const head = h('header', { class: 'gi-head' },
-		h('div', { class: 'gi-brand' }, h('b', { text: 'Снаряжение' }), h('span', { text: 'укладка' })),
+		h('div', { class: 'gi-brand' }, h('b', { text: tx('Снаряжение', 'Gear') }), h('span', { text: tx('укладка', 'loadout') })),
 		h('label', { class: 'gi-search', 'data-tut': 'inv.search' }, search),
 		chips,
-		h('div', { class: 'gi-weight', 'data-tip': 'Вес / предел', 'data-tut': 'inv.weight' }, h('div', { class: 'gi-weight__bar' }, weightFill), weightText),
+		h('div', { class: 'gi-weight', 'data-tip': tx('Вес / предел', 'Weight / limit'), 'data-tut': 'inv.weight' }, h('div', { class: 'gi-weight__bar' }, weightFill), weightText),
 		money,
 		kit.tutorial?.button?.() || null,
-		h('button', { type: 'button', class: 'gi-close', 'data-tip': 'Закрыть (Esc)', 'data-tut': 'inv.close', text: '✕', onclick: () => ctx.close() }));
+		h('button', { type: 'button', class: 'gi-close', 'data-tip': tx('Закрыть (Esc)', 'Close (Esc)'), 'data-tut': 'inv.close', text: '✕', onclick: () => ctx.close() }));
 
 	// the equipment
 	const doll = h('div', { class: 'gi-doll', 'data-tut': 'inv.slots', style: { width: px(8.4), height: px(DOLL_H) }, html: FIGURE });
@@ -91,14 +92,14 @@ export function createBoard(ctx) {
 	}
 	const beltRow = h('div', { class: 'gi-belt', 'data-tut': 'inv.belt', style: { top: px(BELT_Y) } });
 	const quickRow = h('div', { class: 'gi-quickrow', 'data-tut': 'inv.quick', style: { top: px(QUICK_Y) } });
-	doll.append(h('div', { class: 'gi-doll__label', style: { top: px(BELT_Y - 0.42) }, text: 'Контейнеры артефактов' }), beltRow,
-		h('div', { class: 'gi-doll__label', style: { top: px(QUICK_Y - 0.42) }, text: 'Быстрый доступ' }), quickRow);
+	doll.append(h('div', { class: 'gi-doll__label', style: { top: px(BELT_Y - 0.42) }, text: tx('Контейнеры артефактов', 'Artefact containers') }), beltRow,
+		h('div', { class: 'gi-doll__label', style: { top: px(QUICK_Y - 0.42) }, text: tx('Быстрый доступ', 'Quick access') }), quickRow);
 	for (let i = 0; i < 4; i++) {
 		const q = h('div', { class: 'gi-quick', dataset: { quick: i } }, h('span', { class: 'gi-quick__key' }), h('span', { class: 'gi-quick__n' }));
 		refs.quick.push(q);
 		quickRow.append(q);
 	}
-	const gearPanel = panel('На себе', null, doll);
+	const gearPanel = panel(tx('На себе', 'On you'), null, doll);
 	gearPanel.classList.add('gi-panel--gear');
 
 	const carry = h('section', { class: 'gi-col gi-col--carry', 'data-tut': 'inv.carry' });
@@ -109,18 +110,18 @@ export function createBoard(ctx) {
 	const boxGrids = h('div', { class: 'gi-pouches gi-pouches--box' });
 	const boxLoose = h('div', { class: 'gi-grid gi-grid--over', dataset: { gk: 'boxover' }, hidden: true });
 	const boxNote = h('div', { class: 'gi-panel__empty' });
-	const boxPanel = panel('Рядом', '', h('div', { class: 'gi-boxbody' }, nearTabs, boxNote, boxGrids, boxLoose), {
+	const boxPanel = panel(tx('Рядом', 'Nearby'), '', h('div', { class: 'gi-boxbody' }, nearTabs, boxNote, boxGrids, boxLoose), {
 		class: 'gi-panel--box',
-		tools: h('button', { type: 'button', class: 'gi-panel__x', 'data-tip': 'Закрыть контейнер', text: '✕', onclick: () => ctx.closeBox(true) }),
+		tools: h('button', { type: 'button', class: 'gi-panel__x', 'data-tip': tx('Закрыть контейнер', 'Close the container'), text: '✕', onclick: () => ctx.closeBox(true) }),
 	});
 	boxPanel.dataset.tut = 'inv.near';
 	boxPanel.giSub = h('span', { class: 'gi-panel__sub' });
 	boxPanel.querySelector('.gi-panel__title').after(boxPanel.giSub);
-	const inspectPanel = panel('Осмотр', null, details);
+	const inspectPanel = panel(tx('Осмотр', 'Details'), null, details);
 	inspectPanel.dataset.tut = 'inv.inspect';
 	const side = h('section', { class: 'gi-col gi-col--side' }, boxPanel, inspectPanel, sideBox, kit.slot('inventory.side'));
 	const foot = h('footer', { class: 'gi-foot' },
-		h('span', { html: '<b>ЛКМ</b> тащить · <b>R</b> повернуть · <b>Ctrl</b>+клик надеть/снять · <b>Shift</b>+клик переложить · <b>Shift</b>+тащить разделить · <b>ПКМ</b> меню · <b>2×ЛКМ</b> открыть/использовать · бросить за окно — выбросить' }),
+		h('span', { html: tx('<b>ЛКМ</b> тащить · <b>R</b> повернуть · <b>Ctrl</b>+клик надеть/снять · <b>Shift</b>+клик переложить · <b>Shift</b>+тащить разделить · <b>ПКМ</b> меню · <b>2×ЛКМ</b> открыть/использовать · бросить за окно — выбросить', '<b>LMB</b> drag · <b>R</b> rotate · <b>Ctrl</b>+click equip/take off · <b>Shift</b>+click move · <b>Shift</b>+drag split · <b>RMB</b> menu · <b>2×LMB</b> open/use · drop outside the window to throw away') }),
 		kit.slot('inventory.footer'));
 	const frame = h('div', { class: 'gi-frame', 'data-tut': 'inv.window' }, head,
 		h('div', { class: 'gi-cols' }, h('section', { class: 'gi-col gi-col--gear', 'data-tut': 'inv.gear' }, gearPanel), carry, side), foot);
@@ -186,7 +187,7 @@ export function createBoard(ctx) {
 			const f = Math.max(0, Math.min(1, it.cond));
 			el.append(h('i', { class: ['gi-item__cond', f < 0.3 ? 'is-bad' : f < 0.6 ? 'is-mid' : ''], style: { '--f': f.toFixed(3) } }));
 		}
-		if (o.inner) el.append(h('span', { class: 'gi-item__inner', 'data-tip': 'Внутри предметов', text: `▤ ${o.inner}` }));
+		if (o.inner) el.append(h('span', { class: 'gi-item__inner', 'data-tip': tx('Внутри предметов', 'Items inside'), text: `▤ ${o.inner}` }));
 		if (it.quest) el.append(h('span', { class: 'gi-item__quest', text: '!' }));
 		if (has3d) icons3d.add(`i${id}`, el, { sec: it.sec, rot: !!o.rot, clip: o.clip || null });
 		else icons3d.remove(`i${id}`);
@@ -240,7 +241,7 @@ export function createBoard(ctx) {
 	}
 
 	// --------------------------------------------------------------------------------------------- the panels
-	const NAMES = { pockets: 'Карманы', lining: 'Подкладка' };
+	const NAMES = { pockets: tx('Карманы', 'Pockets'), lining: tx('Подкладка', 'Lining') };
 	function gridEl(g) {
 		let el = refs.grids.get(g.gk);
 		if (!el || el.giSpec !== `${g.cols}x${g.rows}`) {
@@ -257,10 +258,10 @@ export function createBoard(ctx) {
 		if (!p || p.giKey !== key || c.grids.some((gk, i) => p.giGrids[i] !== gridEl(res.grids.get(gk)))) {
 			const body = h('div', { class: ['gi-pouches', c.kind === 'pack' && 'gi-pouches--pack'] }, c.grids.map((gk) => gridEl(res.grids.get(gk))));
 			let title = NAMES[c.key] || '';
-			if (c.kind === 'rig') title = 'Разгрузка';
-			if (c.kind === 'pack') title = 'Рюкзак';
+			if (c.kind === 'rig') title = tx('Разгрузка', 'Chest rig');
+			if (c.kind === 'pack') title = tx('Рюкзак', 'Backpack');
 			const opened = where === 'side';
-			const tools = opened ? h('button', { type: 'button', class: 'gi-panel__x', 'data-tip': 'Закрыть', text: '✕', onclick: () => ctx.actions.toggleOpen(c.owner.id, false) }) : null;
+			const tools = opened ? h('button', { type: 'button', class: 'gi-panel__x', 'data-tip': tx('Закрыть', 'Close'), text: '✕', onclick: () => ctx.actions.toggleOpen(c.owner.id, false) }) : null;
 			p = panel(title, '', body, { class: `gi-panel--${c.kind}`, tools });
 			p.giKey = key;
 			p.giGrids = c.grids.map((gk) => gridEl(res.grids.get(gk)));
@@ -292,7 +293,7 @@ export function createBoard(ctx) {
 
 		// the header
 		const w = ctx.inv.info.weight.value ?? 0, max = ctx.inv.info.max_weight.value ?? 0;
-		weightText.textContent = `${kit.fmt.num(w, 1)} / ${kit.fmt.num(max, 0)} кг`;
+		weightText.textContent = tx(`${kit.fmt.num(w, 1)} / ${kit.fmt.num(max, 0)} кг`, `${kit.fmt.num(w, 1)} / ${kit.fmt.num(max, 0)} kg`);
 		weightFill.style.transform = `scaleX(${max ? Math.min(1, w / max) : 0})`;
 		weightFill.parentNode.classList.toggle('is-over', max > 0 && w > max);
 		money.textContent = kit.fmt.money(ctx.inv.info.money.value ?? 0);
@@ -308,7 +309,7 @@ export function createBoard(ctx) {
 			beltRow.replaceChildren();
 			refs.belt = res.belt.map((_, i) => h('div', { class: 'gi-belt__slot', dataset: { belt: i } }));
 			beltRow.append(...refs.belt);
-			if (!refs.belt.length) beltRow.append(h('span', { class: 'gi-belt__none', text: 'нет — у брони нет контейнеров' }));
+			if (!refs.belt.length) beltRow.append(h('span', { class: 'gi-belt__none', text: tx('нет — у брони нет контейнеров', 'none: this armor has no containers') }));
 		}
 		res.belt.forEach((it, i) => {
 			const box = refs.belt[i];
@@ -329,7 +330,7 @@ export function createBoard(ctx) {
 				q.querySelector('img')?.remove();
 				q.classList.toggle('is-full', !!sec);
 				q.classList.toggle('is-out', !!sec && !n);
-				q.dataset.tip = sec ? `${any ? any.name : sec}${n ? '' : ' — нет в рюкзаке'}` : 'Пусто: перетащите сюда расходник';
+				q.dataset.tip = sec ? tx(`${any ? any.name : sec}${n ? '' : ' — нет в рюкзаке'}`, `${any ? any.name : sec}${n ? '' : ' (none in the backpack)'}`) : tx('Пусто: перетащите сюда расходник', 'Empty: drag a consumable here');
 				if (sec) {
 					const img = iconImg(any || { sec, w: 1, h: 1 }, CELL * 0.86, CELL * 0.86, false);
 					if (img) q.prepend(img);
@@ -350,8 +351,8 @@ export function createBoard(ctx) {
 			if (carryList[0]) row.append(containerPanel(res, carryList[0], 'carry'));
 			if (carryList[1]) row.append(containerPanel(res, carryList[1], 'carry'));
 			carry.replaceChildren(row,
-				rig ? containerPanel(res, rig, 'carry') : placeholder(outfit ? 'У этой брони нет подсумков' : 'Разгрузка: наденьте броню', 'gi-panel--rig'),
-				bp ? containerPanel(res, bp, 'carry') : placeholder('Рюкзака нет: перетащите рюкзак в слот «Рюкзак»', 'gi-panel--pack'));
+				rig ? containerPanel(res, rig, 'carry') : placeholder(outfit ? tx('У этой брони нет подсумков', 'This armor has no pouches') : tx('Разгрузка: наденьте броню', 'Chest rig: put on armor'), 'gi-panel--rig'),
+				bp ? containerPanel(res, bp, 'carry') : placeholder(tx('Рюкзака нет: перетащите рюкзак в слот «Рюкзак»', 'No backpack: drag one to the "Backpack" slot'), 'gi-panel--pack'));
 			const ph = carry.querySelector('.gi-panel--pack.gi-panel--empty');
 			if (ph) ph.dataset.tut = 'inv.backpack';
 		}
@@ -431,7 +432,7 @@ export function createBoard(ctx) {
 			if (b && !list.some((e) => e.id === b.id)) list.unshift({ id: b.id, name: b.name, kind: b.kind });
 			nearTabs.replaceChildren(...list.map((e) => h('button', {
 				type: 'button', class: ['gi-near__tab', b && b.id === e.id && 'is-on', `gi-near__tab--${e.kind}`],
-				text: e.name, 'data-tip': e.dist != null ? `${e.dist} м` : undefined,
+				text: e.name, 'data-tip': e.dist != null ? tx(`${e.dist} м`, `${e.dist} m`) : undefined,
 				onclick: () => ctx.openBox(e),
 			})));
 			nearTabs.hidden = list.length < 2 && !!b;
@@ -440,7 +441,7 @@ export function createBoard(ctx) {
 		boxPanel.classList.toggle('is-empty', !b);
 		const bres = b && b.res;
 		boxNote.hidden = !!bres;
-		boxNote.textContent = b ? 'Открывается…' : ctx.near.length ? 'Выберите контейнер' : 'Рядом ничего нет: подойдите к тайнику, ящику или телу (до 3 м) и откройте окно.';
+		boxNote.textContent = b ? tx('Открывается…', 'Opening…') : ctx.near.length ? tx('Выберите контейнер', 'Choose a container') : tx('Рядом ничего нет: подойдите к тайнику, ящику или телу (до 3 м) и откройте окно.', 'Nothing nearby: come up to a stash, a box or a body (within 3 m) and open the window.');
 		if (!bres) {
 			if (boxSig) { boxSig = ''; boxGrids.replaceChildren(); }
 			boxLoose.hidden = true;
@@ -474,9 +475,9 @@ export function createBoard(ctx) {
 	function overflowPanel() {
 		const og = h('div', { class: 'gi-grid gi-grid--over', dataset: { gk: 'over' } });
 		refs.overGrid = og;
-		const p = panel('Без места', '', og, { class: 'gi-panel--over' });
+		const p = panel(tx('Без места', 'No room'), '', og, { class: 'gi-panel--over' });
 		p.dataset.tut = 'inv.over';
-		p.querySelector('.gi-panel__body').prepend(h('div', { class: 'gi-over__note', text: 'Не поместилось в контейнеры. Вес считается; разложите вещи или выбросьте лишнее.' }));
+		p.querySelector('.gi-panel__body').prepend(h('div', { class: 'gi-over__note', text: tx('Не поместилось в контейнеры. Вес считается; разложите вещи или выбросьте лишнее.', 'Did not fit into the containers. The weight counts; rearrange your things or drop some.') }));
 		return p;
 	}
 
@@ -499,7 +500,7 @@ export function createBoard(ctx) {
 		detText.replaceChildren();
 		details.classList.toggle('is-empty', !it);
 		if (!it) {
-			detText.append(h('div', { class: 'gi-inspect__hint', text: 'Щёлкните предмет, чтобы осмотреть его.' }));
+			detText.append(h('div', { class: 'gi-inspect__hint', text: tx('Щёлкните предмет, чтобы осмотреть его.', 'Click an item to look at it.') }));
 			return;
 		}
 		const boxW = 4 * CELL, boxH = 3 * CELL;
@@ -519,24 +520,24 @@ export function createBoard(ctx) {
 		const n = 1 + members.length;
 		const inf = ctx.infoOf(it);
 		const rows = [
-			['Размер', `${it.w || 1}×${it.h || 1}`],
-			['Вес', n > 1 ? `${kit.fmt.num((it.weight || 0) * n, 2)} кг (×${n})` : `${kit.fmt.num(it.weight || 0, 2)} кг`],
-			it.cost != null && ['Цена', kit.fmt.money(n > 1 ? it.cost * n : it.cost)],
-			it.cat === 'ammo' && it.count != null && ['Патронов', inf.box ? `${it.count} / ${inf.box}` : it.count],
-			it.uses != null && ['Использований', it.max_uses ? `${it.uses} / ${it.max_uses}` : it.uses],
-			it.mag && ['Магазин', `${it.mag.n} / ${it.mag.max}`],
-			it.upg && ['Улучшений', it.upg],
-			w.kind === 'grid' && ['Лежит', placeName(res, w.gk)],
-			w.kind === 'slot' && ['Надето', 'в слоте'],
-			w.kind === 'belt' && ['Надето', 'на поясе'],
-			w.kind === 'over' && ['Лежит', 'без места'],
+			[tx('Размер', 'Size'), `${it.w || 1}×${it.h || 1}`],
+			[tx('Вес', 'Weight'), n > 1 ? tx(`${kit.fmt.num((it.weight || 0) * n, 2)} кг (×${n})`, `${kit.fmt.num((it.weight || 0) * n, 2)} kg (×${n})`) : tx(`${kit.fmt.num(it.weight || 0, 2)} кг`, `${kit.fmt.num(it.weight || 0, 2)} kg`)],
+			it.cost != null && [tx('Цена', 'Price'), kit.fmt.money(n > 1 ? it.cost * n : it.cost)],
+			it.cat === 'ammo' && it.count != null && [tx('Патронов', 'Rounds'), inf.box ? `${it.count} / ${inf.box}` : it.count],
+			it.uses != null && [tx('Использований', 'Uses'), it.max_uses ? `${it.uses} / ${it.max_uses}` : it.uses],
+			it.mag && [tx('Магазин', 'Magazine'), `${it.mag.n} / ${it.mag.max}`],
+			it.upg && [tx('Улучшений', 'Upgrades'), it.upg],
+			w.kind === 'grid' && [tx('Лежит', 'Location'), placeName(res, w.gk)],
+			w.kind === 'slot' && [tx('Надето', 'Worn'), tx('в слоте', 'in a slot')],
+			w.kind === 'belt' && [tx('Надето', 'Worn'), tx('на поясе', 'on the belt')],
+			w.kind === 'over' && [tx('Лежит', 'Location'), tx('без места', 'no room')],
 		].filter(Boolean);
 		const spec = res.containers.get(`pack:${it.id}`) || res.containers.get(`rig:${it.id}`);
 		if (spec) {
 			const cells = spec.grids.reduce((s, gk) => s + res.grids.get(gk).cols * res.grids.get(gk).rows, 0);
-			rows.push(['Вмещает', `${spec.grids.map((gk) => `${res.grids.get(gk).cols}×${res.grids.get(gk).rows}`).join(' + ')} (${cells} кл.)`]);
+			rows.push([tx('Вмещает', 'Holds'), tx(`${spec.grids.map((gk) => `${res.grids.get(gk).cols}×${res.grids.get(gk).rows}`).join(' + ')} (${cells} кл.)`, `${spec.grids.map((gk) => `${res.grids.get(gk).cols}×${res.grids.get(gk).rows}`).join(' + ')} (${cells} cells)`)]);
 			const inner = contentsOf(res, it.id).length;
-			if (inner) rows.push(['Внутри', `${inner} предм.`]);
+			if (inner) rows.push([tx('Внутри', 'Inside'), tx(`${inner} предм.`, `items: ${inner}`)]);
 		}
 		kit.hooks.run('inventory.itemStats', rows, { item: it });
 		const box = h('div', { class: 'gi-stats' },
@@ -546,7 +547,7 @@ export function createBoard(ctx) {
 		if (it.cond != null && it.cat !== 'ammo') {
 			const f = Math.max(0, Math.min(1, it.cond));
 			box.append(h('div', { class: 'gi-stats__cond' },
-				h('span', { text: 'Состояние' }),
+				h('span', { text: tx('Состояние', 'Condition') }),
 				h('div', { class: ['gi-stats__bar', f < 0.3 ? 'is-bad' : f < 0.6 ? 'is-mid' : ''] }, h('i', { style: { transform: `scaleX(${f})` } })),
 				h('b', { text: `${Math.round(f * 100)}%` })));
 		}
@@ -555,9 +556,9 @@ export function createBoard(ctx) {
 	function placeName(res, gk) {
 		const c = res.containers.get(gk.replace(/#\d+$/, ''));
 		if (!c) return '';
-		if (c.kind === 'box') return ctx.box ? ctx.box.name : 'контейнер';
-		if (c.kind === 'pack') return `рюкзак${c.owner ? ` «${c.owner.short || c.owner.name}»` : ''}`;
-		if (c.kind === 'rig') return `подсумок ${Number(gk.split('#')[1]) + 1}`;
+		if (c.kind === 'box') return ctx.box ? ctx.box.name : tx('контейнер', 'container');
+		if (c.kind === 'pack') return tx(`рюкзак${c.owner ? ` «${c.owner.short || c.owner.name}»` : ''}`, `backpack${c.owner ? ` "${c.owner.short || c.owner.name}"` : ''}`);
+		if (c.kind === 'rig') return tx(`подсумок ${Number(gk.split('#')[1]) + 1}`, `pouch ${Number(gk.split('#')[1]) + 1}`);
 		return (NAMES[c.key] || c.key).toLowerCase();
 	}
 

@@ -4,10 +4,11 @@
 // applies them all, Reset drops the changes of the page, Defaults / presets fill the page, Cancel asks when something
 // waits. Controls -> Key bindings: click a key, press a key or a mouse button (Esc cancels).
 import kit, { h, signal, computed, effect, ui } from '/kit/js/kit.js';
-import { t, call, mock, menuBackground, setState, keyName, ready, shown } from './common.js';
+import { t, call, mock, menuBackground, loadState, onOpen, keyName, ready, shown } from './common.js';
 import { keyOfCode, keyOfMouse } from './keys.js';
 
 await kit.boot({ page: 'menu.options', mock });
+await loadState(); // the language: the texts below are made once
 
 let tree = { tabs: [] };
 const path = signal([]);           // the ids of the nodes chosen, from the top
@@ -15,6 +16,7 @@ const pending = new Map();         // option id -> value
 const keyPending = new Map();      // "<action>:<slot>" -> key name ('' = none)
 let keysReset = false;
 let keys = null;                   // { groups }
+let keysOld = false;               // of the last time the window was open: shown at once, asked again
 const dirty = signal(0);           // bumps on every pending change
 const query = signal('');
 let capture = null;                // { action, slot, el }
@@ -138,6 +140,7 @@ function control(r, rowEl) {
 	}
 }
 
+const slides = new Map();
 function rowEl(r, trail) {
 	switch (r.type) {
 		case 'line': return h('hr', { class: 'op-line' });
@@ -145,7 +148,11 @@ function rowEl(r, trail) {
 		case 'desc': return h('div', { class: 'op-desc', text: kit.gameTextPlain(r.text || '') });
 		case 'image': return null;
 		case 'slide': {
+			// the same element each time the page is drawn: a picture asked again came some frames later
+			const key = `${r.image || ''}|${r.text || ''}`;
+			if (slides.has(key)) return slides.get(key);
 			const el = h('div', { class: 'op-slide' }, h('span', { text: kit.gameTextPlain(r.text || '') }));
+			slides.set(key, el);
 			if (r.image) {
 				const id = String(r.image);
 				const img = new Image();
@@ -204,10 +211,23 @@ function conflicts(key, self) {
 }
 
 async function renderKeys() {
-	if (!keys) {
-		rowsEl.replaceChildren(h('div', { class: 'op-hidden', text: t('loading') }));
-		try { keys = await call('options.keys'); keys.groups = arr(keys.groups).map((g) => ({ ...g, actions: arr(g.actions).map((a) => ({ ...a, keys: arr(a.keys) })) })); } catch (e) { rowsEl.replaceChildren(h('div', { class: 'op-hidden', text: t('error', e.message) })); return; }
+	if (!keys || keysOld) {
+		if (!keys) rowsEl.replaceChildren(h('div', { class: 'op-hidden', text: t('loading') }));
+		else { keysOld = false; drawKeys(); }
+		const was = JSON.stringify(keys);
+		const here = () => !!nodeAt(path.peek())?.keybinds && !query.peek().trim(); // another page may be open by now
+		try {
+			const k = await call('options.keys');
+			k.groups = arr(k.groups).map((g) => ({ ...g, actions: arr(g.actions).map((a) => ({ ...a, keys: arr(a.keys) })) }));
+			keys = k;
+			keysOld = false;
+		} catch (e) { if (here()) rowsEl.replaceChildren(h('div', { class: 'op-hidden', text: t('error', e.message) })); return; }
+		if (!here() || capture || JSON.stringify(keys) === was) return;
 	}
+	drawKeys();
+}
+
+function drawKeys() {
 	const out = [h('div', { class: 'kb-row mm-hint' }, h('span'), h('span', { text: t('primary') }), h('span', { text: t('secondary') }))];
 	for (const g of keys.groups) {
 		out.push(h('div', { class: 'kb-group', text: kit.gameTextPlain(g.label) }));
@@ -340,6 +360,9 @@ async function apply() {
 			restart = !!r?.restart;
 			vid = !!r?.vid_restart;
 			if (r?.refused?.length) console.warn('options refused', r.refused);
+			// the kept tree shows the new values at the next open, before the fresh one comes
+			const refused = new Set(arr(r?.refused));
+			for (const { node } of leaves()) for (const row of node.rows || []) if (pending.has(row.id) && !refused.has(row.id)) row.value = pending.get(row.id);
 		}
 	} catch (e) {
 		busy = false;
@@ -371,13 +394,19 @@ function normalize(n) {
 // in the background (a value may have changed from the console) and the page redrawn with the fresh values
 let treeLoad = null;
 let treeMs = 0;
+let treeText = '';                 // the tree as it came: the same again - nothing to draw
+let treeChanged = false;
 function loadTree() {
 	if (treeLoad) return treeLoad;
 	const t0 = performance.now();
 	treeLoad = call('options.tree', {}, 20000).then((r) => {
+		const text = JSON.stringify(r?.tabs ?? []);
+		treeChanged = text !== treeText;
+		treeMs = Math.round(performance.now() - t0);
+		if (!treeChanged) return;
+		treeText = text;
 		tree = r || { tabs: [] };
 		tree.tabs = arr(tree.tabs).map(normalize);
-		treeMs = Math.round(performance.now() - t0);
 		console.log(`options tree: ${treeMs} ms (Lua ${tree.lua_ms ?? '?'} ms)`);
 	}).catch((e) => {
 		if (!tree.tabs.length) rowsEl.replaceChildren(h('div', { class: 'op-hidden', text: t('error', e.message) }));
@@ -393,7 +422,7 @@ async function open() {
 	pending.clear();
 	keyPending.clear();
 	keysReset = false;
-	keys = null;
+	keysOld = true;
 	query.value = '';
 	dirty.value++;
 	if (tree.tabs.length) {
@@ -401,6 +430,7 @@ async function open() {
 		shown({ data_ms: 0 });
 		requestAnimationFrame(() => nav.querySelector('.kit-btn--active')?.focus());
 		await loadTree();
+		if (!treeChanged) return;
 		showTree();
 		if (!query.peek()) renderPage();
 		return;
@@ -415,4 +445,4 @@ async function open() {
 // preloaded hidden: the tree is asked right away, so the first open has it
 loadTree().then(() => { if (tree.tabs.length && !path.peek().length) showTree(); });
 
-kit.bridge.on('menu.open', (m) => { if (m.state) setState(m.state); open(); });
+onOpen(() => open());

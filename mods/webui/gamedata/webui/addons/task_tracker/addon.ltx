@@ -1,14 +1,16 @@
 ; [ext:webui] task_tracker: the tasks pinned in the PDA ("Закрепить" in the list of tasks) on the HUD - title, the
 ; first line of the description, distance and direction to the target, time left; a flash when one is done or failed.
 ; A kit module for the page of the HUD addon (hud_web, page id "hud"): a widget in its slot hud.free, so it hides with
-; that HUD and is an element of its own in its layout editor (F8: move, scale, hide). No Lua of its own: reads the JS SDK (tasks.pinned), no permissions.
+; that HUD and is an element of its own in its layout editor (move, scale, hide). No Lua of its own: reads the JS SDK (tasks.pinned), no permissions.
 
 [addon]
-name        = Закреплённые задания на HUD
+name        = Pinned tasks on the HUD
+name_rus    = Закреплённые задания на HUD
 version     = 0.1
 author      = webui
 priority    = 10
 requires    = 2
-description = Задания, закреплённые в КПК (до 3), на HUD: название, этап, расстояние и направление к цели, оставшееся время. Только чтение.
+description = Tasks pinned in the PDA (up to 3) on the HUD: name, stage, distance and direction to the target, time left. Read only.
+description_rus = Задания, закреплённые в КПК (до 3), на HUD: название, этап, расстояние и направление к цели, оставшееся время. Только чтение.
 module      = main.js
 pages       = hud

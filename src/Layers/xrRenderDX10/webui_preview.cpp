@@ -142,6 +142,8 @@ namespace
 		HW.pContext->ClearRenderTargetView(g_rt->pRT, clear);
 		HW.pContext->ClearDepthStencilView(g_zb->pZRT, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
 		RCache.set_xform_view(Fidentity);
+		// the state of each shader turns the scissor off again (set_Shader): on for all of them, as dxUIRender does
+		StateManager.OverrideScissoring(true, TRUE);
 
 		for (unsigned i = 0; i < count; ++i)
 		{
@@ -170,6 +172,7 @@ namespace
 			draw_visual(static_cast<dxRender_Visual*>((IRenderVisual*)it.visual), it);
 		}
 
+		StateManager.OverrideScissoring(false, FALSE);
 		RCache.set_Scissor(nullptr);
 		RCache.set_RT(rt0, 0);
 		RCache.set_RT(rt1, 1);

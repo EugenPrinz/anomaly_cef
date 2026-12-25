@@ -26,12 +26,40 @@
    powershell -ExecutionPolicy Bypass -File tools\build_webui_cef.ps1
    ```
    Повторять после правок в `src\xrGame\ext\webui\helper\` (там JS-мост страниц `window.webui`) или смены CEF.
-3. Собрать движок (пути `shared`/`gpu` и студийное 3D-превью — только DX11; DX10 — только `cpu`, DX9 — без страниц):
+3. Собрать движок (страницы есть на DX8–DX11; пути `shared`/`gpu` — DX10 и DX11, на DX8 и DX9 — `cpu`; студийное 3D-превью — только DX11, на остальных вместо моделей иконки игры):
    ```powershell
    $msb = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
    & $msb src\engine-vs2022.sln /p:Configuration=DX11 /p:Platform=x64 /p:EnableWebUI=true /m /nologo /v:minimal
    ```
    Результат — `_build\_game\bin_dbg\AnomalyDX11.exe` (+ `.pdb`).
+
+## Быстрая сборка для тестов
+
+Для проверки правок релизная сборка не нужна: она заново генерирует код всего exe при каждой линковке (`/GL` + `/LTCG`).
+Тестовая собирается без этого, только для DX11, в свою папку `_build\dev\` и на релизную не влияет:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build_dev.ps1
+```
+
+Результат — `_build\dev\bin_dbg\AnomalyDX11.exe`. Замеры на Ryzen 5 5600G, исходники на жёстком диске:
+
+| Что изменилось | Время |
+|---|---|
+| Ничего | 6–11 с |
+| Один файл `xrGame` | 35 с |
+| Один файл `xrEngine` | 42 с |
+| Один файл рендера R4 | 106 с |
+| Всё с нуля | около 25 мин |
+
+Только проверить, что файл компилируется, без линковки (около 15 с; для других проектов — `-Project xrRender_R4` и т. п.):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build_dev.ps1 -Check src\xrGame\ext\webui\webui.cpp
+```
+
+Настройки лежат в `tools\dev_build.targets`, файлы проектов не меняются. Для выкладки и замеров FPS собирайте релизную
+сборку, как в шаге 3.
 
 ## Установка в игру
 
@@ -43,8 +71,8 @@
    ```
    `-Remove` убирает `bin\cef\` (exe тогда работает с `webui.available() == false`, родные интерфейсы на месте).
 
-Запускать нужно именно `AnomalyDX11.exe`: AVX-версия и другие стоковые exe из лаунчера не знают ни webui, ни функций
-шейдеров форка и падают на `hud_cursor.s` (`attempt to call method 'clamp'`). В лаунчере снимите галочку AVX или
+Лаунчер с галочкой AVX запускает `AnomalyDX11AVX.exe`. Соберите и его (`/p:Configuration=DX11-AVX`) или снимите галочку. Стоковые
+exe не знают ни webui, ни функций шейдеров форка и падают на `hud_cursor.s` (`attempt to call method 'clamp'`). Для отладки
 запускайте `bin\AnomalyDX11.exe -dbg` напрямую.
 
 Профиль браузера — `<игра>\webui_cache\`, **не** под `appdata\`: движок сканирует `appdata` при старте и падает на
@@ -63,3 +91,9 @@
 - `error C1902` (program database manager mismatch) — в памяти висит `mspdbsrv.exe` от другой версии MSVC. Закрыть
   другие сборки и VS, `Stop-Process -Name mspdbsrv -Force`, повторить.
 - `warning LNK4042` для `lj_vm.obj` (LuaJIT) — штатное.
+
+## Архив релиза
+
+`tools\pack_webui.ps1 -Version <версия> -Zip` собирает архив для игроков в `_build\release\`: exe, рантайм CEF с лицензиями, файлы
+`mods\webui`, список файлов для удаления. Скрипт останавливается, если в архив попал файл `gamedata\` исходного репозитория или
+демо из `mods\webui_demo`.

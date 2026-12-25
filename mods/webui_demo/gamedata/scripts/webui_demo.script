@@ -1,4 +1,8 @@
--- [ext:webui] The demo of the web views.
+-- [ext:webui] The demo of the web views and the debug keys of webui: a mod for developers, never in a release.
+-- Other scripts take "webui_demo ~= nil" for "a developer": the benches in the settings panels, the render test of the
+-- item viewer.
+--   Scroll Lock - the showcase of the kit;  Page Down - the item viewer;  F6 - the screen effects;  F8 - the layout
+--   editor of the HUD;  F10 - the enemy bars;  Shift+End - the base terminal of this level to the crosshair
 --   Home - the demo page over the whole screen: a HUD widget (clock, health, money) and, with the mouse and the
 --          keyboard taken, a panel with tabs, a text field and a list; Esc or its Close button give the input back,
 --          Home again hides it all
@@ -132,11 +136,26 @@ local function wear()
 	webui_bridge.send(WORLD, { type = "object", name = obj:name(), section = obj:section() })
 end
 
+local function held(dik)
+	local r = key_state(dik)
+	return r == true or (type(r) == "number" and r ~= 0)
+end
+
 local function on_key_press(dik)
 	if dik == DIK_keys.DIK_HOME then
 		toggle_demo()
 	elseif dik == DIK_keys.DIK_END then
-		if worn then take_off() else wear() end
+		if key_state and (held(DIK_keys.DIK_LSHIFT) or held(DIK_keys.DIK_RSHIFT)) then
+			webui_world_terminal.place_at_crosshair()
+		elseif worn then take_off() else wear() end
+	elseif dik == DIK_keys.DIK_SCROLL then
+		webui_kit.toggle_showcase()
+	elseif db.actor and main_hud_shown() then
+		if dik == DIK_keys.DIK_NEXT then webui_item_view.toggle()
+		elseif dik == DIK_keys.DIK_F6 then webui_hud_fx.settings()
+		elseif dik == DIK_keys.DIK_F8 then webui_hud_web.edit()
+		elseif dik == DIK_keys.DIK_F10 then webui_enemy_hp.settings()
+		end
 	end
 end
 

@@ -38,6 +38,8 @@ html.kit-hidden .pda { visibility: hidden; }
 .pda-caption { padding-left: calc(5 * var(--ux)); line-height: calc(27 * var(--u)); color: rgb(170, 170, 170); font-size: var(--pda-fs);
 	white-space: nowrap; overflow: hidden; }
 .pda-tabs { display: flex; }
+/* the tab bar, the battery and the clock over the tab pages (a page's frames reach up under the bar) */
+.pda-tabs, .pda-battery, .pda-clock { z-index: 2; }
 .pda-tab { position: relative; flex: none; height: 100%; font-size: var(--pda-fs); }
 .pda-tab.pda-tab--native::after { content: '↗'; font-size: 0.7em; margin-left: 0.3em; opacity: 0.6; }
 .pda-clock { display: flex; align-items: center; justify-content: center; font-size: var(--pda-fs-l); color: rgb(220, 220, 220); }
@@ -59,12 +61,15 @@ html.kit-hidden .pda { visibility: hidden; }
 /* the map */
 .pda-map { position: absolute; overflow: hidden; background: #0d0f0e; cursor: grab; contain: strict; }
 .pda-map.drag { cursor: grabbing; }
-.pda-map-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+/* no will-change here: Chromium would draw the layer once at its first scale and stretch it (x7: a blurred map, or an
+   empty one while the tiles of a 7000 x 18000 layer are missing) */
+.pda-map-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .pda-map-layer img { position: absolute; display: block; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 .pda-map-layer img.lvl { opacity: 0; transition: opacity 0.2s; }
 .pda-map-layer img.lvl.ok { opacity: 1; }
 .pda-map-layer.far img.lvl { display: none; }
-.pda-spots { position: absolute; left: 0; top: 0; will-change: transform; }
+.pda-spot.far-hide { display: none; }
+.pda-spots { position: absolute; left: 0; top: 0; }
 .pda-spot { position: absolute; contain: layout; }
 .pda-spot > i { position: absolute; background: center / 100% 100% no-repeat; pointer-events: none; }
 .pda-spot.hit { cursor: pointer; }
@@ -118,62 +123,83 @@ html.kit-hidden .pda { visibility: hidden; }
 .pda-card-sub { color: var(--pda-dim); }
 .pda-card-text { grid-column: 1 / -1; line-height: 1.35; }
 
-/* the other tabs: a common panel (ui_icons_PDA_dialog) */
-.pda-panel { position: absolute; display: flex; flex-direction: column; }
-.pda-panel > .pda-f9 { position: absolute; inset: 0; z-index: -1; }
-.pda-panel-head { flex: none; padding: calc(14 * var(--u)) calc(14 * var(--ux)) calc(6 * var(--u)); color: rgba(150, 150, 150, 0.9); }
-.pda-panel-body { flex: 1; min-height: 0; overflow: auto; padding: calc(4 * var(--u)) calc(14 * var(--ux)) calc(14 * var(--u)); }
+/* the other tabs: the frames, lines and texts of their native XML */
+.pda-frame > .pda-f9 { position: absolute; inset: 0; }
+.pda-frame, .pda-deco { pointer-events: none; }
+.pda-text { white-space: nowrap; line-height: 1.15; color: rgb(220, 220, 220); font-size: var(--pda-fs-l); pointer-events: none; }
+.pda-caption-c { text-align: center; color: rgb(170, 170, 170); font-size: var(--pda-fs-l); }
+.pda-label { color: rgb(170, 170, 170); font-size: var(--pda-fs); }
 .pda-empty { color: var(--pda-dim); padding: 1em 0; }
-.pda-native-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--pda-dim); }
+.pda-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.pda-scroll.pda-dragging { cursor: grabbing; }
+.pda-scroll::-webkit-scrollbar { width: calc(13 * var(--ux)); }
+.pda-tip { line-height: 1.3; font-size: var(--pda-fs); color: rgb(150, 150, 150); }
 
-/* the other tabs */
-.pda-panel > .pda-f9:first-child { position: absolute; inset: 0; z-index: -1; }
-.pda-panel { z-index: 0; }
-.pda-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.pda-portrait { width: 100%; height: 100%; background: center / 100% 100% no-repeat; }
-.pda-portrait.small { width: calc(48 * var(--u)); height: calc(48 * var(--u)); flex: none; }
-.pda-list { overflow-y: auto; min-height: 0; flex: 1; padding: 6px 8px; }
-.pda-ach, .pda-top, .pda-card-npc { display: flex; gap: 10px; align-items: flex-start; padding: 5px 4px; }
-.pda-top.me { background: rgba(242, 231, 11, 0.07); }
-.pda-ach-icon { width: calc(56 * var(--u)); height: calc(70 * var(--u)); flex: none; background: center / 100% 100% no-repeat; }
-.pda-ach-name { color: rgb(210, 210, 210); font-size: var(--pda-fs-l); }
-.pda-ach-desc { color: rgb(150, 150, 150); line-height: 1.3; }
+/* the check boxes (ui_inGame2_checkbox) and their texts */
+.pda-check.on { background-image: var(--b-t); }
+.pda-check.on:hover { background-image: var(--b-t); }
+.pda-check-text { display: flex; align-items: flex-start; color: rgb(170, 170, 170); font-size: var(--pda-fs); white-space: nowrap; cursor: pointer; }
 
-.pda-rk-top { position: absolute; left: calc(28 * var(--ux)); top: calc(50 * var(--u)); right: calc(14 * var(--ux)); bottom: calc(10 * var(--u)); display: flex; gap: calc(16 * var(--ux)); }
-.pda-rk-actor { position: relative; width: calc(135 * var(--ux)); flex: none; display: flex; flex-direction: column; padding: 3px; box-sizing: border-box; }
-.pda-rk-actor > .pda-f9 { position: absolute; inset: 0; }
-.pda-rk-actor > .pda-portrait { flex: 1; }
-.pda-rk-name { text-align: center; color: rgb(220, 200, 150); padding: 3px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pda-rk-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.pda-rk-info { display: flex; gap: 24px; color: rgb(220, 220, 220); font-size: var(--pda-fs-l); }
-.pda-rk-stats { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: min-content; gap: 2px 18px; align-content: start; }
-.pda-rk-stat { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); padding: 2px 0; }
-.pda-rk-cap { color: rgb(160, 160, 160); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pda-rk-stat > b { color: rgb(230, 200, 120); font-weight: normal; white-space: nowrap; }
-.pda-rk-caps { position: absolute; left: calc(14 * var(--ux)); right: calc(14 * var(--ux)); top: calc(15 * var(--u)); height: calc(23 * var(--u));
-	display: grid; grid-template-columns: 403fr 319fr; gap: calc(14 * var(--ux)); align-items: center; color: rgb(200, 200, 200); }
-.pda-rk-caps > span { padding-left: 10px; }
-.pda-rk-bottom { position: absolute; left: calc(14 * var(--ux)); right: calc(14 * var(--ux)); top: calc(49 * var(--u)); bottom: calc(12 * var(--u));
-	display: grid; grid-template-columns: 403fr 319fr; gap: calc(14 * var(--ux)); }
-.pda-rk-box { position: relative; display: flex; flex-direction: column; min-height: 0; }
-.pda-rk-box > .pda-f9 { position: absolute; inset: 0; z-index: -1; }
-.pda-rk-me { flex: none; border-top: 1px solid rgba(255, 255, 255, 0.12); padding: 0 8px; }
+/* statistics */
+.pda-stat { white-space: nowrap; font-size: var(--pda-fs-l); }
+.pda-stat-cap { color: rgb(220, 220, 220); }
+.pda-stat-val { color: rgb(170, 170, 170); margin-left: calc(5 * var(--ux)); }
+.pda-ach { position: relative; min-height: calc(127 * var(--u)); }
+.pda-ach-icon { position: absolute; left: calc(2 * var(--ux)); top: calc(3 * var(--u)); width: calc(97 * var(--ux)); height: calc(121 * var(--u)); background: center / 100% 100% no-repeat; }
+.pda-ach-name { margin-left: calc(106 * var(--ux)); padding-top: calc(3 * var(--u)); color: rgb(200, 200, 200); font-size: var(--pda-fs-l); width: calc(256 * var(--ux)); }
+.pda-ach-desc { margin-left: calc(106 * var(--ux)); color: rgb(150, 150, 150); font-size: var(--pda-fs); width: calc(256 * var(--ux)); line-height: 1.25; padding-bottom: calc(30 * var(--u)); }
+.pda-top { position: relative; min-height: calc(80 * var(--u)); }
+.pda-top-icon { position: absolute; left: calc(5 * var(--ux)); top: calc(3 * var(--u)); width: calc(64 * var(--ux)); height: calc(64 * var(--u)); background: center / cover no-repeat; }
+.pda-top-name { margin-left: calc(75 * var(--ux)); padding-top: calc(3 * var(--u)); color: rgb(200, 200, 200); font-size: var(--pda-fs-l); white-space: nowrap; overflow: hidden; }
+.pda-top-desc { margin-left: calc(75 * var(--ux)); color: rgb(150, 150, 150); font-size: var(--pda-fs); line-height: 1.25; padding-bottom: calc(8 * var(--u)); }
 
-.pda-rel { display: grid; gap: 3px 6px; align-items: center; }
-.pda-rel-head { text-align: center; color: rgb(170, 170, 170); }
-.pda-rel-logo { display: inline-block; width: calc(34 * var(--u)); height: calc(34 * var(--u)); background: center / contain no-repeat; }
-.pda-rel-name { color: rgb(210, 210, 210); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pda-rel-cell { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(12.5 * var(--u)); }
-.pda-squad, .pda-contacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 10px; }
+/* relations */
+.pda-cell { text-align: center; overflow: visible; display: flex; justify-content: center; }
+.pda-mate { position: absolute; width: calc(120 * var(--ux)); height: calc(140 * var(--u)); }
+.pda-mate-icon { position: absolute; left: 0; top: 0; width: calc(64 * var(--ux)); height: calc(64 * var(--u)); background: center / 100% 100% no-repeat; }
+.pda-mate-lead { position: absolute; left: 0; top: 0; width: calc(8 * var(--ux)); height: calc(10 * var(--u)); background: center / 100% 100% no-repeat; pointer-events: none; }
+.pda-mate-hp { position: absolute; left: calc(50 * var(--ux)); top: calc(55 * var(--u)); font-size: calc(11 * var(--u)); pointer-events: none; }
+.pda-mate-name, .pda-mate-comm, .pda-mate-rank, .pda-mate-dist { position: absolute; left: 0; width: calc(120 * var(--ux)); white-space: nowrap; overflow: hidden; pointer-events: none; color: rgb(220, 220, 220); }
+.pda-mate-name { top: calc(65 * var(--u)); font-size: var(--pda-fs-l); }
+.pda-mate-comm { top: calc(90 * var(--u)); font-size: var(--pda-fs); }
+.pda-mate-rank { top: calc(105 * var(--u)); font-size: var(--pda-fs); }
+.pda-mate-dist { top: calc(120 * var(--u)); font-size: var(--pda-fs); }
+.pda-scroll > .pda-mate:last-child, .pda-scroll > .pda-contact:last-child { margin-bottom: calc(140 * var(--u)); }
 
-.pda-logs { display: flex; flex-direction: column; gap: 6px; }
-.pda-log { display: flex; gap: 10px; align-items: flex-start; border-bottom: 1px solid rgba(255, 255, 255, 0.06); padding: 4px 0; }
-.pda-log-icon { width: calc(83 * var(--u) * 0.7); height: calc(47 * var(--u) * 0.7); flex: none; background: center / 100% 100% no-repeat; }
-.pda-log-head { color: rgb(220, 220, 220); }
-.pda-log-time { color: rgb(140, 140, 140); margin-right: 10px; }
-.pda-log-text { color: rgb(170, 170, 170); line-height: 1.3; }
-.pda-panel--top { padding-top: calc(48 * var(--u)); }
-.pda-panel--top > .pda-rk-top { top: calc(50 * var(--u)); }
+/* contacts */
+.pda-contact { position: absolute; width: calc(150 * var(--ux)); height: calc(140 * var(--u)); }
+.pda-contact-icon { position: absolute; left: 0; top: 0; width: calc(64 * var(--ux)); height: calc(64 * var(--u)); background: center / 100% 100% no-repeat; }
+.pda-contact-line { position: absolute; left: 0; white-space: nowrap; font-size: var(--pda-fs); color: rgb(220, 220, 220); pointer-events: none; }
+.pda-contact-line > span { margin-left: 0.25em; }
+
+/* messages */
+.pda-logs-caption { color: rgb(100, 100, 100); font-size: var(--pda-fs); }
+.pda-period-cap { text-align: right; color: rgb(220, 220, 220); display: flex; align-items: center; justify-content: flex-end; }
+.pda-period { text-align: center; color: rgb(170, 170, 170); display: flex; align-items: center; justify-content: center; }
+.pda-log { position: relative; min-height: calc(30 * var(--u)); padding: calc(1 * var(--u)) 0 calc(6 * var(--u)) calc(44 * var(--ux)); }
+.pda-log-icon { position: absolute; left: 0; top: calc(2 * var(--u)); width: calc(39 * var(--ux)); height: calc(29 * var(--u)); background: center / cover no-repeat; }
+.pda-log-head { white-space: nowrap; overflow: hidden; font-size: var(--pda-fs); }
+.pda-log-date { color: #808080; margin-right: calc(5 * var(--ux)); }
+.pda-log-cap { color: #fff; }
+.pda-log-text { color: #bdbde0; font-size: var(--pda-fs); line-height: 1.2; }
+
+/* the guide */
+.pda-ency-list { padding-top: 1px; }
+.pda-ency-item { height: calc(22 * var(--u)); line-height: calc(22 * var(--u)); padding-left: calc(5 * var(--ux)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+	color: rgb(170, 170, 170); font-size: var(--pda-fs-l); cursor: pointer; }
+.pda-ency-item.white { color: rgb(250, 250, 250); }
+.pda-ency-item:hover { background: rgba(255, 255, 255, 0.06); }
+.pda-ency-item.on { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.pda-ency-text { padding: calc(6 * var(--u)) calc(14 * var(--ux)) calc(6 * var(--u)) calc(5 * var(--ux)); color: #f0d9b6; font-size: var(--pda-fs); line-height: 1.3; user-select: text; }
+.pda-ency-par { margin-bottom: calc(10 * var(--u)); }
+.pda-ency-pic { background: 0 0 / 100% 100% no-repeat; margin: calc(8 * var(--u)) 0 calc(7 * var(--u)) calc(4 * var(--ux)); max-width: 100%; }
+
+/* the radio */
+.pda-radio-blue { color: rgba(66, 157, 195, 0.61); font-size: var(--pda-fs); display: flex; align-items: center; }
+.pda-radio-blue.c { justify-content: center; }
+.pda-radio-blue.big { font-size: var(--pda-fs-l); }
+.pda-radio-blue.blink { animation: pda-blink 2.4s ease-in-out infinite; }
+.pda-radio-gray { color: rgba(140, 140, 140, 0.61); font-size: var(--pda-fs); display: flex; align-items: center; }
 
 .pda-pin { appearance: none; border: 0; background: transparent; color: rgb(110, 110, 110); font: inherit; font-size: calc(17 * var(--u));
 	width: calc(18 * var(--ux)); flex: none; cursor: pointer; padding: 0; line-height: 1; transform: rotate(45deg); }

@@ -1,11 +1,14 @@
 ; [ext:webui] hud_fx: HUD screen effects (damage, bleeding, radiation, psy, stamina, emission, rain on the visor) as
 ; WebGL2 shaders on a transparent full-screen canvas - a TEST of what shaders and full-screen animation cost in webui.
 ; The HUD widget below is opened by the engine in a level; scripts\webui_hud_fx.script feeds it the state of the actor,
-; shows it only with the game's HUD and sleeps it when no effect runs. F6 in a level: the settings (and the bench).
+; shows it only with the game's HUD and sleeps it when no effect runs. The addons manager opens the settings (in a level).
 ; See README.md.
 
 [addon]
-name        = HUD effects (shader test)
+name        = Screen effects
+name_rus    = Эффекты на экране
+description = Wounds, bleeding, radiation, psi, fatigue, emissions and rain on the screen.
+description_rus = Раны, кровотечение, радиация, пси, усталость, выброс и капли дождя на экране.
 version     = 0.1
 author      = webui
 priority    = 0

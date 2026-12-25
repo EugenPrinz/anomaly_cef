@@ -16,7 +16,6 @@
 --     From Lua: webui_hud_fx.bench_start() / webui_hud_fx.bench_stop(); webui_hud_fx.settings() - the panel.
 
 local VIEW = "hud_fx"        -- the view of the widget (addon.ltx [hud]); also the addon folder
-local PANEL_KEY = "DIK_F6"   -- F6 is free in Anomaly's default binds (F5 quick save, F7 custom17, F8 hud_web editor)
 local STATE_MS = 50          -- the state at most 20 times a second (only when it changed)
 local HIT_GAP_MS = 150       -- one kind of hit at most this often (anomaly ticks, fire: hits every frame)
 
@@ -188,7 +187,7 @@ local function set_panel(on)
 		return
 	end
 	panel = on
-	send({ type = "hud_fx.panel", on = on })
+	send({ type = "hud_fx.panel", on = on, dev = webui_demo ~= nil })
 	next_vis = 0
 	if on then
 		set_shown(true)
@@ -439,11 +438,6 @@ local function on_event(kind)
 	end
 end
 
-local function on_key_press(dik)
-	if not enabled then return end
-	if dik == DIK_keys[PANEL_KEY] and db.actor and not bench and main_hud_shown and main_hud_shown() then set_panel(not panel) end
-end
-
 function on_game_start()
 	if not webui then return end -- an engine without webui
 	webui_bridge.on(VIEW, on_message)
@@ -455,7 +449,7 @@ function on_game_start()
 	RegisterScriptCallback("actor_on_hit_callback", on_hit)
 	RegisterScriptCallback("GUI_on_show", function() next_vis = 0 end)
 	RegisterScriptCallback("GUI_on_hide", function() next_vis = 0 end)
-	RegisterScriptCallback("on_key_press", on_key_press)
+	if webui_kit_addons and webui_kit_addons.register_settings then webui_kit_addons.register_settings("hud_fx", settings) end
 	-- the registry changed (an addon switched: view "", data '{"hud_fx":false,...}'; or webui_reload)
 	if webui_bridge.ensure_callbacks then webui_bridge.ensure_callbacks() end
 	RegisterScriptCallback("on_webui_event", function(view, kind, data)

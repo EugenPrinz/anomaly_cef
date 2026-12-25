@@ -4,6 +4,7 @@
 //   item.params(item, keys) ltx values of THIS item with its upgrades (utils_item.get_wpn_param / get_param)
 // An older kit without them: ini.r_float of the section (no upgrades, no condition) and no native rows.
 
+import { tx } from '/kit/js/lang.js';
 export const MAX_LIST = 4;
 
 // the ltx values read for the extra rows
@@ -12,23 +13,23 @@ const WPN_KEYS = ['hit_power', 'rpm', 'fire_dispersion_base', 'cam_dispersion', 
 const DEV_KEYS = ['af_radius'];
 
 const NATIVE_CAT = {
-	weapon: () => 'Основное',
-	outfit: (k) => (/_protection$/.test(k) ? 'Защита' : 'Снаряжение'),
-	backpack: () => 'Снаряжение',
-	artefact: () => 'Свойства',
-	booster: () => 'Действие',
+	weapon: () => tx('Основное', 'Main'),
+	outfit: (k) => (/_protection$/.test(k) ? tx('Защита', 'Protection') : tx('Снаряжение', 'Gear')),
+	backpack: () => tx('Снаряжение', 'Gear'),
+	artefact: () => tx('Свойства', 'Properties'),
+	booster: () => tx('Действие', 'Effect'),
 };
-export const CAT_ORDER = ['Основное', 'Защита', 'Свойства', 'Действие', 'Стрельба', 'Снаряжение', 'Модули', 'Общее'];
+export const CAT_ORDER = [tx('Основное', 'Main'), tx('Защита', 'Protection'), tx('Свойства', 'Properties'), tx('Действие', 'Effect'), tx('Стрельба', 'Shooting'), tx('Снаряжение', 'Gear'), tx('Модули', 'Attachments'), tx('Общее', 'General')];
 
 // the extra rows of a weapon: [key, label, unit, decimals, better]
 const WPN_ROWS = [
-	['rpm', 'Скорострельность', 'выстр/мин', 0, 1],
-	['fire_dispersion_base', 'Разброс', '°', 2, -1],
-	['cam_dispersion', 'Отдача', '°', 2, -1],
-	['cam_dispersion_inc', 'Рост отдачи', '°', 2, -1],
-	['control_inertion_factor', 'Инерция', '', 2, -1],
-	['fire_distance', 'Дальность', 'м', 0, 1],
-	['bullet_speed', 'Скорость пули', 'м/с', 0, 1],
+	['rpm', tx('Скорострельность', 'Rate of fire'), tx('выстр/мин', 'rpm'), 0, 1],
+	['fire_dispersion_base', tx('Разброс', 'Spread'), '°', 2, -1],
+	['cam_dispersion', tx('Отдача', 'Recoil'), '°', 2, -1],
+	['cam_dispersion_inc', tx('Рост отдачи', 'Recoil growth'), '°', 2, -1],
+	['control_inertion_factor', tx('Инерция', 'Inertia'), '', 2, -1],
+	['fire_distance', tx('Дальность', 'Range'), tx('м', 'm'), 0, 1],
+	['bullet_speed', tx('Скорость пули', 'Bullet speed'), tx('м/с', 'm/s'), 0, 1],
 ];
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -116,7 +117,7 @@ export function metrics(d) {
 		if (r.value == null) continue;
 		const v = nativeValue(r);
 		out.push({
-			key: `n.${r.key}`, cat: (NATIVE_CAT[group] || (() => 'Основное'))(r.key), label: r.name || r.key,
+			key: `n.${r.key}`, cat: (NATIVE_CAT[group] || (() => tx('Основное', 'Main')))(r.key), label: r.name || r.key,
 			v, text: r.text || nativeText(r, r.value), bar: r.track ? v : null, row: r,
 			better: r.sign_inverse ? -1 : 1, neg: !!r.neg,
 		});
@@ -130,34 +131,34 @@ export function metrics(d) {
 			const k = a && num(a.k_hit) != null ? a.k_hit : 1;
 			const pellets = a && num(a.buck_shot) > 1 ? a.buck_shot : 1;
 			const dmg = (hp ? hp * k : k) * pellets;
-			out.push({ key: 'w.damage', cat: 'Стрельба', label: pellets > 1 ? `Урон (×${pellets} дробин)` : 'Урон выстрела', v: dmg, text: fixed(dmg, 2), better: 1, dec: 2 });
+			out.push({ key: 'w.damage', cat: tx('Стрельба', 'Shooting'), label: pellets > 1 ? tx(`Урон (×${pellets} дробин)`, `Damage (×${pellets} pellets)`) : tx('Урон выстрела', 'Damage of a shot'), v: dmg, text: fixed(dmg, 2), better: 1, dec: 2 });
 		}
 		for (const [k, label, unit, dec, better] of WPN_ROWS) {
 			const v = num(p[k]);
 			if (v == null || (v === 0 && k !== 'cam_dispersion_inc')) continue;
-			out.push({ key: `w.${k}`, cat: 'Стрельба', label, v, text: `${fixed(v, dec)}${unit ? ` ${unit}` : ''}`, better, unit, dec });
+			out.push({ key: `w.${k}`, cat: tx('Стрельба', 'Shooting'), label, v, text: `${fixed(v, dec)}${unit ? ` ${unit}` : ''}`, better, unit, dec });
 		}
 		if (!st.rows?.some((r) => r.key === 'ammo_mag_size') && num(p.ammo_mag_size)) {
-			out.push({ key: 'n.ammo_mag_size', cat: 'Основное', label: 'Магазин', v: p.ammo_mag_size, text: String(p.ammo_mag_size), better: 1 });
+			out.push({ key: 'n.ammo_mag_size', cat: tx('Основное', 'Main'), label: tx('Магазин', 'Magazine'), v: p.ammo_mag_size, text: String(p.ammo_mag_size), better: 1 });
 		}
 		if (ammo.length) {
 			const names = ammo.map((a) => a.name || a.sec).filter(Boolean);
-			out.push({ key: 'w.ammo', cat: 'Стрельба', label: 'Патроны', v: null, text: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : ''), better: 0 });
+			out.push({ key: 'w.ammo', cat: tx('Стрельба', 'Shooting'), label: tx('Патроны', 'Ammo'), v: null, text: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : ''), better: 0 });
 		}
 		const ad = st.addons || {};
-		for (const [k, label] of [['scope', 'Прицел'], ['silencer', 'Глушитель'], ['gl', 'Подствольник']]) {
+		for (const [k, label] of [['scope', tx('Прицел', 'Scope')], ['silencer', tx('Глушитель', 'Silencer')], ['gl', tx('Подствольник', 'Grenade launcher')]]) {
 			const a = ad[k];
 			if (!a) continue;
 			const status = Number(a.status) || 0;
-			const text = a.on ? (a.name || (status === 1 ? 'встроен' : 'установлен')) : status === 2 ? 'можно поставить' : status === 1 ? 'встроен' : '—';
-			out.push({ key: `w.${k}`, cat: 'Модули', label, v: a.on ? 1 : status ? 0.5 : 0, text, better: 0 });
+			const text = a.on ? (a.name || (status === 1 ? tx('встроен', 'built in') : tx('установлен', 'installed'))) : status === 2 ? tx('можно поставить', 'can be installed') : status === 1 ? tx('встроен', 'built in') : '—';
+			out.push({ key: `w.${k}`, cat: tx('Модули', 'Attachments'), label, v: a.on ? 1 : status ? 0.5 : 0, text, better: 0 });
 		}
 	}
-	if (it.cat === 'device' && num(p.af_radius)) out.push({ key: 'd.af_radius', cat: 'Свойства', label: 'Радиус обнаружения', v: p.af_radius, text: `${fixed(p.af_radius, 1)} м`, better: 1, unit: 'м', dec: 1 });
-	if (num(it.weight) != null) out.push({ key: 'g.weight', cat: 'Общее', label: 'Вес', v: it.weight, text: `${fixed(it.weight, 2)} кг`, better: -1, unit: 'кг', dec: 2 });
-	if (num(it.cond) != null && it.cat !== 'ammo') out.push({ key: 'g.cond', cat: 'Общее', label: 'Состояние', v: it.cond, text: `${Math.round(it.cond * 100)}%`, better: 1, pct: true });
-	if (num(it.upg)) out.push({ key: 'g.upg', cat: 'Общее', label: 'Улучшений', v: it.upg, text: String(it.upg), better: 1 });
-	if (num(it.cost) != null) out.push({ key: 'g.cost', cat: 'Общее', label: 'Цена', v: it.cost, text: `${Number(it.cost).toLocaleString('ru-RU')} RU`, better: 0 });
+	if (it.cat === 'device' && num(p.af_radius)) out.push({ key: 'd.af_radius', cat: tx('Свойства', 'Properties'), label: tx('Радиус обнаружения', 'Detection radius'), v: p.af_radius, text: tx(`${fixed(p.af_radius, 1)} м`, `${fixed(p.af_radius, 1)} m`), better: 1, unit: tx('м', 'm'), dec: 1 });
+	if (num(it.weight) != null) out.push({ key: 'g.weight', cat: tx('Общее', 'General'), label: tx('Вес', 'Weight'), v: it.weight, text: tx(`${fixed(it.weight, 2)} кг`, `${fixed(it.weight, 2)} kg`), better: -1, unit: tx('кг', 'kg'), dec: 2 });
+	if (num(it.cond) != null && it.cat !== 'ammo') out.push({ key: 'g.cond', cat: tx('Общее', 'General'), label: tx('Состояние', 'Condition'), v: it.cond, text: `${Math.round(it.cond * 100)}%`, better: 1, pct: true });
+	if (num(it.upg)) out.push({ key: 'g.upg', cat: tx('Общее', 'General'), label: tx('Улучшений', 'Upgrades'), v: it.upg, text: String(it.upg), better: 1 });
+	if (num(it.cost) != null) out.push({ key: 'g.cost', cat: tx('Общее', 'General'), label: tx('Цена', 'Price'), v: it.cost, text: `${Number(it.cost).toLocaleString('ru-RU')} RU`, better: 0 });
 	return out;
 }
 
@@ -215,17 +216,17 @@ export function radarAxes(group, list) {
 	const bar = (k) => (m) => m.get(k)?.bar ?? null;
 	if (group === 'weapon') {
 		return { per, axes: [
-			{ label: 'Урон', of: bar('n.damage') },
-			{ label: 'Темп', of: bar('n.fire_rate') },
-			{ label: 'Точность', of: bar('n.accuracy') },
-			{ label: 'Управл.', of: bar('n.handling') },
-			{ label: 'Дальность', of: rel('w.fire_distance') },
-			{ label: 'Магазин', of: rel('n.ammo_mag_size') },
+			{ label: tx('Урон', 'Damage'), of: bar('n.damage') },
+			{ label: tx('Темп', 'Rate'), of: bar('n.fire_rate') },
+			{ label: tx('Точность', 'Accuracy'), of: bar('n.accuracy') },
+			{ label: tx('Управл.', 'Handling'), of: bar('n.handling') },
+			{ label: tx('Дальность', 'Range'), of: rel('w.fire_distance') },
+			{ label: tx('Магазин', 'Magazine'), of: rel('n.ammo_mag_size') },
 		] };
 	}
 	if (group === 'outfit') {
-		const keys = [['burn', 'Огонь'], ['shock', 'Электро'], ['chemical_burn', 'Химия'], ['radiation', 'Радиация'], ['telepatic', 'Пси'],
-			['strike', 'Удар'], ['wound', 'Разрыв'], ['explosion', 'Взрыв'], ['fire_wound', 'Пуля']];
+		const keys = [['burn', tx('Огонь', 'Fire')], ['shock', tx('Электро', 'Electric')], ['chemical_burn', tx('Химия', 'Chemical')], ['radiation', tx('Радиация', 'Radiation')], ['telepatic', tx('Пси', 'Psi')],
+			['strike', tx('Удар', 'Impact')], ['wound', tx('Разрыв', 'Rupture')], ['explosion', tx('Взрыв', 'Explosion')], ['fire_wound', tx('Пуля', 'Bullet')]];
 		return { per, axes: keys.map(([k, label]) => ({ label, of: bar(`n.${k}_protection`) })) };
 	}
 	return null;

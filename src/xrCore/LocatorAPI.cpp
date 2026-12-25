@@ -16,6 +16,7 @@
 #include "FS_internal.h"
 #include "stream_reader.h"
 #include "file_stream_reader.h"
+#include "fs_open_hook.h" // [ext:webui]
 
 const u32 BIG_FILE_READER_WINDOW_SIZE = 1024 * 1024;
 
@@ -1185,6 +1186,8 @@ void CLocatorAPI::file_from_archive(IReader*& R, LPCSTR fname, const file& desc)
 #endif // DEBUG
 
 	u32 ptr_offs = desc.ptr - start;
+	if (g_fs_big_reads) // [ext:webui]
+		fs_prefetch_view(ptr + ptr_offs, desc.size_compressed);
 	if (desc.size_real == desc.size_compressed)
 	{
 		R = xr_new<CPackReader>(ptr, ptr + ptr_offs, desc.size_real);
@@ -1357,10 +1360,21 @@ T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
 	}
 
 	// OK, analyse
+	LARGE_INTEGER opened_at; // [ext:webui]
+	auto* const opened = g_fs_opened;
+	if (opened)
+		QueryPerformanceCounter(&opened_at);
 	if (0xffffffff == desc->vfs)
 		file_from_cache(R, fname, sizeof(fname), *desc, source_name);
 	else
 		file_from_archive(R, fname, *desc);
+	if (opened) // [ext:webui]
+	{
+		LARGE_INTEGER t;
+		QueryPerformanceCounter(&t);
+		opened(desc->name, desc->vfs, desc->ptr, desc->vfs == 0xffffffff ? desc->size_real : desc->size_compressed,
+			   t.QuadPart - opened_at.QuadPart);
+	}
 
 #ifdef DEBUG
     if (R && m_Flags.is(flBuildCopy | flReady))

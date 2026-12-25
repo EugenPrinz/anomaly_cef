@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MonitorList.h"
+#include "XR_IOConsole.h"
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
 {
@@ -27,6 +28,21 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         if (editor())
             break;
 #endif // #ifdef INGAME_EDITOR
+
+			// the console has let the mouse go (windowed): the cursor of the system, as over any window (the arrow,
+			// the sizing arrows at the frame), not the shape it had last (the busy one of the start)
+			if (Console && Console->mouse_released())
+				return (false);
+
+			// over the picture no system cursor while the game holds the mouse, whatever the ShowCursor count is (a
+			// show more than hides - a reset, a focus change, a message box - let the Windows cursor appear over the
+			// game); the game draws its own. Out of focus the arrow, or the hidden one would stay over the window
+			if (LOWORD(lParam) == HTCLIENT)
+			{
+				extern u32 g_screenmode;
+				bool held = (psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2) ? !!b_hide_cursor : !!b_is_Active;
+				SetCursor(held ? NULL : LoadCursor(NULL, IDC_ARROW));
+			}
 
 			result = 1;
 			return (true);

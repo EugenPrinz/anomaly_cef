@@ -1,0 +1,4 @@
+@import url("browser.css");
+html, body { margin: 0; height: 100%; }
+body { display: grid; place-items: center; }
+.yt-window { width: 88vw; height: 90vh; padding: 12px; box-sizing: border-box; display: flex; }

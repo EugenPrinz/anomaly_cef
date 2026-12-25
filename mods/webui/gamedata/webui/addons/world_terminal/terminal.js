@@ -11,6 +11,9 @@
 // In mouse mode (the engine maps the real cursor onto the screen) the page gets real mouse events: the same handlers.
 // No animation runs here: a terminal nobody uses costs nothing (the browser paints only when the DOM changes).
 
+import { tx, lang } from '/kit/js/lang.js';
+
+if (lang === 'en') for (const el of document.querySelectorAll('[data-en]')) el.textContent = el.dataset.en; // the words of terminal.html
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen');
 const main = $('#main');
@@ -37,7 +40,7 @@ const state = { tab: 'jobs', board: null, sel: null, mode: 'idle' };
 function renderJobs(b) {
 	const list = b.contracts || [];
 	if (!list.length) {
-		return h('div', { class: 'empty' }, 'Контрактов нет. Загляните позже или поговорите с людьми на базе.');
+		return h('div', { class: 'empty' }, tx('Контрактов нет. Загляните позже или поговорите с людьми на базе.', 'No contracts. Come back later or talk to the people of the base.'));
 	}
 	if (!state.sel || !list.find((c) => c.id === state.sel)) state.sel = list[0].id;
 	const cur = list.find((c) => c.id === state.sel);
@@ -45,24 +48,24 @@ function renderJobs(b) {
 		onclick: () => { state.sel = c.id; render(); } },
 		h('div', { class: 't' }, c.title),
 		h('div', { class: 's' }, h('span', {}, c.giver),
-			c.taken ? h('span', { class: 'tag taken' }, 'У ВАС') : null,
-			c.story ? h('span', { class: 'tag story' }, 'СЮЖЕТ') : null)));
+			c.taken ? h('span', { class: 'tag taken' }, tx('У ВАС', 'YOURS')) : null,
+			c.story ? h('span', { class: 'tag story' }, tx('СЮЖЕТ', 'STORY')) : null)));
 	return [
 		h('div', { class: 'col jobs' }, h('div', { class: 'list' }, cards)),
 		h('div', { class: 'detail list' },
 			h('h2', {}, cur.title),
-			h('div', { class: 'who' }, 'Заказчик: ' + cur.giver),
+			h('div', { class: 'who' }, tx('Заказчик: ', 'Client: ') + cur.giver),
 			cur.descr ? h('p', {}, cur.descr) : null,
 			cur.about && cur.about !== cur.descr ? h('p', {}, cur.about) : null,
 			h('p', { class: 'note' }, cur.taken
-				? 'Контракт у вас. Отчитайтесь заказчику, когда закончите.'
-				: 'Чтобы взять контракт, поговорите с заказчиком: условия обсуждаются лично.')),
+				? tx('Контракт у вас. Отчитайтесь заказчику, когда закончите.', 'The contract is yours. Report to the client when you are done.')
+				: tx('Чтобы взять контракт, поговорите с заказчиком: условия обсуждаются лично.', 'To take the contract, talk to the client: the terms are discussed in person.'))),
 	];
 }
 
 function renderNews(b) {
 	const list = b.news || [];
-	if (!list.length) return h('div', { class: 'empty' }, 'Лента пуста: новости приходят по КПК, терминал их собирает.');
+	if (!list.length) return h('div', { class: 'empty' }, tx('Лента пуста: новости приходят по КПК, терминал их собирает.', 'The feed is empty: news comes by PDA and the terminal collects it.'));
 	return h('div', { class: 'col news' }, h('div', { class: 'list' }, list.map((n) => h('div', { class: 'item' },
 		h('div', { class: 'cap' }, n.time || n.at ? h('span', { class: 'tm' }, n.time || n.at) : null, n.caption || ''),
 		h('div', { class: 'txt' }, n.text || '')))));
@@ -75,19 +78,19 @@ function renderFactions(b) {
 		const w = Math.abs(v) / 2000 * 50;
 		const bar = h('div', { class: 'bar' }, h('div', { class: 'mid' }),
 			h('div', { class: 'v' + (v < 0 ? ' neg' : ''), style: v < 0 ? `right:50%;width:${w}%` : `left:50%;width:${w}%` }));
-		const st = { friend: 'друзья', enemy: 'враги', neutral: 'нейтрально' }[f.state] || '';
+		const st = { friend: tx('друзья', 'friends'), enemy: tx('враги', 'enemies'), neutral: tx('нейтрально', 'neutral') }[f.state] || '';
 		return h('div', { class: 'frow' }, h('div', { class: 'n' + (f.host ? ' host' : '') + (f.mine ? ' mine' : '') }, f.name),
 			bar, h('div', { class: 'st ' + f.state }, st));
 	});
 	return h('div', { class: 'col factions' }, h('div', { class: 'list' },
-		h('div', { class: 'empty', style: 'padding:0 0 8px' }, '◆ — хозяева базы. Отношение к вам: шкала от вражды до дружбы.'),
+		h('div', { class: 'empty', style: 'padding:0 0 8px' }, tx('◆ — хозяева базы. Отношение к вам: шкала от вражды до дружбы.', '◆ marks the hosts of the base. Their attitude to you: from hostility to friendship.')),
 		rows));
 }
 
 function render() {
 	const b = state.board;
 	main.replaceChildren();
-	if (!b) { main.append(h('div', { class: 'empty' }, 'Соединение…')); return; }
+	if (!b) { main.append(h('div', { class: 'empty' }, tx('Соединение…', 'Connecting…'))); return; }
 	const r = state.tab === 'news' ? renderNews(b) : state.tab === 'factions' ? renderFactions(b) : renderJobs(b);
 	main.append(...[r].flat());
 	for (const t of document.querySelectorAll('#tabs [data-tab]')) t.classList.toggle('on', t.dataset.tab === state.tab);
@@ -103,11 +106,11 @@ function renderHeader() {
 
 function renderHint() {
 	$('#hint').replaceChildren(
-		h('span', { class: 'use' }, 'Подойдите к терминалу и нажмите ', h('span', { class: 'k' }, '«Использовать»')),
-		h('span', { class: 'look' }, h('span', { class: 'k' }, 'Прицел'), ' — указатель · ', h('span', { class: 'k' }, 'ЛКМ'),
-			' — выбрать · ', h('span', { class: 'k' }, 'колесо'), ' — листать · ', h('span', { class: 'k' }, 'Использовать / Esc'),
-			' или шаг назад — выйти'),
-		h('span', { class: 'ms' }, h('span', { class: 'k' }, 'Мышь'), ' — на экране · ', h('span', { class: 'k' }, 'Esc'), ' — выйти'),
+		h('span', { class: 'use' }, tx('Подойдите к терминалу и нажмите ', 'Come up to the terminal and press '), h('span', { class: 'k' }, tx('«Использовать»', '"Use"'))),
+		h('span', { class: 'look' }, h('span', { class: 'k' }, tx('Прицел', 'Crosshair')), tx(' — указатель · ', ': pointer · '), h('span', { class: 'k' }, tx('ЛКМ', 'LMB')),
+			tx(' — выбрать · ', ': choose · '), h('span', { class: 'k' }, tx('колесо', 'wheel')), tx(' — листать · ', ': scroll · '), h('span', { class: 'k' }, tx('Использовать / Esc', 'Use / Esc')),
+			tx(' или шаг назад — выйти', ' or a step back: leave')),
+		h('span', { class: 'ms' }, h('span', { class: 'k' }, tx('Мышь', 'Mouse')), tx(' — на экране · ', ' is on the screen · '), h('span', { class: 'k' }, 'Esc'), tx(' — выйти', ': leave')),
 	);
 }
 

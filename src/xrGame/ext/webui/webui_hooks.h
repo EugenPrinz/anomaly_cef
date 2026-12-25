@@ -42,6 +42,8 @@ namespace webui
 	bool	pda_draw		();
 	bool	pda_mouse		(float x, float y, int action);
 	bool	pda_key			(int dik, int action);	// true - taken (a text field of the page has the focus)
+	// CLevel's keys (WINDOW_KEY_PRESSED, _HOLD, _RELEASED): true - it types in a text field of a page, nobody else gets it
+	bool	type_key		(int dik, int action);
 #else
 	inline void	script_register	(lua_State*)	{}
 	inline void	render_hud		()				{}
@@ -59,5 +61,6 @@ namespace webui
 	inline bool	pda_draw		()				{ return false; }
 	inline bool	pda_mouse		(float, float, int) { return false; }
 	inline bool	pda_key			(int, int)		{ return false; }
+	inline bool	type_key		(int, int)		{ return false; }
 #endif
 }

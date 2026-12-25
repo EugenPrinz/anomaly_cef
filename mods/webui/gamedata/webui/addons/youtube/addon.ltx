@@ -1,0 +1,23 @@
+; [ext:webui] youtube: YouTube and the search of Google in a window of the game. An example of the network with caution:
+; the addon names the sites, the player allows them in the question of the game, and only their pages open - no other
+; site, no sign-in, no downloads. See README.md.
+[addon]
+name        = YouTube and Google
+name_rus    = YouTube и Google
+version     = 0.3
+author      = webui
+priority    = 0
+requires    = 2
+description = YouTube, Google search and videos by a link in a window of the game and in a tab of the PDA. The game asks for the internet permission first.
+description_rus = YouTube, поиск Google и видео по ссылке в окне игры и во вкладке КПК. Игра сначала спросит разрешение на выход в интернет.
+permissions = network
+embeds      = youtube
+sites       = youtube, google
+; the tab «Браузер» of the web PDA
+module      = pda_tab.js
+pages       = pda
+
+[windows]
+youtube.main     = youtube.html
+; the button «Настроить» of the list of the addons opens the same window (there is no other way to it yet)
+youtube.settings = youtube.html

@@ -1,12 +1,13 @@
-// enemy_hp: the settings panel (F10 in the game: Lua gives the view the mouse; Esc or "Готово" gives it back).
+// enemy_hp: the settings panel (the addons manager opens it: Lua gives the view the mouse; Esc or "Готово" gives it back).
 // Plain DOM with the kit's classes (kit-panel, kit-btn, kit-check kit-toggle, kit-slider): no kit.boot needed.
 
+import { tx } from '/kit/js/lang.js';
 const MODES = [
-	['hit', 'После попадания', 'полоса появляется у того, в кого вы попали, и держится N секунд'],
-	['aim', 'Под прицелом', 'только у того, на кого смотрит прицел (и ещё 1,5 с)'],
-	['always', 'Всегда', 'у всех в радиусе, кого видно'],
+	['hit', tx('После попадания', 'After a hit'), tx('полоса появляется у того, в кого вы попали, и держится N секунд', 'a bar shows over whoever you hit and stays for N seconds')],
+	['aim', tx('Под прицелом', 'Under the crosshair'), tx('только у того, на кого смотрит прицел (и ещё 1,5 с)', 'only over the one you aim at (and 1.5 s after)')],
+	['always', tx('Всегда', 'Always'), tx('у всех в радиусе, кого видно', 'over everyone in range that you can see')],
 ];
-const WHO = [['enemy', 'Только враги'], ['all', 'Все (и нейтралы, и свои)']];
+const WHO = [['enemy', tx('Только враги', 'Enemies only')], ['all', tx('Все (и нейтралы, и свои)', 'Everyone (neutrals and friends too)')]];
 
 function el(tag, attrs = {}, ...kids) {
 	const e = document.createElement(tag);
@@ -45,42 +46,43 @@ export function createPanel(root, api) {
 	};
 	const row = (label, ctl) => el('div', { class: 'ehp-row' }, el('span', { text: label }), ctl);
 
-	const holdRow = row('Держать после попадания', slider('hold', 3, 30, 1, (v) => `${Math.round(v)} с`));
+	const holdRow = row(tx('Держать после попадания', 'Keep after a hit'), slider('hold', 3, 30, 1, (v) => tx(`${Math.round(v)} с`, `${Math.round(v)} s`)));
 	syncs.push((s) => holdRow.classList.toggle('is-off', s.mode !== 'hit'));
 	const demoArea = el('div', { class: 'ehp-demo' });
 	const perf = el('div', { class: 'ehp-perf' });
+	let benchBtn;   // for developers (mods/webui_demo is there)
 
 	root.append(el('div', { class: 'kit-panel ehp' },
-		el('div', { class: 'ehp-head' }, el('b', { text: 'Полосы здоровья врагов' }), el('span', { class: 'ehp-dim', text: 'F10 · Esc — закрыть' })),
+		el('div', { class: 'ehp-head' }, el('b', { text: tx('Полосы здоровья врагов', 'Enemy health bars') }), el('span', { class: 'ehp-dim', text: tx('Esc — закрыть', 'Esc: close') })),
 		demoArea,
-		row('Когда показывать', seg('mode', MODES)),
+		row(tx('Когда показывать', 'When to show'), seg('mode', MODES)),
 		holdRow,
-		row('Над кем', seg('who', WHO)),
-		row('Дальность', slider('dist', 10, 150, 5, (v) => `${Math.round(v)} м`)),
-		row('Полос не больше', slider('max', 1, 16, 1, (v) => `${Math.round(v)}`)),
-		row('Размер', slider('size', 60, 160, 5, (v) => `${Math.round(v * 100)}%`, 100)),
+		row(tx('Над кем', 'Over whom'), seg('who', WHO)),
+		row(tx('Дальность', 'Range'), slider('dist', 10, 150, 5, (v) => tx(`${Math.round(v)} м`, `${Math.round(v)} m`))),
+		row(tx('Полос не больше', 'Bars at most'), slider('max', 1, 16, 1, (v) => `${Math.round(v)}`)),
+		row(tx('Размер', 'Size'), slider('size', 60, 160, 5, (v) => `${Math.round(v * 100)}%`, 100)),
 		el('div', { class: 'ehp-sep' }),
 		el('div', { class: 'ehp-checks' },
-			check('mutants', 'Над мутантами'),
-			check('numbers', 'Здоровье числом, %'),
-			check('name', 'Имя / вид мутанта'),
-			check('group', 'Группировка / род мутанта'),
-			check('rank', 'Ранг сталкера'),
-			check('scaleDist', 'Меньше с расстоянием'),
-			check('meter', 'Счётчик в углу (отладка)')),
+			check('mutants', tx('Над мутантами', 'Over mutants')),
+			check('numbers', tx('Здоровье числом, %', 'Health as a number, %')),
+			check('name', tx('Имя / вид мутанта', 'Name / kind of mutant')),
+			check('group', tx('Группировка / род мутанта', 'Faction / type of mutant')),
+			check('rank', tx('Ранг сталкера', 'Rank of the stalker')),
+			check('scaleDist', tx('Меньше с расстоянием', 'Smaller with distance')),
+			check('meter', tx('Счётчик в углу (отладка)', 'A counter in the corner (debug)'))),
 		el('div', { class: 'ehp-sep' }),
 		perf,
 		el('div', { class: 'ehp-foot' },
 			el('div', { class: 'ehp-seg' },
-				el('button', { class: 'kit-btn kit-btn--sm kit-btn--ghost', text: 'По умолчанию', onclick: () => { api.reset(); sync(); } }),
-				el('button', { class: 'kit-btn kit-btn--sm kit-btn--ghost', text: 'Замер 10 с', title: 'все в радиусе (до 8) 10 секунд; итог в логе: ~ enemy_hp bench', onclick: () => api.bench() })),
-			el('button', { class: 'kit-btn kit-btn--primary', text: 'Готово', onclick: () => api.done() }))));
+				el('button', { class: 'kit-btn kit-btn--sm kit-btn--ghost', text: tx('По умолчанию', 'Defaults'), onclick: () => { api.reset(); sync(); } }),
+				benchBtn = el('button', { class: 'kit-btn kit-btn--sm kit-btn--ghost', text: tx('Замер 10 с', 'Measure 10 s'), title: tx('все в радиусе (до 8) 10 секунд; итог в логе: ~ enemy_hp bench', 'everyone in range (up to 8) for 10 seconds; the result is in the log: ~ enemy_hp bench'), onclick: () => api.bench() })),
+			el('button', { class: 'kit-btn kit-btn--primary', text: tx('Готово', 'Done'), onclick: () => api.done() }))));
 
 	function sync() { const s = api.settings(); for (const f of syncs) f(s); }
 	addEventListener('keydown', (e) => { if (!root.hidden && e.key === 'Escape') api.done(); });
 	return {
 		demoArea,
-		show(on) { root.hidden = !on; if (on) sync(); },
+		show(on, dev = false) { root.hidden = !on; benchBtn.style.display = dev ? '' : 'none'; if (on) sync(); },
 		perf(txt) { if (!root.hidden) perf.textContent = txt; },
 	};
 }

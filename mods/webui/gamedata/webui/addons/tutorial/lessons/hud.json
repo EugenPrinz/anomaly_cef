@@ -82,8 +82,8 @@
 						"en": "Done"
 					},
 					"text": {
-						"ru": "Сбросить всё — «Сбросить всё». Выйти — {kbd:F8} или {kbd:Esc} (Esc закроет и урок).",
-						"en": "\"Reset all\" resets everything. Leave with {kbd:F8} or {kbd:Esc} (Esc closes the lesson too)."
+						"ru": "Сбросить всё — «Сбросить всё». Выйти — {kbd:Esc} (он закроет и урок).",
+						"en": "\"Reset all\" resets everything. Leave with {kbd:Esc} (it closes the lesson too)."
 					}
 				}
 			],

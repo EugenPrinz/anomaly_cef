@@ -762,6 +762,22 @@ void CInput::acquire(const bool& exclusive)
 	pMouse->Acquire();
 }
 
+// the mouse only: the keyboard stays acquired as it is (a key held now is not pressed again)
+void CInput::mouse_exclusive(const bool& exclusive)
+{
+	if (!pMouse)
+		return;
+	pMouse->Unacquire();
+	pMouse->SetCooperativeLevel(
+#ifdef INGAME_EDITOR
+        Device.editor() ? Device.editor()->main_handle() :
+#endif // #ifdef INGAME_EDITOR
+		RDEVICE.m_hWnd,
+		(exclusive ? DISCL_EXCLUSIVE : DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND | DISCL_NOWINKEY
+	);
+	pMouse->Acquire();
+}
+
 void CInput::exclusive_mode(const bool& exclusive)
 {
 	g_exclusive = exclusive;

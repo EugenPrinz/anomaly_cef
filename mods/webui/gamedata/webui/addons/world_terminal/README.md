@@ -70,7 +70,7 @@ stays visible over the screen (the engine feeds the dialog the mouse only while 
 l01_escape = -212.95, -22.54, -126.20       ; x, y, z [, heading: where the screen looks, degrees]
 ```
 
-In a `-dbg` game **Shift+End** moves the terminal of the level to the point under the crosshair (the screen toward
+With the developer mod `mods/webui_demo` **Shift+End** moves the terminal of the level to the point under the crosshair (the screen toward
 the player), keeps it in the save and prints the config line into the log (`~ world_terminal: ...`). The default
 places come from tables with food on them in `configs\items\settings\dynamic_item_spawn.ltx` (the coordinates are
 real; that they are good spots is a guess — check them in the game).

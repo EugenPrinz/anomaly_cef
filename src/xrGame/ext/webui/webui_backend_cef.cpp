@@ -35,6 +35,8 @@
 #include <windows.h>
 #include <d3d11_4.h>
 #include <dxgi1_2.h>
+#include <dcomp.h>
+#include <dwmapi.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
@@ -67,6 +69,7 @@
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "dwmapi.lib")
 
 using Microsoft::WRL::ComPtr;
 
@@ -89,7 +92,31 @@ namespace
 	std::condition_variable	g_quit_cv;
 	bool					g_quit = false;
 	std::string		g_init_report;
+	// the steps of the start of CEF, ms from webui_backend::start (start_timeline: one line in the log)
+	std::mutex		g_tl_mx;
+	double			g_tl_base = 0;
+	std::string		g_tl;
+	std::atomic<bool> g_tl_painted{false};
+	std::atomic<bool> g_tl_browser{false};
+	double now_ms();
+	void timeline(const std::string& step)
+	{
+		std::lock_guard<std::mutex> lock(g_tl_mx);
+		if (!g_tl_base || g_tl.size() > 1500)
+			return;
+		g_tl += (g_tl.empty() ? "" : ", ") + step + " " + std::to_string(int(now_ms() - g_tl_base));
+	}
 	int				g_frame_rate = 60;
+	std::atomic<bool>	g_game_frames{true};	// the views made from now on paint for the frames of the game
+	std::atomic<double>	g_game_tick{0};			// the last begin_frames() of the game (ms)
+	const int		kExtRate = 240;				// the limit of CEF itself for them (it delays a picture that comes early): off
+	const double	kGameStands = 60;			// no frame of the game this long: the thread of CEF paints the views (ms)
+	const double	kHiddenStep = 250;			// a hidden page with something new paints at most this often
+	// a page that stood still asks for frames only when its script has changed something: the BeginFrame sent right after
+	// the data comes too early and is lost. The thread of CEF sends it again, until a picture comes
+	const double	kChaseStep = 2.5;
+	const int		kChases = 3;
+	std::atomic<bool>	g_chase{false};
 	std::wstring	g_content_dir;
 
 	double now_ms()
@@ -155,9 +182,14 @@ namespace
 
 	// the hosts pages may reach (the addons with the network permission; set_allowed_hosts), lower case
 	std::mutex					g_hosts_mx;
-	std::map<std::string, std::vector<std::string>>	g_addon_hosts;	// addon folder -> its hosts (network on)
-	std::map<int, std::string>	g_browser_addon;
-	std::map<std::string, std::string>	g_addon_csp;	// addon folder -> extra sources of connect-src	// browser id -> the addon of its pages (the views' locks)
+	std::map<std::string, net_rule>	g_addon_net;	// addon folder -> what it may reach
+	std::map<int, std::string>	g_browser_addon;	// browser id -> the addon of its pages (the views' locks)
+	// the player of YouTube without its cookies: the only page of another site that opens, in a frame. The processes of
+	// the pages have no sandbox of the system yet (no_sandbox), so no other site may run its scripts here
+	const char* const			kYoutubeFrame = "https://www.youtube-nocookie.com/embed/";
+	// what the player itself loads (no ads, no sign-in: those hosts are not here)
+	const char* const			kYoutubeHosts[] = {"youtube-nocookie.com", "youtube.com", "ytimg.com", "googlevideo.com",
+												   "ggpht.com", "fonts.gstatic.com", "jnn-pa.googleapis.com"};
 	bool						g_devtools = false;		// DevTools may open (-dbg): their requests pass
 
 	std::string host_of_url(const std::string& url)
@@ -171,18 +203,115 @@ namespace
 		return h;
 	}
 
-	// a host the pages of this addon may reach (its own list only)
+	// the host itself or a name under it
+	bool host_is(const std::string& host, const std::string& h)
+	{
+		return host == h || (host.size() > h.size() && host.compare(host.size() - h.size(), h.size(), h) == 0 &&
+							 host[host.size() - h.size() - 1] == '.');
+	}
+
+	// a host the views of this addon may ask for (its own list only, while the player allows it). The page itself gets to
+	// the hosts of the player of YouTube by no way: they are not in its connect-src (csp_for)
 	bool host_allowed(const std::string& host, const std::string& addon)
 	{
 		std::lock_guard<std::mutex> lock(g_hosts_mx);
-		auto it = g_addon_hosts.find(addon);
-		if (addon.empty() || it == g_addon_hosts.end())
+		auto it = g_addon_net.find(addon);
+		if (addon.empty() || it == g_addon_net.end() || !it->second.on)
 			return false;
-		for (const std::string& h : it->second)
-			if (host == h || (host.size() > h.size() && host.compare(host.size() - h.size(), h.size(), h) == 0 &&
-							  host[host.size() - h.size() - 1] == '.'))
+		for (const std::string& h : it->second.hosts)
+			if (host_is(host, h))
 				return true;
+		if (it->second.youtube)
+			for (const char* h : kYoutubeHosts)
+				if (host_is(host, h))
+					return true;
 		return false;
+	}
+
+	// a page of another site in a frame of this addon: the player of YouTube only
+	bool frame_allowed(const std::string& url, const std::string& addon)
+	{
+		std::lock_guard<std::mutex> lock(g_hosts_mx);
+		auto it = g_addon_net.find(addon);
+		return !addon.empty() && it != g_addon_net.end() && it->second.on && it->second.youtube &&
+			   url.compare(0, strlen(kYoutubeFrame), kYoutubeFrame) == 0;
+	}
+
+	// --- the whole sites (create_site). pages - the hosts a window may stand on, exactly these: no sign-in
+	// (accounts.google.com), nothing with pages of anybody (sites.google.com, docs.google.com). hosts - what those pages
+	// load (a host or a name under it); the ads and the trackers of others are not here
+	struct site_def
+	{
+		const char*					id;
+		const char*					home;
+		const char*					search;
+		std::vector<const char*>	pages, hosts;
+	};
+	// a page of the net is open (a site, a page of an addon with the player of YouTube in a frame): the page processes that
+	// start now go without disable-frame-rate-limit. With it the main thread of a page that plays a video gets no frame
+	// any more after some seconds (requestAnimationFrame stops, clicks do nothing, the video itself goes on); without it
+	// the first picture of our own pages after a pause takes 25 ms, not 11 - so they keep it
+	std::atomic<bool>			g_foreign{false};
+
+	const site_def kSites[] = {
+		{"youtube", "https://www.youtube.com/", "https://www.youtube.com/results?search_query=",
+		 {"www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be", "consent.youtube.com"},
+		 {"youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "googlevideo.com", "ggpht.com",
+		  "googleusercontent.com", "gstatic.com", "fonts.googleapis.com", "jnn-pa.googleapis.com",
+		  "youtubei.googleapis.com", "www.google.com"}},
+		{"google", "https://www.google.com/", "https://www.google.com/search?q=",
+		 {"www.google.com", "google.com", "consent.google.com"},
+		 {"google.com", "gstatic.com", "googleusercontent.com", "fonts.googleapis.com", "ggpht.com", "ytimg.com"}},
+	};
+	std::map<int, std::string>	g_browser_site;	// browser id of a site view -> its addon (g_hosts_mx)
+
+	const site_def* find_site(const std::string& id)
+	{
+		for (const site_def& s : kSites)
+			if (id == s.id)
+				return &s;
+		return nullptr;
+	}
+
+	bool is_https(const std::string& url) { return !_strnicmp(url.c_str(), "https://", 8); }
+
+	// page: the window may stand on it; else: a page of the allowed sites may load it
+	bool site_allowed(const std::string& url, const std::string& addon, bool page)
+	{
+		const std::string host = is_https(url) ? host_of_url(url) : std::string();
+		if (host.empty() || addon.empty())
+			return false;
+		std::lock_guard<std::mutex> lock(g_hosts_mx);
+		auto it = g_addon_net.find(addon);
+		if (it == g_addon_net.end() || !it->second.on)
+			return false;
+		for (const std::string& id : it->second.sites)
+			if (const site_def* s = find_site(id))
+				for (const char* h : page ? s->pages : s->hosts)
+					if (page ? host == h : host_is(host, h))
+						return true;
+		return false;
+	}
+
+	std::string addon_of_site(CefRefPtr<CefBrowser> browser)
+	{
+		if (!browser)
+			return std::string();
+		std::lock_guard<std::mutex> lock(g_hosts_mx);
+		auto it = g_browser_site.find(browser->GetIdentifier());
+		return it == g_browser_site.end() ? std::string() : it->second;
+	}
+
+	std::string site_url(const site_def& s, const std::string& query)
+	{
+		if (query.empty())
+			return s.home;
+		if (!strcmp(s.id, "youtube") && query.size() == 13 && !query.compare(0, 2, "v=") &&
+			std::all_of(query.begin() + 2, query.end(), [](unsigned char c) { return c < 128 && (isalnum(c) || c == '-' || c == '_'); }))
+			return std::string(s.home) + "watch?" + query;
+		CefString q;
+		q.FromString(query);
+		return s.search + CefURIEncode(q, true).ToString();
 	}
 
 	std::string addon_of_browser(CefRefPtr<CefBrowser> browser)
@@ -334,11 +463,139 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		ComPtr<ID3D11Buffer>		cb;
 		ComPtr<ID3D11Texture2D>		staging;	// 1x1, the frame tag of a gpu frame
 		bool						compose = false;	// the shaders are there: paint_gpu works
+		bool						plain = false;		// the shared textures have no keyed mutex (config::plain_shared)
+		ComPtr<ID3D11Query>			done;				// plain: the GPU has drawn the frame
 		std::mutex					mx;			// the context (the UI thread of CEF only, but to be sure)
 	};
 	gpu_device g_gpu;
 	bool g_has_device = false;
+
+	// the layer over the window of the game (screen_open). All of it under g_gpu.mx
+	struct screen_layer
+	{
+		ComPtr<IDCompositionDevice>	dev;
+		ComPtr<IDCompositionTarget>	target;		// of hwnd, kept: a window has one of them
+		ComPtr<IDCompositionVisual>	visual;
+		ComPtr<IDXGISwapChain1>		chain;
+		HWND						hwnd = nullptr;
+		const void*					owner = nullptr;	// the view, nullptr - closed
+		int							w = 0, h = 0;
+		double						last = 0;
+		screen_info					info;
+
+		bool open(HWND wnd, const void* view)
+		{
+			if (!g_gpu.dev)
+				return false;
+			if (!dev)
+			{
+				typedef HRESULT(WINAPI * create_t)(IDXGIDevice*, REFIID, void**);
+				const HMODULE m = LoadLibraryW(L"dcomp.dll"); // Windows 8+
+				const auto create = m ? reinterpret_cast<create_t>(GetProcAddress(m, "DCompositionCreateDevice")) : nullptr;
+				ComPtr<IDXGIDevice> dx;
+				if (!create || FAILED(g_gpu.dev.As(&dx)) || FAILED(create(dx.Get(), IID_PPV_ARGS(&dev))))
+				{
+					dev.Reset();
+					return false;
+				}
+			}
+			if (!target || hwnd != wnd)
+			{
+				target.Reset();
+				visual.Reset();
+				if (FAILED(dev->CreateTargetForHwnd(wnd, TRUE, &target)) || FAILED(dev->CreateVisual(&visual)))
+				{
+					target.Reset();
+					return false;
+				}
+				hwnd = wnd;
+			}
+			owner = view;
+			last = 0;
+			info = screen_info();
+			return true;
+		}
+		bool make_chain(int width, int height)
+		{
+			chain.Reset();
+			ComPtr<IDXGIDevice> dx;
+			ComPtr<IDXGIAdapter> adapter;
+			ComPtr<IDXGIFactory2> factory;
+			if (FAILED(g_gpu.dev.As(&dx)) || FAILED(dx->GetAdapter(&adapter)) || FAILED(adapter->GetParent(IID_PPV_ARGS(&factory))))
+				return false;
+			DXGI_SWAP_CHAIN_DESC1 d = {};
+			d.Width = UINT(width);
+			d.Height = UINT(height);
+			d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+			d.SampleDesc.Count = 1;
+			d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+			d.BufferCount = 2;
+			d.Scaling = DXGI_SCALING_STRETCH;
+			d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+			d.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED; // as CEF paints
+			if (FAILED(factory->CreateSwapChainForComposition(g_gpu.dev.Get(), &d, nullptr, &chain)))
+				return false;
+			w = width;
+			h = height;
+			RECT r = {};
+			GetClientRect(hwnd, &r);
+			D2D_MATRIX_3X2_F m = {};
+			m._11 = r.right > 0 ? float(r.right) / float(w) : 1.f;
+			m._22 = r.bottom > 0 ? float(r.bottom) / float(h) : 1.f;
+			visual->SetTransform(m);
+			return SUCCEEDED(visual->SetContent(chain.Get()));
+		}
+		void show(ID3D11Texture2D* picture, int width, int height, double t)
+		{
+			if (!owner || !picture || ((!chain || w != width || h != height) && !make_chain(width, height)))
+				return;
+			ComPtr<ID3D11Texture2D> back;
+			if (FAILED(chain->GetBuffer(0, IID_PPV_ARGS(&back))))
+				return;
+			g_gpu.ctx->CopyResource(back.Get(), picture);
+			back.Reset();
+			if (FAILED(chain->Present(0, 0)))
+			{
+				close(); // a lost device: the game shows the loading screen itself
+				return;
+			}
+			if (!info.shown)
+			{
+				target->SetRoot(visual.Get());
+				dev->Commit();
+				info.shown = true;
+			}
+			if (last)
+			{
+				info.gap_max = std::max(info.gap_max, t - last);
+				info.late += t - last > 50.0;
+			}
+			last = t;
+			++info.frames;
+		}
+		void close()
+		{
+			owner = nullptr;
+			info.shown = false;
+			if (target)
+			{
+				target->SetRoot(nullptr);
+				visual->SetContent(nullptr);
+				dev->Commit();
+			}
+			chain.Reset();
+		}
+	};
+	screen_layer g_screen;
+	// its clock: a frame of the page for each frame of the display
+	std::thread			g_screen_clock;
+	std::atomic<bool>	g_screen_on{false};
 	std::string g_gpu_error;
+	std::string	g_adapter_luid;					// "high,low" of the adapter of the game, for the GPU process of CEF
+	std::atomic<int>	g_open_failed{0};		// textures of CEF that did not open on the device of the game's adapter
+	std::atomic<bool>	g_opened{false};		// one did
+	std::atomic<bool>	g_gpu_lost{false};		// so CEF paints on another video card: the pages go by the CPU
+	constexpr int		kOpenFailedMax = 3;
 
 	bool create_device(const config& cfg)
 	{
@@ -389,6 +646,31 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		sd.Usage = D3D11_USAGE_STAGING;
 		sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
 		g_gpu.dev->CreateTexture2D(&sd, nullptr, &g_gpu.staging);
+
+		g_gpu.plain = cfg.plain_shared;
+		if (g_gpu.plain)
+		{
+			const D3D11_QUERY_DESC qd = {D3D11_QUERY_EVENT, 0};
+			g_gpu.dev->CreateQuery(&qd, &g_gpu.done);
+		}
+		// a page in a texture the renderer can't open would be invisible: tried before the first page
+		if (cfg.can_open)
+		{
+			sd.Width = sd.Height = 16;
+			sd.Usage = D3D11_USAGE_DEFAULT;
+			sd.CPUAccessFlags = 0;
+			sd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+			sd.MiscFlags = g_gpu.plain ? D3D11_RESOURCE_MISC_SHARED : D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+			ComPtr<ID3D11Texture2D> probe;
+			ComPtr<IDXGIResource> res;
+			HANDLE handle = nullptr;
+			if (FAILED(g_gpu.dev->CreateTexture2D(&sd, nullptr, &probe)) || FAILED(probe.As(&res)) ||
+				FAILED(res->GetSharedHandle(&handle)) || !cfg.can_open(handle))
+			{
+				g_gpu_error = "the renderer can't open a texture of the browser";
+				return false;
+			}
+		}
 
 		// the compose shaders (gpu): d3dcompiler_47 is a part of Windows 10+
 		if (HMODULE dc = LoadLibraryW(L"d3dcompiler_47.dll"))
@@ -445,15 +727,159 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 				 public CefContextMenuHandler,
 				 public CefJSDialogHandler,
 				 public CefRequestHandler,
-				 public CefDownloadHandler
+				 public CefDownloadHandler,
+				 public CefDialogHandler
 	{
 	public:
+		std::string	m_site_addon;	// not empty: a view of a site (create_site), of this addon; fixed before the browser is made
+		std::atomic<bool> m_fullscreen{false};
+		bool is_site() const { return !m_site_addon.empty(); }
+
+		// the window of the game around the site: its address, title and buttons (the UI thread of CEF)
+		std::string	m_site_url, m_site_title;
+		bool		m_site_loading = true, m_site_back = false, m_site_forward = false;
+		void push_site(const std::string& blocked = std::string())
+		{
+			CefRefPtr<CefDictionaryValue> d = CefDictionaryValue::Create();
+			d->SetString("type", "webui.site");
+			if (!blocked.empty())
+				d->SetString("blocked", blocked.substr(0, 500));
+			else
+			{
+				d->SetString("url", m_site_url.substr(0, 500));
+				d->SetString("title", m_site_title.substr(0, 300));
+				d->SetBool("loading", m_site_loading);
+				d->SetBool("back", m_site_back);
+				d->SetBool("forward", m_site_forward);
+			}
+			CefRefPtr<CefValue> v = CefValue::Create();
+			v->SetDictionary(d);
+			push_event(m_name, ev_site, CefWriteJSON(v, JSON_WRITER_DEFAULT).ToString());
+		}
+
+		// the frames of a site view: true - cancelled
+		bool site_browse(CefRefPtr<CefFrame> frame, const std::string& url)
+		{
+			if (url.compare(0, 6, "about:") == 0)
+				return false;
+			const bool main = !frame || frame->IsMain();
+			if (site_allowed(url, m_site_addon, main))
+				return false;
+			if (main)
+				push_site(url);
+			return true;
+		}
+
+		// --- CefDialogHandler: no file windows (a page may not ask for the files of the player)
+		CefRefPtr<CefDialogHandler>	GetDialogHandler() override { return this; }
+		bool OnFileDialog(CefRefPtr<CefBrowser>, FileDialogMode, const CefString&, const CefString&,
+						  const std::vector<CefString>&, const std::vector<CefString>&, const std::vector<CefString>&,
+						  CefRefPtr<CefFileDialogCallback> callback) override
+		{
+			callback->Cancel();
+			return true;
+		}
+
+		void OnFullscreenModeChange(CefRefPtr<CefBrowser>, bool on) override { m_fullscreen = on; }
+		void OnTitleChange(CefRefPtr<CefBrowser>, const CefString& title) override
+		{
+			if (!is_site())
+				return;
+			m_site_title = title.ToString();
+			push_site();
+		}
+		void OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, const CefString& url) override
+		{
+			if (!is_site() || !frame->IsMain())
+				return;
+			m_site_url = url.ToString();
+			push_site();
+		}
+		void OnLoadingStateChange(CefRefPtr<CefBrowser> browser, bool loading, bool back, bool forward) override
+		{
+			if (!is_site())
+				return;
+			if (!loading) // the page it went to is on the screen, whatever painted last
+			{
+				browser->GetHost()->Invalidate(PET_VIEW);
+				dirty();
+			}
+			m_site_loading = loading, m_site_back = back, m_site_forward = forward;
+			push_site();
+		}
+
 		View(const std::string& name, int w, int h, float scale, paint_mode mode) : m_name(name), m_mode(mode),
 			m_w(std::max(1, w)), m_h(std::max(1, h)), m_scale(scale > 0.01f ? scale : 1.f)
 		{
 		}
 
 		paint_mode mode() const { return m_mode; }
+
+		// --- the frames made for the game (external BeginFrame), any thread
+		bool				m_ext = false;			// fixed when the browser is made
+		std::atomic<bool>	m_screen{false};		// on the layer over the window: g_screen_clock asks for its frames
+		// what it painted last, on the layer
+		void show_last()
+		{
+			std::lock_guard<std::mutex> lock(g_gpu.mx);
+			if (g_screen.owner == this)
+				g_screen.show(m_vtex.Get(), m_vw, m_vh, now_ms());
+		}
+		std::atomic<double>	m_begin_at{0.0};
+		std::atomic<int>	m_dirty{3};				// frames wanted at once: data, an input, a show came
+		std::atomic<double>	m_painted_at{0.0}, m_chase_at{0.0};
+		std::atomic<int>	m_chases{0};
+		void dirty(int frames = 3)
+		{
+			if (m_ext && m_dirty.load() < frames)
+				m_dirty = frames; // a few: what the page does about it may take a frame or two more
+		}
+		bool due(double t, bool stands) const
+		{
+			const double since = t - m_begin_at.load();
+			const bool now = m_dirty.load() > 0;
+			if (m_hidden.load())
+				return now && since >= kHiddenStep; // its picture stays fresh: shown at once
+			const int asked = m_fps.load();
+			if (now && !asked)
+				return since >= (m_mode == paint_gpu ? 2.0 : 10.0); // a frame painted on the CPU costs it 2-3 ms: one for each of the game
+			const double step = 1000.0 / (asked ? asked : g_frame_rate);
+			return since >= step - (stands ? 1.0 : std::min(4.0, step * .25)); // the frames of the game are not even
+		}
+		void begin(double t)
+		{
+			CefRefPtr<CefBrowserHost> h = host();
+			if (!h)
+				return;
+			m_begin_at = t;
+			if (m_dirty.load() > 0)
+			{
+				--m_dirty;
+				m_chase_at = t;
+				m_chases = kChases;
+				g_chase = true;
+			}
+			h->SendExternalBeginFrame();
+		}
+		// the thread of CEF -> more to do
+		bool chase(double t)
+		{
+			if (m_chases.load() <= 0)
+				return false;
+			if (m_painted_at.load() >= m_begin_at.load())
+			{
+				m_chases = 0;
+				return false;
+			}
+			if (t - m_chase_at.load() >= (m_mode == paint_gpu ? kChaseStep : 8.0) - .3) // (a frame on the CPU takes longer to come)
+			{
+				m_chase_at = t;
+				--m_chases;
+				if (CefRefPtr<CefBrowserHost> h = host())
+					h->SendExternalBeginFrame();
+			}
+			return m_chases.load() > 0;
+		}
 
 		// --- for the main thread
 		CefRefPtr<CefBrowser> browser()
@@ -535,6 +961,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			f.h = unsigned(s.h);
 			f.version = s.version;
 			f.seq = s.seq;
+			f.painted_ms = s.published_ms;
 			f.bits = s.px.empty() ? nullptr : s.px.data();
 			f.shared = s.handle;
 			const CefRect d = clip_rect(m_take_dirty, s.w, s.h);
@@ -587,12 +1014,14 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		CefRefPtr<CefRequestHandler>		GetRequestHandler() override { return this; }
 		CefRefPtr<CefDownloadHandler>		GetDownloadHandler() override { return this; }
 
-		// --- CefRequestHandler: the frames stay on https://webui.local/ (or a host an addon with the network permission
-		// lists: that content never gets window.webui, the helper gives it to webui.local frames only)
+		// --- CefRequestHandler: the frames stay on https://webui.local/ (but the player of YouTube in a frame of an addon
+		// the player allowed it to: it never gets window.webui, the helper gives that to webui.local frames only)
 		bool OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool,
 							bool) override
 		{
 			const std::string url = request->GetURL().ToString();
+			if (is_site())
+				return site_browse(frame, url);
 			if (is_webui_url(url))
 			{
 				// a view stays with the addon it was opened for: a page can not take its view to a page of another
@@ -618,8 +1047,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			}
 			if (url == "about:blank")
 				return false;
-			const std::string host = host_of_url(url);
-			if (_strnicmp(url.c_str(), "https://", 8) == 0 && !host.empty() && host_allowed(host, m_addon_lock))
+			if (frame && !frame->IsMain() && frame_allowed(url, m_addon_lock))
 				return false;
 			push_event(m_name, ev_console, "webui: navigation blocked: " + url);
 			return true; // cancel
@@ -628,8 +1056,8 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status, int error_code,
 									   const CefString& error) override
 		{
-			push_event(m_name, ev_load_error, "the page process ended (status " + std::to_string(int(status)) + ", " +
-												  std::to_string(error_code) + "): " + error.ToString());
+			push_event(m_name, ev_crashed, "status " + std::to_string(int(status)) + ", code " +
+											   std::to_string(error_code) + ": " + error.ToString());
 		}
 
 		// --- CefDownloadHandler: no downloads
@@ -649,6 +1077,19 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 									  CefRefPtr<CefProcessMessage> message) override
 		{
 			const std::string name = message->GetName().ToString();
+			if (name == "webui.pong")
+			{
+				CefRefPtr<CefListValue> a = message->GetArgumentList();
+				if (a->GetSize() == 2 && a->GetInt(0) == m_ping.load())
+				{
+					double none = 0.0;
+					if (a->GetInt(1) == 0)
+						m_ping_heard.compare_exchange_strong(none, now_ms());
+					else
+						m_ping_framed = true;
+				}
+				return true;
+			}
 			if (name != "webui.send" && name != "webui.ctl")
 				return false;
 			// only the main frame of a page of https://webui.local/ speaks to the game (the helper gives the bridge to it
@@ -743,6 +1184,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 				return;
 			take_scale();
 			const double t0 = now_ms();
+			m_painted_at = t0;
 			const uint8_t* src = static_cast<const uint8_t*>(buffer);
 			double mpix = 0;
 			CefRect changed;
@@ -802,11 +1244,19 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 				return;
 			take_scale();
 			const double t0 = now_ms();
+			m_painted_at = t0;
 			{
 				std::lock_guard<std::mutex> lock(g_gpu.mx);
 				ComPtr<ID3D11Texture2D> cef;
 				if (FAILED(g_gpu.dev1->OpenSharedResource1(info.shared_texture_handle, IID_PPV_ARGS(&cef))))
+				{
+					// the very first one is enough (a still page paints once), later ones may be a hiccup
+					if (++g_open_failed >= kOpenFailedMax || !g_opened)
+						g_gpu_lost = true; // the game makes the views again without it (take_gpu_lost)
 					return;
+				}
+				g_open_failed = 0;
+				g_opened = true;
 				D3D11_TEXTURE2D_DESC d;
 				cef->GetDesc(&d);
 				int w = int(d.Width), h = int(d.Height);
@@ -845,6 +1295,8 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 				D3D11_BOX box = {0, 0, 0, UINT(w), UINT(h), 1};
 				g_gpu.ctx->CopySubresourceRegion(keep.Get(), 0, 0, 0, 0, cef.Get(), 0, &box);
 				g_gpu.ctx->Flush(); // CEF's texture is valid only during this call
+				if (view && g_screen.owner == this)
+					g_screen.show(keep.Get(), w, h, t0);
 				if (view)
 				{
 					m_seq = 0;
@@ -872,16 +1324,43 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		}
 
 		// --- CefLifeSpanHandler
-		bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
-						   CefLifeSpanHandler::WindowOpenDisposition, bool, const CefPopupFeatures&, CefWindowInfo&,
+		// a link "in a new tab" of a site opens in the same window
+		void site_open_here(CefRefPtr<CefBrowser> browser, const std::string& url, bool user)
+		{
+			if (!user)
+				return;
+			if (!site_allowed(url, m_site_addon, true))
+				push_site(url);
+			else if (CefRefPtr<CefFrame> f = browser->GetMainFrame())
+				f->LoadURL(url);
+		}
+		bool OnOpenURLFromTab(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>, const CefString& url,
+							  CefRequestHandler::WindowOpenDisposition, bool user) override
+		{
+			if (is_site())
+				site_open_here(browser, url.ToString(), user);
+			return is_site();
+		}
+
+		bool OnBeforePopup(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>, int, const CefString& url, const CefString&,
+						   CefLifeSpanHandler::WindowOpenDisposition, bool user, const CefPopupFeatures&, CefWindowInfo&,
 						   CefRefPtr<CefClient>&, CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&,
 						   bool*) override
 		{
+			if (is_site())
+				site_open_here(browser, url.ToString(), user);
 			return true; // no windows of their own: window.open does nothing
 		}
 
 		void OnAfterCreated(CefRefPtr<CefBrowser> browser) override
 		{
+			if (!g_tl_browser.exchange(true))
+				timeline("[" + m_name + "] browser");
+			if (is_site()) // before its first request
+			{
+				std::lock_guard<std::mutex> lock(g_hosts_mx);
+				g_browser_site[browser->GetIdentifier()] = m_site_addon;
+			}
 			bool closing;
 			{
 				std::lock_guard<std::mutex> lock(m_mx);
@@ -890,13 +1369,32 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			}
 			if (closing) // destroyed before it was made
 				browser->GetHost()->CloseBrowser(true);
-			else if (const int fps = m_fps.load()) // set while it was being made
+			else if (const int fps = m_fps.load(); fps && !m_ext) // set while it was being made
 				browser->GetHost()->SetWindowlessFrameRate(fps);
 		}
 		std::atomic<int>		m_fps{0};	// the frame rate asked for (0 - the default)
 
-		void OnBeforeClose(CefRefPtr<CefBrowser>) override
+		// a view that only gets no frames is "visible" for its page: it hears of it as a message (the kit makes
+		// document.hidden and visibilitychange of it)
+		void tell_hidden(bool on)
 		{
+			CefRefPtr<CefBrowser> b = browser();
+			CefRefPtr<CefFrame> f = b ? b->GetMainFrame() : nullptr;
+			if (!f)
+				return;
+			CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create("webui.recv");
+			msg->GetArgumentList()->SetString(0, on ? "{\"type\":\"webui.hidden\",\"on\":true}"
+												   : "{\"type\":\"webui.hidden\",\"on\":false}");
+			f->SendProcessMessage(PID_RENDERER, msg);
+		}
+
+		void OnBeforeClose(CefRefPtr<CefBrowser> browser) override
+		{
+			{
+				std::lock_guard<std::mutex> lock(g_hosts_mx);
+				g_browser_site.erase(browser->GetIdentifier());
+				g_browser_addon.erase(browser->GetIdentifier());
+			}
 			{
 				std::lock_guard<std::mutex> lock(m_mx);
 				m_browser = nullptr;
@@ -918,8 +1416,18 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 
 		void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int status) override
 		{
+			if (frame->IsMain() && !m_tl_loaded)
+			{
+				m_tl_loaded = true;
+				timeline("[" + m_name + "] loaded");
+			}
 			if (frame->IsMain())
+			{
+				if (m_ext && m_hidden.load())
+					tell_hidden(true); // told before this page was there
+				dirty();
 				push_event(m_name, ev_loaded, std::to_string(status));
+			}
 		}
 
 		void OnLoadError(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, ErrorCode code, const CefString& text,
@@ -933,6 +1441,8 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		bool OnConsoleMessage(CefRefPtr<CefBrowser>, cef_log_severity_t, const CefString& message,
 							  const CefString& source, int line) override
 		{
+			if (is_site())
+				return true; // the sites talk to their own developers
 			push_event(m_name, ev_console, source.ToString() + ":" + std::to_string(line) + ": " + message.ToString());
 			return true;
 		}
@@ -968,6 +1478,8 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 
 		void count_paint(double ms, double mpix)
 		{
+			if (!g_tl_painted.exchange(true)) // the first frame of any page: the start is over
+				timeline("[" + m_name + "] first frame");
 			std::lock_guard<std::mutex> lock(m_mx);
 			++m_stats.paints;
 			m_stats.paint_ms += ms;
@@ -1069,8 +1581,8 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			td.SampleDesc.Count = 1;
 			td.Usage = D3D11_USAGE_DEFAULT;
 			td.BindFlags = D3D11_BIND_SHADER_RESOURCE | (render_target ? D3D11_BIND_RENDER_TARGET : 0);
-			td.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
-			if (FAILED(g_gpu.dev->CreateTexture2D(&td, nullptr, &s.tex)) || FAILED(s.tex.As(&s.km)))
+			td.MiscFlags = g_gpu.plain ? D3D11_RESOURCE_MISC_SHARED : D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+			if (FAILED(g_gpu.dev->CreateTexture2D(&td, nullptr, &s.tex)) || (!g_gpu.plain && FAILED(s.tex.As(&s.km))))
 			{
 				s.tex.Reset();
 				s.km.Reset();
@@ -1089,6 +1601,26 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			s.w = w;
 			s.h = h;
 			return true;
+		}
+
+		// the slot is written: the renderer may read it. Without a keyed mutex nothing makes its copy wait for our drawing:
+		// the GPU has to be done with it first (under 1 ms; at most 50, the GPU may be full)
+		void give(slot& s)
+		{
+			if (s.km)
+			{
+				s.km->ReleaseSync(0);
+				g_gpu.ctx->Flush();
+				return;
+			}
+			if (g_gpu.done)
+				g_gpu.ctx->End(g_gpu.done.Get());
+			g_gpu.ctx->Flush();
+			const double t = now_ms();
+			BOOL ok = FALSE;
+			while (g_gpu.done && g_gpu.ctx->GetData(g_gpu.done.Get(), &ok, sizeof(ok), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_FALSE &&
+				   now_ms() - t < 50.0)
+				SwitchToThread();
 		}
 
 		// the image of the view (and the popup over it) into a free slot, which becomes the ready one (cpu, shared);
@@ -1137,7 +1669,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 				std::lock_guard<std::mutex> lock(g_gpu.mx);
 				if (!ensure_texture(s, w, h, false))
 					return 0;
-				if (s.km->AcquireSync(0, 500) != S_OK)
+				if (s.km && s.km->AcquireSync(0, 500) != S_OK)
 				{
 					std::lock_guard<std::mutex> lk(m_mx);
 					++m_stats.mutex_waits;
@@ -1160,8 +1692,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 						&m_popup[(size_t(popup.y - m_popup_rect.y) * m_popup_w + (popup.x - m_popup_rect.x)) * 4],
 						UINT(m_popup_w * 4), 0);
 				}
-				s.km->ReleaseSync(0);
-				g_gpu.ctx->Flush();
+				give(s);
 			}
 			publish(i, changed, m_seq);
 			return mpix;
@@ -1201,7 +1732,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			slot& s = m_slots[i];
 			if (!ensure_texture(s, m_vw, m_vh, true))
 				return;
-			if (s.km->AcquireSync(0, 500) != S_OK)
+			if (s.km && s.km->AcquireSync(0, 500) != S_OK)
 			{
 				++m_stats.mutex_waits;
 				return;
@@ -1239,8 +1770,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			ID3D11ShaderResourceView* none = nullptr;
 			c->PSSetShaderResources(0, 1, &none);
 			c->OMSetRenderTargets(0, nullptr, nullptr);
-			s.km->ReleaseSync(0);
-			c->Flush();
+			give(s);
 			s.stale.clear();
 			s.whole = false;
 			publish(i, CefRect(0, 0, m_vw, m_vh), m_seq);
@@ -1250,6 +1780,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		const paint_mode		m_mode;
 		CefRefPtr<CefBrowser>	m_browser;
 		bool					m_closing = false;
+		bool					m_tl_loaded = false;	// its first load is in start_timeline
 		int						m_w, m_h;
 		float					m_scale;
 
@@ -1274,14 +1805,94 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		std::atomic<bool>		m_engine_nav{true};	// the next navigation is the engine's (create, navigate, reload)
 		std::atomic<double>		m_input_at{0.0};	// a click / key / wheel sent, no frame painted since (ms)
 		std::atomic<bool>		m_hidden{false};	// webui.hidden: no frames come, an input is not timed
+
+		// Chromium may stop giving the main thread of a page its frames (BeginMainFrame): the page lives, its timers and
+		// messages go on, but requestAnimationFrame stands and the clicks wait behind the moves of the mouse for a frame that
+		// does not come (5 s, then all at once). Seen on the PDA page and on pages with a video. After an input the page is
+		// asked for a frame; none in time - it is told it was hidden and shown, which starts its frames again.
+		// The main thread of the game, each frame
+		void watch(double t)
+		{
+			const double step = t - m_watch_at;
+			m_watch_at = t;
+			const bool off = m_hidden.load() || m_screen.load() || !m_painted_at.load();
+			if (off || step > 100) // the game stood: so did the frames
+			{
+				m_ping_sent = 0;
+				return;
+			}
+			if (!m_ping_sent)
+			{
+				if (!m_ask.load() || t - m_ping_last < 250)
+					return;
+				m_ask = false;
+				m_ping_last = m_ping_sent = t;
+				m_wakes = 0;
+				m_ping_heard = 0.0;
+				m_ping_framed = false;
+				const int id = ++m_ping;
+				CefRefPtr<CefBrowser> b = browser();
+				if (CefRefPtr<CefFrame> f = b ? b->GetMainFrame() : nullptr)
+				{
+					CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create("webui.ping");
+					msg->GetArgumentList()->SetInt(0, id);
+					f->SendProcessMessage(PID_RENDERER, msg);
+				}
+				return;
+			}
+			if (m_ping_framed.load())
+			{
+				if (m_wakes)
+					push_event(m_name, ev_stood, "frames again " + std::to_string(int(t - m_wake_at)) + " ms after it was woken");
+				m_ping_sent = 0;
+				return;
+			}
+			const double heard = m_ping_heard.load();
+			if (!heard) // its script is busy (or the page is being loaded): not this
+			{
+				if (t - m_ping_sent > 3000)
+				{
+					push_event(m_name, ev_stood, "busy: no answer for 3 s after an input");
+					m_ping_sent = 0;
+				}
+				return;
+			}
+			const int fps = m_fps.load();
+			const double patience = std::max(m_wakes ? 1000.0 : 350.0, fps ? 4000.0 / fps : 0.0);
+			if (t - (m_wakes ? m_wake_at : heard) < patience)
+				return;
+			if (m_wakes == 3)
+			{
+				push_event(m_name, ev_stood, "still no frame after 3 tries");
+				m_ping_sent = 0;
+				return;
+			}
+			if (!m_wakes)
+				push_event(m_name, ev_stood, "no frame for " + std::to_string(int(t - heard)) + " ms after an input: woken");
+			++m_wakes;
+			m_wake_at = t;
+			if (CefRefPtr<CefBrowserHost> h = host())
+			{
+				h->WasHidden(true);
+				h->WasHidden(false);
+			}
+			dirty();
+		}
 		void input_sent()
 		{
+			dirty();
+			m_ask = true;
 			if (m_hidden.load())
 				return; // a hidden view paints nothing: the time to its next frame is not the latency of the page
 			double none = 0.0;
 			m_input_at.compare_exchange_strong(none, now_ms()); // the first one since the last frame
 		}
 	private:
+		std::atomic<bool>		m_ask{false}, m_ping_framed{false};
+		std::atomic<int>		m_ping{0};
+		std::atomic<double>		m_ping_heard{0.0};
+		double					m_watch_at = 0, m_ping_sent = 0, m_ping_last = 0, m_wake_at = 0; // the main thread
+		int						m_wakes = 0;
 		bool					m_sync = false;	// the page tags its frames
 		unsigned				m_seq = 0;		// the tag of the last image
 		bool					m_hold = false;	// and whether the page asked it to wait for its message
@@ -1300,6 +1911,32 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 	};
 
 	std::map<std::string, CefRefPtr<View>>	g_views;	// the main thread only
+	std::mutex							g_ext_mx;
+	std::vector<CefRefPtr<View>>		g_ext;	// those that paint for the frames of the game (any thread)
+
+	void begin_due(double t, bool stands)
+	{
+		std::vector<CefRefPtr<View>> views;
+		{
+			std::lock_guard<std::mutex> lock(g_ext_mx);
+			views = g_ext;
+		}
+		for (const CefRefPtr<View>& v : views)
+			if (!v->m_screen.load() && v->due(t, stands))
+				v->begin(t);
+	}
+	bool chase_all(double t)
+	{
+		std::vector<CefRefPtr<View>> views;
+		{
+			std::lock_guard<std::mutex> lock(g_ext_mx);
+			views = g_ext;
+		}
+		bool more = false;
+		for (const CefRefPtr<View>& v : views)
+			more |= v->chase(t);
+		return more;
+	}
 
 	CefRefPtr<View> find(const std::string& name)
 	{
@@ -1372,7 +2009,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 				first = m_said.insert(host.empty() ? url.substr(0, 32) : host).second;
 			}
 			if (first)
-				push_event("", ev_console, "webui: request blocked (not webui.local, not an allowed host): " + url);
+				push_event("", ev_console, "webui: request blocked (not webui.local, not an allowed host): " + url.substr(0, 160));
 			return RV_CANCEL;
 		}
 
@@ -1382,6 +2019,89 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		IMPLEMENT_REFCOUNTING(RequestFilter);
 	};
 	CefRefPtr<CefRequestContext> g_context;
+
+	// --- the same for the site views (a context of their own: https://webui.local/ is not served there at all)
+	class SiteFilter : public CefRequestContextHandler, public CefResourceRequestHandler
+	{
+	public:
+		CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
+			CefRefPtr<CefRequest>, bool, bool, const CefString&, bool&) override
+		{
+			return this;
+		}
+
+		// a page of another site is stopped here too: "redirected" to nothing, the window hears where it wanted to go
+		void OnResourceRedirect(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>, CefRefPtr<CefRequest> request,
+								CefRefPtr<CefResponse>, CefString& new_url) override
+		{
+			const std::string url = new_url.ToString();
+			const bool page = request->GetResourceType() == RT_MAIN_FRAME;
+			if (allowed(url, addon_of_site(browser), page))
+				return;
+			if (page && browser)
+				if (CefRefPtr<CefClient> c = browser->GetHost()->GetClient())
+					static_cast<View*>(c.get())->push_site(url);
+			new_url = "https://webui.local/__blocked";
+		}
+
+		ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>, CefRefPtr<CefRequest> request,
+										 CefRefPtr<CefCallback>) override
+		{
+			return allowed(request->GetURL().ToString(), addon_of_site(browser),
+						   request->GetResourceType() == RT_MAIN_FRAME) ? RV_CONTINUE : RV_CANCEL;
+		}
+
+	private:
+		static bool allowed(const std::string& url, const std::string& addon, bool page)
+		{
+			if (!page && (!_strnicmp(url.c_str(), "data:", 5) || !_strnicmp(url.c_str(), "blob:", 5)))
+				return true;
+			return site_allowed(url, addon, page);
+		}
+		IMPLEMENT_REFCOUNTING(SiteFilter);
+	};
+	CefRefPtr<CefRequestContext>	g_site_context;	// made for the first site
+	std::wstring					g_cache_dir;
+
+	// no preconnect / prefetch of hosts the pages name (a preference: set on the UI thread of CEF)
+	class prefs_task : public CefTask
+	{
+	public:
+		explicit prefs_task(CefRefPtr<CefRequestContext> c) : m_c(c) {}
+		void Execute() override
+		{
+			CefString err;
+			CefRefPtr<CefValue> v = CefValue::Create();
+			v->SetInt(2);
+			if (m_c->CanSetPreference("net.network_prediction_options"))
+				m_c->SetPreference("net.network_prediction_options", v, err);
+		}
+
+	private:
+		CefRefPtr<CefRequestContext> m_c;
+		IMPLEMENT_REFCOUNTING(prefs_task);
+	};
+
+	CefRefPtr<CefRequestContext> site_context()
+	{
+		if (g_site_context)
+			return g_site_context;
+		CefRequestContextSettings s;
+		CefString(&s.cache_path).FromWString(g_cache_dir + L"\\sites");
+		// the sites speak the language of Windows
+		wchar_t loc[LOCALE_NAME_MAX_LENGTH] = L"";
+		std::wstring lang = GetUserDefaultLocaleName(loc, LOCALE_NAME_MAX_LENGTH) > 1 ? loc : L"en-US";
+		const std::wstring base = lang.substr(0, lang.find(L'-'));
+		if (base != lang)
+			lang += L"," + base;
+		if (base != L"en")
+			lang += L",en-US,en";
+		CefString(&s.accept_language_list).FromWString(lang);
+		g_site_context = CefRequestContext::CreateContext(s, new SiteFilter());
+		if (g_site_context)
+			CefPostTask(TID_UI, new prefs_task(g_site_context));
+		return g_site_context;
+	}
 
 	// --- files the engine makes on the main thread (the textures of the game): the request waits in a queue for
 	// poll_request(), complete_request() answers it
@@ -1485,22 +2205,28 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 	}
 
 	// the Content-Security-Policy of the pages: scripts of webui.local only (and WebAssembly), workers from there or
-	// blob:, no plugins, no forms, connections to webui.local and the hosts the addon of the page may reach
+	// blob:, no plugins, no forms, connections to webui.local and the hosts the addon of the page declares (RequestFilter
+	// lets them through only while the player allows it)
 	std::string csp_for(const std::string& key)
 	{
-		std::string connect;
+		std::string connect, frames;
 		if (key.compare(0, 7, "addons/") == 0)
 		{
 			const std::string folder = key.substr(7, key.find('/', 7) - 7);
 			std::lock_guard<std::mutex> lock(g_hosts_mx);
-			auto it = g_addon_csp.find(folder);
-			if (it != g_addon_csp.end())
-				connect = " " + it->second;
+			auto it = g_addon_net.find(folder);
+			if (it != g_addon_net.end())
+			{
+				for (const std::string& h : it->second.hosts)
+					connect += " https://" + h;
+				if (it->second.youtube)
+					frames = std::string(" ") + kYoutubeFrame;
+			}
 		}
 		return "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "
 			   "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
 			   "media-src 'self' data: blob:; connect-src 'self'" + connect + "; object-src 'none'; base-uri 'self'; "
-			   "form-action 'none'; frame-src 'self'; frame-ancestors 'self'";
+			   "form-action 'none'; frame-src 'self'" + frames + "; frame-ancestors 'self'";
 	}
 
 	// https://webui.local/<path>: the files of <content_dir>
@@ -1678,22 +2404,72 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 		IMPLEMENT_REFCOUNTING(ContentFactory);
 	};
 
-	class BrowserApp : public CefApp
+	std::atomic<int>	g_gpu_launches{0};		// of the GPU process: the second one - the first ended
+	std::atomic<double>	g_gpu_launched_at{0.0};
+	std::atomic<int>	g_gpu_loop{0};			// its starts in a row, each soon after the one before
+	const int			kGpuLoop = 10;			// so many starts, each less than kGpuLoopGap after the one before
+	const double		kGpuLoopGap = 3000;
+	const double		kGpuRestart = 300;		// ms: the new one is up (its start takes 220-260)
+
+	class BrowserApp : public CefApp, public CefBrowserProcessHandler
 	{
 	public:
+		CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
+		void OnContextInitialized() override { timeline("context"); }
+		// the processes of Chromium as they start (a slow start shows which one it waited for)
+		void OnBeforeChildProcessLaunch(CefRefPtr<CefCommandLine> cl) override
+		{
+			std::string t = cl->GetSwitchValue("type").ToString();
+#ifdef WEBUI_BENCH
+			if (getenv("WEBUI_KEEP_SWITCH")) // the bench makes a page that gets no frames
+				g_foreign = false;
+#endif
+			// two video cards: CEF must paint on the one of the game, else its textures do not open there (no picture)
+			if (t == "gpu-process")
+			{
+				const double t0 = now_ms();
+				g_gpu_loop = t0 - g_gpu_launched_at < kGpuLoopGap ? g_gpu_loop + 1 : 1;
+				g_gpu_launched_at = t0, ++g_gpu_launches;
+			}
+			if (t == "gpu-process" && !g_adapter_luid.empty())
+				cl->AppendSwitchWithValue("use-adapter-luid", g_adapter_luid);
+			if (t == "renderer" && g_foreign)
+				cl->AppendSwitch("webui-foreign"); // webui_helper drops disable-frame-rate-limit in it
+			const std::string u = cl->GetSwitchValue("utility-sub-type").ToString();
+			if (!u.empty())
+				t = u.substr(0, u.find('.'));
+			const size_t dot = t.rfind('.');
+			timeline("launch " + (dot == std::string::npos ? t : t.substr(dot + 1)));
+		}
+
 		void OnBeforeCommandLineProcessing(const CefString& process_type, CefRefPtr<CefCommandLine> cl) override
 		{
 			if (!process_type.empty())
 				return;
 			cl->AppendSwitchWithValue("autoplay-policy", "no-user-gesture-required");
 			// a UI, not a browser: none of the services of Chrome that start with it (they cost seconds at the start)
+			// frames made for the game: without this the compositor keeps to the deadlines of a 60 Hz screen, and after each
+			// pause of the page the picture comes 15-25 ms after the data, not 6. (run-all-compositor-stages-before-draw
+			// does the same but halves the rate of the pages under GPU load: latency_bench sw=)
+			if (g_game_frames)
+				cl->AppendSwitch("disable-frame-rate-limit");
+			// Chromium ends its whole process, the game with it, when the GPU process was lost some times in a row
+			cl->AppendSwitch("disable-gpu-process-crash-limit");
 			cl->AppendSwitch("disable-extensions");
 			cl->AppendSwitch("disable-component-update");
 			cl->AppendSwitch("disable-background-networking");
 			cl->AppendSwitch("disable-default-apps");
 			cl->AppendSwitch("disable-sync");
 			cl->AppendSwitch("no-first-run");
-			cl->AppendSwitchWithValue("disable-features", "MediaRouter,DialMediaRouteProvider,OptimizationHints");
+			cl->AppendSwitchWithValue("disable-features",
+									  "MediaRouter,DialMediaRouteProvider,OptimizationHints,SpareRendererForSitePerProcess,"
+									  // "back" of a site: a page out of this cache is shown without a load, and in
+									  // the game the picture of the page left stayed on the screen
+									  "BackForwardCache");
+			// at most 3 page processes for all the views (by default one for each view and a spare one): 6 helpers and
+			// 235 MB instead of 12 and 356 MB with 8 pages (tools\tests\webui_cef). Not 1: a crash would take every page
+			// with it, and one busy page would hold up all the others
+			cl->AppendSwitchWithValue("renderer-process-limit", "3");
 			// the frame tags are exact colors
 			cl->AppendSwitchWithValue("force-color-profile", "srgb");
 			// scrolling on the main thread of the page: a scrolled frame is the frame its requestAnimationFrame saw,
@@ -1706,6 +2482,26 @@ float4 ps(float4 pos : SV_Position) : SV_Target
 			// no proxy auto-detection (WPAD): on Windows it can hold the start of the network service for tens of
 			// seconds; the pages are local, an addon with the network permission goes direct
 			cl->AppendSwitch("no-proxy-server");
+#ifdef WEBUI_BENCH // the switches of the bench: WEBUI_SW="-name;name=value"
+			if (const char* e = getenv("WEBUI_SW"))
+			{
+				std::string all = e, one;
+				for (size_t i = 0; i <= all.size(); ++i)
+					if (i == all.size() || all[i] == ';')
+					{
+						const size_t eq = one.find('=');
+						if (one.size() > 1 && one[0] == '-')
+							cl->RemoveSwitch(one.substr(1));
+						else if (eq != std::string::npos)
+							cl->RemoveSwitch(one.substr(0, eq)), cl->AppendSwitchWithValue(one.substr(0, eq), one.substr(eq + 1));
+						else if (!one.empty())
+							cl->AppendSwitch(one);
+						one.clear();
+					}
+					else
+						one += all[i];
+			}
+#endif
 			// CEF reads the command line of the game: a --remote-debugging-port there would open the pages (and the
 			// bridge to the game) to anything on the machine. Never
 			if (cl->HasSwitch("remote-debugging-port") || cl->HasSwitch("remote-debugging-pipe") ||
@@ -1750,7 +2546,14 @@ bool init_on_thread(const config& cfg, std::string& error)
 		return false;
 	}
 	const double load_ms = now_ms() - tl;
+	timeline("libcef");
 	g_content_dir = cfg.content_dir;
+	// one way to write it ("F:\\dir\\..."): the folder of a second profile must be a child of it as a string
+	{
+		wchar_t full[MAX_PATH * 2] = L"";
+		const DWORD n = GetFullPathNameW(cfg.cache_dir.c_str(), DWORD(std::size(full)), full, nullptr);
+		g_cache_dir = n && n < std::size(full) ? full : cfg.cache_dir;
+	}
 	g_frame_rate = std::clamp(cfg.frame_rate, 1, 240);
 
 	CefMainArgs args(GetModuleHandleW(nullptr));
@@ -1761,9 +2564,11 @@ bool init_on_thread(const config& cfg, std::string& error)
 	CefString(&s.browser_subprocess_path).FromWString(helper);
 	CefString(&s.resources_dir_path).FromWString(cfg.cef_dir);
 	CefString(&s.locales_dir_path).FromWString(cfg.cef_dir + L"\\locales");
-	CefString(&s.root_cache_path).FromWString(cfg.cache_dir);
-	CefString(&s.cache_path).FromWString(cfg.cache_dir);
+	CefString(&s.root_cache_path).FromWString(g_cache_dir);
+	CefString(&s.cache_path).FromWString(g_cache_dir);
 	CefString(&s.log_file).FromWString(cfg.log_file);
+	if (!cfg.languages.empty())
+		CefString(&s.accept_language_list).FromWString(cfg.languages);
 	s.log_severity = LOGSEVERITY_WARNING;
 	// the last start was slow (over 5 s): this one logs what CEF does (webui_cef.log), to see where it waits
 	const std::wstring slow_mark = cfg.cache_dir + L"\\webui_slow_start";
@@ -1776,7 +2581,11 @@ bool init_on_thread(const config& cfg, std::string& error)
 	s.remote_debugging_port = 0; // never a debugging port
 	s.background_color = CefColorSetARGB(0, 0, 0, 0);
 
+	if (cfg.has_adapter)
+		g_adapter_luid = std::to_string(long(cfg.adapter_high)) + "," + std::to_string((unsigned long)(cfg.adapter_low));
+
 	const double t0 = now_ms();
+	timeline("CefInitialize from");
 	if (!CefInitialize(args, s, new BrowserApp(), nullptr))
 	{
 		error = "CefInitialize failed, see the log of CEF";
@@ -1789,24 +2598,6 @@ bool init_on_thread(const config& cfg, std::string& error)
 	if (g_context)
 	{
 		g_context->RegisterSchemeHandlerFactory("https", kHost, content);
-		// no preconnect / prefetch of hosts the pages name (a preference: set on the UI thread of CEF)
-		class prefs_task : public CefTask
-		{
-		public:
-			explicit prefs_task(CefRefPtr<CefRequestContext> c) : m_c(c) {}
-			void Execute() override
-			{
-				CefString err;
-				CefRefPtr<CefValue> v = CefValue::Create();
-				v->SetInt(2);
-				if (m_c->CanSetPreference("net.network_prediction_options"))
-					m_c->SetPreference("net.network_prediction_options", v, err);
-			}
-
-		private:
-			CefRefPtr<CefRequestContext> m_c;
-			IMPLEMENT_REFCOUNTING(prefs_task);
-		};
 		CefPostTask(TID_UI, new prefs_task(g_context));
 	}
 	g_devtools = cfg.devtools;
@@ -1817,7 +2608,7 @@ bool init_on_thread(const config& cfg, std::string& error)
 	if (cfg.has_adapter)
 		g_has_device = create_device(cfg);
 	else
-		g_gpu_error = "the renderer is not DX11";
+		g_gpu_error = "the renderer has no shared textures (DX8, DX9)";
 	if (t1 - t0 > 5000.0)
 	{
 		HANDLE m = CreateFileW(slow_mark.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
@@ -1843,8 +2634,25 @@ void cef_thread_main(config cfg)
 	}
 	g_start_state = 2;
 	{
+		// until the end; meanwhile, when the game makes no frames (a load, a long step), the pages paint from here
 		std::unique_lock<std::mutex> lock(g_quit_mx);
-		g_quit_cv.wait(lock, [] { return g_quit; });
+		int step = 10;
+		while (!g_quit)
+		{
+			g_quit_cv.wait_for(lock, std::chrono::milliseconds(step), [&] { return g_quit || (step == 10 && g_chase); });
+			if (g_quit)
+				break;
+			lock.unlock();
+			const double t = now_ms();
+			const bool stands = t - g_game_tick.load() > kGameStands;
+			if (stands)
+				begin_due(t, true);
+			g_chase = false;
+			if (chase_all(t))
+				g_chase = true;
+			step = g_chase ? 1 : stands ? 2 : 10;
+			lock.lock();
+		}
 	}
 	CefShutdown(); // the thread of CefInitialize
 }
@@ -1860,6 +2668,10 @@ bool start(const config& cfg, std::string& error)
 		return false;
 	}
 	g_start_state = 1;
+	{
+		std::lock_guard<std::mutex> lock(g_tl_mx);
+		g_tl_base = now_ms();
+	}
 	g_cef_thread = std::thread(cef_thread_main, cfg);
 	return true;
 }
@@ -1869,11 +2681,31 @@ const char* start_error() { return g_start_error.c_str(); }
 
 paint_mode supported_mode(paint_mode wanted)
 {
-	if (wanted == paint_gpu && !(g_has_device && g_gpu.compose))
+	if (wanted == paint_gpu && (g_gpu_lost || !(g_has_device && g_gpu.compose)))
 		wanted = paint_shared;
 	if (wanted == paint_shared && !g_has_device)
 		wanted = paint_cpu;
 	return wanted;
+}
+
+bool take_gpu_lost()
+{
+	static bool told = false;
+	if (!g_gpu_lost || told)
+		return false;
+	return told = true;
+}
+
+bool gpu_loops() { return g_gpu_loop >= kGpuLoop; }
+
+bool take_gpu_restart()
+{
+	static int seen = 1;
+	const int n = g_gpu_launches;
+	if (n <= seen || now_ms() - g_gpu_launched_at < kGpuRestart)
+		return false;
+	seen = n;
+	return true;
 }
 
 bool shutdown()
@@ -1886,9 +2718,20 @@ bool shutdown()
 			g_cef_thread.join(); // it failed and ended
 		return true;
 	}
+	screen_close();
+	if (g_screen_clock.joinable())
+		g_screen_clock.join();
+	{
+		std::lock_guard<std::mutex> lock(g_gpu.mx);
+		g_screen = screen_layer();
+	}
 	for (auto& it : g_views)
 		it.second->close();
 	g_views.clear();
+	{
+		std::lock_guard<std::mutex> lock(g_ext_mx);
+		g_ext.clear();
+	}
 	{
 		std::unique_lock<std::mutex> lock(g_open_mx);
 		if (!g_open_cv.wait_for(lock, std::chrono::seconds(5), [] { return g_open <= 0; }))
@@ -1909,6 +2752,7 @@ bool shutdown()
 			h->complete(503, "text/plain", "webui: the game is quitting");
 	}
 	g_context = nullptr;
+	g_site_context = nullptr;
 	{
 		std::lock_guard<std::mutex> lock(g_quit_mx);
 		g_quit = true;
@@ -1928,7 +2772,24 @@ bool shutdown()
 	return true;
 }
 
-bool create(const std::string& view, const std::string& url, int w, int h, float scale, paint_mode mode, int fps)
+// the page may show the player of YouTube in a frame ([addon] embeds)
+static bool has_player(const std::string& url)
+{
+	std::lock_guard<std::mutex> lock(g_hosts_mx);
+	auto it = g_addon_net.find(addon_of_url(url));
+	return it != g_addon_net.end() && it->second.youtube;
+}
+
+// g_foreign: more - one such page opens now
+static void note_foreign(bool more)
+{
+	for (auto it = g_views.begin(); it != g_views.end() && !more; ++it)
+		more = it->second->is_site() || has_player(url(it->first));
+	g_foreign = more;
+}
+
+static bool create_view(const std::string& view, const std::string& url, int w, int h, float scale, paint_mode mode,
+						int fps, const std::string& site_addon)
 {
 	if (!g_ready)
 		return false;
@@ -1936,26 +2797,208 @@ bool create(const std::string& view, const std::string& url, int w, int h, float
 
 	mode = supported_mode(mode);
 	CefRefPtr<View> v = new View(view, w, h, scale, mode);
+	v->m_site_addon = site_addon;
+	note_foreign(!site_addon.empty() || has_player(url));
 	CefWindowInfo wi;
 	wi.SetAsWindowless(nullptr); // no parent: CEF makes no windows over the game (menus, dialogs are off anyway)
 	wi.shared_texture_enabled = (mode == paint_gpu) ? 1 : 0;
+	v->m_ext = g_game_frames.load();
+	wi.external_begin_frame_enabled = v->m_ext ? 1 : 0;
 	CefBrowserSettings bs;
 	fps = fps > 0 ? std::clamp(fps, 1, 240) : 0;
 	v->m_fps = fps;
-	bs.windowless_frame_rate = fps ? fps : g_frame_rate;
-	bs.background_color = CefColorSetARGB(0, 0, 0, 0);
+	bs.windowless_frame_rate = v->m_ext ? kExtRate : fps ? fps : g_frame_rate;
+	bs.background_color = site_addon.empty() ? CefColorSetARGB(0, 0, 0, 0) : CefColorSetARGB(255, 255, 255, 255);
+	CefRefPtr<CefRequestContext> context = site_addon.empty() ? g_context : site_context();
+	if (!context && !site_addon.empty())
+		return false; // never in the context of the game
 
 	{
 		std::lock_guard<std::mutex> lock(g_open_mx);
 		++g_open;
 	}
-	if (!CefBrowserHost::CreateBrowser(wi, v, url, bs, nullptr, g_context))
+	if (!CefBrowserHost::CreateBrowser(wi, v, url, bs, nullptr, context))
 	{
 		browser_gone();
 		return false;
 	}
 	g_views[view] = v;
+	if (v->m_ext)
+	{
+		std::lock_guard<std::mutex> lock(g_ext_mx);
+		g_ext.push_back(v);
+	}
 	return true;
+}
+
+bool create(const std::string& view, const std::string& url, int w, int h, float scale, paint_mode mode, int fps)
+{
+	return create_view(view, url, w, h, scale, mode, fps, std::string());
+}
+
+bool site_known(const std::string& kind) { return find_site(kind) != nullptr; }
+
+bool create_site(const std::string& view, const std::string& kind, const std::string& query, const std::string& addon,
+				 int w, int h, float scale, paint_mode mode, int fps)
+{
+	const site_def* s = find_site(kind);
+	if (!s || addon.empty())
+		return false;
+	return create_view(view, site_url(*s, query), w, h, scale, mode, fps, addon);
+}
+
+bool site_go(const std::string& view, const std::string& what, const std::string& kind, const std::string& query)
+{
+	CefRefPtr<View> v = find(view);
+	CefRefPtr<CefBrowser> b = v && v->is_site() ? v->browser() : nullptr;
+	if (!b)
+		return false;
+	const site_def* s = find_site(kind);
+	if (what == "back")
+		b->GoBack();
+	else if (what == "forward")
+		b->GoForward();
+	else if (what == "reload")
+		b->Reload();
+	else if (what == "stop")
+		b->StopLoad();
+	else if (what == "home" && s)
+		b->GetMainFrame()->LoadURL(site_url(*s, query));
+	else
+		return false;
+	v->dirty();
+	return true;
+}
+
+void site_sleep(const std::string& view, bool sleep)
+{
+	CefRefPtr<View> v = find(view);
+	CefRefPtr<CefBrowser> b = v && v->is_site() ? v->browser() : nullptr;
+	if (!b)
+		return;
+	b->GetHost()->SetAudioMuted(sleep);
+	if (sleep) // the player starts it again itself
+		b->GetMainFrame()->ExecuteJavaScript("document.querySelectorAll('video,audio').forEach(m=>m.pause())", CefString(), 0);
+}
+
+#ifdef WEBUI_BENCH // tools\tests\webui_cef only: a look inside a site
+void bench_js(const std::string& view, const std::string& code)
+{
+	CefRefPtr<View> v = find(view);
+	if (CefRefPtr<CefBrowser> b = v ? v->browser() : nullptr)
+		b->GetMainFrame()->ExecuteJavaScript(code, CefString(), 0);
+}
+// what may give a page its frames back: 1 - hidden and shown to Chromium, 2 - a picture asked; 3 - takes them away
+void bench_host(const std::string& view, int what)
+{
+	CefRefPtr<CefBrowserHost> h = host_of(view);
+	if (!h)
+		return;
+	if (what == 1)
+		h->WasHidden(true), h->WasHidden(false);
+	else if (what == 3)
+		h->WasHidden(true);
+	else
+		h->Invalidate(PET_VIEW);
+}
+#endif
+
+bool site_fullscreen(const std::string& view)
+{
+	CefRefPtr<View> v = find(view);
+	return v && v->m_fullscreen.load();
+}
+
+void site_exit_fullscreen(const std::string& view)
+{
+	CefRefPtr<View> v = find(view);
+	if (CefRefPtr<CefBrowser> b = v && v->is_site() ? v->browser() : nullptr)
+	{
+		b->GetHost()->ExitFullscreen(false);
+		v->dirty();
+	}
+}
+
+void set_game_frames(bool on) { g_game_frames = on; }
+
+bool game_frames(const std::string& view)
+{
+	CefRefPtr<View> v = find(view);
+	return v && v->m_ext;
+}
+
+void begin_frames()
+{
+	const double t = now_ms();
+	g_game_tick = t;
+	begin_due(t, false);
+	for (auto& it : g_views)
+		if (it.second->m_ext && !it.second->is_site())
+			it.second->watch(t);
+	if (g_chase)
+		g_quit_cv.notify_all();
+}
+
+static void screen_clock_main(CefRefPtr<View> v)
+{
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); // it only asks; the load takes all the cores
+	double last = 0;
+	while (g_screen_on)
+	{
+		const double t = now_ms();
+		if (FAILED(DwmFlush()) || now_ms() - t < 1.0)
+			Sleep(4); // no compositor to wait for (a remote session, the display is off)
+		const double t1 = now_ms();
+		if (t1 - last < 12.0)
+			continue; // a fast display: each second or third of its frames
+		last = t1;
+		v->begin(t1);
+	}
+}
+
+bool screen_open(const std::string& view, void* hwnd, bool now)
+{
+	screen_close();
+	CefRefPtr<View> v = find(view);
+	if (!v || !v->m_ext || v->mode() != paint_gpu || !hwnd)
+		return false;
+	if (g_screen_clock.joinable())
+		g_screen_clock.join(); // of the last time: it is over
+	{
+		std::lock_guard<std::mutex> lock(g_gpu.mx);
+		if (!g_screen.open(HWND(hwnd), v.get()))
+			return false;
+	}
+	if (now)
+		v->show_last();
+	v->m_screen = true;
+	g_screen_on = true;
+	g_screen_clock = std::thread(screen_clock_main, v);
+	return true;
+}
+
+void screen_close()
+{
+	g_screen_on = false;
+	for (auto& it : g_views)
+		it.second->m_screen = false;
+	std::lock_guard<std::mutex> lock(g_gpu.mx);
+	if (g_screen.owner)
+		g_screen.close();
+}
+
+screen_info screen()
+{
+	std::lock_guard<std::mutex> lock(g_gpu.mx);
+	return g_screen.info;
+}
+
+void invalidate(const std::string& view)
+{
+	if (CefRefPtr<View> v = find(view))
+		v->dirty();
+	if (CefRefPtr<CefBrowserHost> host = host_of(view))
+		host->Invalidate(PET_VIEW);
 }
 
 bool text_input(const std::string& view)
@@ -1971,6 +3014,8 @@ void set_frame_rate(const std::string& view, int fps)
 		return;
 	fps = fps > 0 ? std::clamp(fps, 1, 240) : 0;
 	v->m_fps = fps;
+	if (v->m_ext)
+		return; // due() keeps the rate
 	if (CefRefPtr<CefBrowserHost> host = host_of(view))
 		host->SetWindowlessFrameRate(fps ? fps : g_frame_rate);
 }
@@ -1980,7 +3025,13 @@ void destroy(const std::string& view)
 	auto it = g_views.find(view);
 	if (it == g_views.end())
 		return;
+	if (it->second->m_screen.load())
+		screen_close();
 	it->second->close();
+	{
+		std::lock_guard<std::mutex> lock(g_ext_mx);
+		g_ext.erase(std::remove(g_ext.begin(), g_ext.end(), it->second), g_ext.end());
+	}
 	g_views.erase(it);
 }
 
@@ -2003,6 +3054,7 @@ void resize(const std::string& view, int w, int h, float scale)
 		if (scale_changed)
 			host->NotifyScreenInfoChanged();
 		host->WasResized();
+		v->dirty();
 	}
 }
 
@@ -2013,6 +3065,7 @@ void navigate(const std::string& view, const std::string& url)
 	if (b)
 	{
 		v->m_engine_nav = true;
+		note_foreign(has_player(url));
 		if (CefRefPtr<CefFrame> f = b->GetMainFrame())
 			f->LoadURL(url);
 	}
@@ -2043,7 +3096,10 @@ void execute(const std::string& view, const std::string& js)
 	CefRefPtr<CefBrowser> b = v ? v->browser() : nullptr;
 	CefRefPtr<CefFrame> f = b ? b->GetMainFrame() : nullptr;
 	if (f && is_webui_url(f->GetURL().ToString())) // only into a page of the game
+	{
 		f->ExecuteJavaScript(js, "", 0);
+		v->dirty();
+	}
 }
 
 void send(const std::string& view, const std::string& json)
@@ -2057,6 +3113,7 @@ void send(const std::string& view, const std::string& json)
 	CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create("webui.recv");
 	msg->GetArgumentList()->SetString(0, json);
 	f->SendProcessMessage(PID_RENDERER, msg);
+	v->dirty();
 }
 
 void devtools(const std::string& view)
@@ -2071,6 +3128,8 @@ void devtools(const std::string& view)
 
 void mouse_move(const std::string& view, int x, int y, int mods, bool leave)
 {
+	if (CefRefPtr<View> v = find(view))
+		v->dirty(2); // hover
 	if (CefRefPtr<CefBrowserHost> host = host_of(view))
 	{
 		CefMouseEvent e;
@@ -2146,6 +3205,8 @@ void key_char(const std::string& view, wchar_t c, int mods)
 
 void focus(const std::string& view, bool on)
 {
+	if (CefRefPtr<View> v = find(view))
+		v->dirty();
 	if (CefRefPtr<CefBrowserHost> host = host_of(view))
 		host->SetFocus(on);
 }
@@ -2160,8 +3221,16 @@ void set_hidden(const std::string& view, bool hidden)
 {
 	if (CefRefPtr<View> v = find(view))
 	{
-		v->m_hidden = hidden;
+		const bool was = v->m_hidden.exchange(hidden);
 		v->m_input_at = 0.0; // an input before the hide or the show is not timed
+		if (v->m_ext)
+		{
+			if (was != hidden)
+				v->tell_hidden(hidden);
+			if (!hidden)
+				v->dirty();
+			return; // no frames, no requestAnimationFrame; what it painted stays, so it is shown at once
+		}
 	}
 	if (CefRefPtr<CefBrowserHost> host = host_of(view))
 		host->WasHidden(hidden); // no frames, no requestAnimationFrame, timers throttled
@@ -2235,26 +3304,18 @@ std::string addon_of_url(const std::string& url) { return addon_of(url); }
 
 const char* init_report() { return g_init_report.c_str(); }
 
-void set_allowed_hosts(const std::map<std::string, std::vector<std::string>>& addon_hosts)
+bool start_painted() { return g_tl_painted.load(); }
+
+std::string start_timeline()
+{
+	std::lock_guard<std::mutex> lock(g_tl_mx);
+	return g_tl;
+}
+
+void set_allowed_hosts(const std::map<std::string, net_rule>& addon_rules)
 {
 	std::lock_guard<std::mutex> lock(g_hosts_mx);
-	g_addon_hosts.clear();
-	g_addon_csp.clear();
-	for (const auto& it : addon_hosts)
-	{
-		std::string csp;
-		for (std::string h : it.second)
-		{
-			for (char& c : h)
-				c = char(tolower((unsigned char)c));
-			if (h.empty())
-				continue;
-			g_addon_hosts[it.first].push_back(h);
-			csp += (csp.empty() ? "" : " ") + std::string("https://") + h;
-		}
-		if (!csp.empty())
-			g_addon_csp[it.first] = csp;
-	}
+	g_addon_net = addon_rules;
 }
 
 void add_deferred(const std::string& prefix)

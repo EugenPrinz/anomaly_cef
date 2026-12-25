@@ -35,6 +35,7 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 ENGINE_API float psVisDistance = 1.f;
+ENGINE_API int psFrameLatency = 0; // [ext:webui] rs_frame_latency
 static const float MAX_NOISE_FREQ = 0.03f;
 
 //#define WEATHER_LOGGING

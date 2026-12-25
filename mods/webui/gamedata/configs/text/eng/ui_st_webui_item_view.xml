@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- [ext:webui] item_view addon: the language of its page (its own texts are in lang.js) -->
+<string_table>
+	<string id="ui_st_webui_item_view_lang">
+		<text>en</text>
+	</string>
+</string_table>

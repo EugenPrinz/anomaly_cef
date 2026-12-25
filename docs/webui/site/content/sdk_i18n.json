@@ -1,0 +1,365 @@
+{
+	"Версия API игры для страниц":
+		{"uk": "Версія API гри для сторінок",
+		"en": "The version of the game API for pages"},
+	"Права этой страницы":
+		{"uk": "Дозволи цієї сторінки",
+		"en": "The permissions of this page"},
+	"Все функции каталога и доступны ли они этой странице":
+		{"uk": "Усі функції каталогу та їхня доступність для цієї сторінки",
+		"en": "All functions of the catalog and whether this page may call them"},
+	"Строка игры по id (st_*)":
+		{"uk": "Рядок гри за id (st_*)",
+		"en": "A game string by its id (st_*)"},
+	"Миллисекунды с запуска уровня (time_global)":
+		{"uk": "Мілісекунди від запуску рівня (time_global)",
+		"en": "Milliseconds since the level started (time_global)"},
+	"Игровые дата и время":
+		{"uk": "Ігрові дата й час",
+		"en": "The game date and time"},
+	"Id уровня (l01_escape)":
+		{"uk": "Id рівня (l01_escape)",
+		"en": "The level id (l01_escape)"},
+	"Час суток":
+		{"uk": "Година доби",
+		"en": "The hour of the day"},
+	"Минуты":
+		{"uk": "Хвилини",
+		"en": "Minutes"},
+	"День":
+		{"uk": "День",
+		"en": "The day"},
+	"Текущая погода":
+		{"uk": "Поточна погода",
+		"en": "The current weather"},
+	"Сила дождя 0..1":
+		{"uk": "Сила дощу 0..1",
+		"en": "Rain intensity, 0..1"},
+	"Есть ли секция в system.ltx":
+		{"uk": "Чи є секція в system.ltx",
+		"en": "Whether the section exists in system.ltx"},
+	"Строка параметра секции (SYS_GetParam 0)":
+		{"uk": "Рядкове значення параметра секції (SYS_GetParam 0)",
+		"en": "A section parameter as a string (SYS_GetParam 0)"},
+	"Число параметра секции (SYS_GetParam 2)":
+		{"uk": "Числове значення параметра секції (SYS_GetParam 2)",
+		"en": "A section parameter as a number (SYS_GetParam 2)"},
+	"Флаг параметра секции (SYS_GetParam 1)":
+		{"uk": "Логічне значення параметра секції (SYS_GetParam 1)",
+		"en": "A section parameter as a boolean (SYS_GetParam 1)"},
+	"Id игрока":
+		{"uk": "Id гравця",
+		"en": "The player's id"},
+	"Всё состояние игрока одной таблицей (как game.actor())":
+		{"uk": "Увесь стан гравця однією таблицею (як game.actor())",
+		"en": "The whole state of the player in one table (like game.actor())"},
+	"Здоровье 0..1":
+		{"uk": "Здоров'я 0..1",
+		"en": "Health, 0..1"},
+	"Выносливость 0..1":
+		{"uk": "Витривалість 0..1",
+		"en": "Stamina, 0..1"},
+	"Радиация 0..1":
+		{"uk": "Радіація 0..1",
+		"en": "Radiation, 0..1"},
+	"Кровотечение 0..1":
+		{"uk": "Кровотеча 0..1",
+		"en": "Bleeding, 0..1"},
+	"Пси-здоровье 0..1":
+		{"uk": "Псі-здоров'я 0..1",
+		"en": "Psi health, 0..1"},
+	"Деньги":
+		{"uk": "Гроші",
+		"en": "Money"},
+	"Имя":
+		{"uk": "Ім'я",
+		"en": "Name"},
+	"Группировка (id)":
+		{"uk": "Угруповання (id)",
+		"en": "The faction (id)"},
+	"Ранг (число)":
+		{"uk": "Ранг (число)",
+		"en": "The rank (a number)"},
+	"Репутация":
+		{"uk": "Репутація",
+		"en": "Reputation"},
+	"Позиция":
+		{"uk": "Позиція",
+		"en": "Position"},
+	"Предмет в руках":
+		{"uk": "Предмет у руках",
+		"en": "The item in the hands"},
+	"Предмет в слоте 1..13":
+		{"uk": "Предмет у слоті 1..13",
+		"en": "The item in slot 1..13"},
+	"Предметы игрока (как webui_kit.item)":
+		{"uk": "Предмети гравця (як webui_kit.item)",
+		"en": "The player's items (like webui_kit.item)"},
+	"Первый предмет секции у игрока":
+		{"uk": "Перший предмет секції в гравця",
+		"en": "The player's first item of the section"},
+	"Сколько предметов секции у игрока (патроны — штук в пачках)":
+		{"uk": "Скільки предметів секції має гравець (для набоїв — кількість у пачках)",
+		"en": "How many items of the section the player has (for ammunition, the rounds in the boxes)"},
+	"Предметы контейнера (игрок, открытый или рядом стоящий ящик/труп)":
+		{"uk": "Предмети контейнера (гравець, відкритий або розташований поруч ящик чи тіло)",
+		"en": "The items of a container (the player, or an open or nearby box or body)"},
+	"Полные сведения о предмете (описание, улучшения)":
+		{"uk": "Повні відомості про предмет (опис, покращення)",
+		"en": "Full information about an item (description, upgrades)"},
+	"Объект в сети по id":
+		{"uk": "Об'єкт в онлайні за id",
+		"en": "An online object by its id"},
+	"Объект под прицелом":
+		{"uk": "Об'єкт під прицілом",
+		"en": "The object under the crosshair"},
+	"Объекты рядом с игроком (kind: stalker|monster|item|box|any), ближние первыми; у существ alive, у ящиков open, lootable - можно ли обыскать (открытый ящик или труп)":
+		{"uk": "Об'єкти поруч із гравцем (kind: stalker|monster|item|box|any), спершу найближчі; в істот — alive, у ящиків — open, lootable — чи можна обшукати (відкритий ящик або тіло)",
+		"en": "Objects near the player (kind: stalker|monster|item|box|any), nearest first; creatures have alive, boxes have open, and lootable tells whether it can be searched (an open box or a body)"},
+	"Следить за ящиком / трупом рядом (в 3 м, открытым): game.inventory(id) шлёт его изменения, пока не container.close или пока он не уйдёт (событие container_gone)":
+		{"uk": "Стежити за ящиком або тілом поруч (у межах 3 м, відкритим): game.inventory(id) надсилає його зміни до виклику container.close або доки він не зникне (подія container_gone)",
+		"en": "Watch a nearby box or body (within 3 m, open): game.inventory(id) sends its changes until container.close is called or it is gone (the container_gone event)"},
+	"Перестать следить за контейнером (container.open)":
+		{"uk": "Припинити стежити за контейнером (container.open)",
+		"en": "Stop watching a container (container.open)"},
+	"Секция объекта":
+		{"uk": "Секція об'єкта",
+		"en": "The section of the object"},
+	"Имя объекта движка":
+		{"uk": "Ім'я об'єкта рушія",
+		"en": "The engine name of the object"},
+	"Жив ли (для существ)":
+		{"uk": "Чи живий (для істот)",
+		"en": "Whether it is alive (for creatures)"},
+	"Здоровье существа 0..1":
+		{"uk": "Здоров'я істоти 0..1",
+		"en": "The health of a creature, 0..1"},
+	"Состояние предмета 0..1":
+		{"uk": "Стан предмета 0..1",
+		"en": "The condition of an item, 0..1"},
+	"Расстояние до игрока, м":
+		{"uk": "Відстань до гравця, м",
+		"en": "The distance to the player, in meters"},
+	"Имя персонажа":
+		{"uk": "Ім'я персонажа",
+		"en": "The name of the character"},
+	"Группировка":
+		{"uk": "Угруповання",
+		"en": "The faction"},
+	"Владелец предмета":
+		{"uk": "Власник предмета",
+		"en": "The owner of the item"},
+	"Вес предмета":
+		{"uk": "Вага предмета",
+		"en": "The weight of the item"},
+	"Цена предмета":
+		{"uk": "Ціна предмета",
+		"en": "The price of the item"},
+	"Профиль персонажа (bar_dolg_medic, ...)":
+		{"uk": "Профіль персонажа (bar_dolg_medic, ...)",
+		"en": "The profile of the character (bar_dolg_medic, ...)"},
+	"Ранг персонажа (число)":
+		{"uk": "Ранг персонажа (число)",
+		"en": "The rank of the character (a number)"},
+	"Портрет персонажа (имя текстуры)":
+		{"uk": "Портрет персонажа (назва текстури)",
+		"en": "The portrait of the character (a texture name)"},
+	"Личное отношение NPC к игроку":
+		{"uk": "Особисте ставлення NPC до гравця",
+		"en": "The NPC's personal attitude to the player"},
+	"Общее отношение NPC к игроку (личное + группировки + ранг)":
+		{"uk": "Загальне ставлення NPC до гравця (особисте + угруповання + ранг)",
+		"en": "The NPC's overall attitude to the player (personal + faction + rank)"},
+	"friend|neutral|enemy - как NPC относится к игроку":
+		{"uk": "friend|neutral|enemy — як NPC ставиться до гравця",
+		"en": "friend|neutral|enemy: how the NPC treats the player"},
+	"Отношение группировки NPC к игроку":
+		{"uk": "Ставлення угруповання NPC до гравця",
+		"en": "The attitude of the NPC's faction to the player"},
+	"Торговец ли":
+		{"uk": "Чи є торговцем",
+		"en": "Whether the character is a trader"},
+	"Изменить личное отношение живого NPC к игроку на delta (-20..20). Возвращает новое. Только NPC окна (открытого из разговора с ним) или в 6 м":
+		{"uk": "Змінити особисте ставлення живого NPC до гравця на delta (-20..20). Повертає нове значення. Лише для NPC вікна (відкритого з розмови з ним) або в межах 6 м",
+		"en": "Changes the personal attitude of a living NPC to the player by delta (-20..20). Returns the new value. Only for the NPC of the window (opened from a conversation with them) or within 6 m"},
+	"Разговор как его видит родное окно: { open, npc, actor, mode, trade, upgrade, can_break, covered, seq, log: [{ n, who, name, text, ... }] (только n > from_n), questions: [{ id, text, num, final }] }":
+		{"uk": "Розмова, як її бачить рідне вікно: { open, npc, actor, mode, trade, upgrade, can_break, covered, seq, log: [{ n, who, name, text, ... }] (лише n > from_n), questions: [{ id, text, num, final }] }",
+		"en": "The conversation as the native window sees it: { open, npc, actor, mode, trade, upgrade, can_break, covered, seq, log: [{ n, who, name, text, ... }] (only n > from_n), questions: [{ id, text, num, final }] }"},
+	"Выбрать реплику (id из questions) (только окно разговора и страницы игры)":
+		{"uk": "Вибрати репліку (id із questions) (лише вікно розмови та сторінки гри)",
+		"en": "Choose a reply (an id from questions) (only the conversation window and the game's own pages)"},
+	"Перейти к торговле (только окно разговора и страницы игры)":
+		{"uk": "Перейти до торгівлі (лише вікно розмови та сторінки гри)",
+		"en": "Switch to trading (only the conversation window and the game's own pages)"},
+	"Перейти к улучшению (только окно разговора и страницы игры)":
+		{"uk": "Перейти до покращення (лише вікно розмови та сторінки гри)",
+		"en": "Switch to upgrades (only the conversation window and the game's own pages)"},
+	"Закончить разговор (если можно) (только окно разговора и страницы игры)":
+		{"uk": "Завершити розмову (якщо можливо) (лише вікно розмови та сторінки гри)",
+		"en": "End the conversation, if possible (only the conversation window and the game's own pages)"},
+	"Ранг словами, как в окне персонажа":
+		{"uk": "Ранг словами, як у вікні персонажа",
+		"en": "The rank in words, as in the character window"},
+	"Репутация словами, как в окне персонажа":
+		{"uk": "Репутація словами, як у вікні персонажа",
+		"en": "The reputation in words, as in the character window"},
+	"Использовать (съесть) предмет":
+		{"uk": "Використати (з'їсти) предмет",
+		"en": "Use (eat) an item"},
+	"Выбросить предмет":
+		{"uk": "Викинути предмет",
+		"en": "Drop an item"},
+	"Переложить предмет между игроком и контейнером (открытым или рядом)":
+		{"uk": "Перекласти предмет між гравцем і контейнером (відкритим або поруч)",
+		"en": "Move an item between the player and a container (open or nearby)"},
+	"Надеть / взять в слот":
+		{"uk": "Одягнути або взяти у слот",
+		"en": "Equip an item into a slot"},
+	"Снять в рюкзак":
+		{"uk": "Зняти в рюкзак",
+		"en": "Unequip an item into the backpack"},
+	"Характеристики предмета как в родной подсказке: группа, слот, строки (значение, полоса или текст), у оружия патроны и модули":
+		{"uk": "Характеристики предмета, як у рідній підказці: група, слот, рядки (значення, смуга або текст), у зброї — набої та модулі",
+		"en": "The item's stats as in the native tooltip: group, slot, rows (a value, a bar or text), and for weapons the ammunition and attachments"},
+	"Параметры секции предмета С ЕГО улучшениями (оружие - через объект: hit_power, fire_dispersion_base, ...), до 24 имён":
+		{"uk": "Параметри секції предмета З ЙОГО покращеннями (зброя — через об'єкт: hit_power, fire_dispersion_base, ...), до 24 імен",
+		"en": "Section parameters of an item WITH ITS upgrades (weapons are read through the object: hit_power, fire_dispersion_base, ...), up to 24 names"},
+	"Разрядить оружие":
+		{"uk": "Розрядити зброю",
+		"en": "Unload a weapon"},
+	"Дать (или забрать, если меньше нуля) деньги; не больше 100000 за раз, 10 раз в минуту. Возвращает новый баланс":
+		{"uk": "Дати (або забрати, якщо менше нуля) гроші; не більше 100000 за раз, 10 разів на хвилину. Повертає новий баланс",
+		"en": "Gives money (or takes it when negative); at most 100000 at a time, 10 times a minute. Returns the new balance"},
+	"Изменить здоровье на delta (-1..1), как actor.health = delta в Lua. Возвращает новое значение":
+		{"uk": "Змінити здоров'я на delta (-1..1), як actor.health = delta в Lua. Повертає нове значення",
+		"en": "Changes health by delta (-1..1), like actor.health = delta in Lua. Returns the new value"},
+	"Изменить выносливость на delta (-1..1), как actor.power = delta в Lua. Возвращает новое значение":
+		{"uk": "Змінити витривалість на delta (-1..1), як actor.power = delta в Lua. Повертає нове значення",
+		"en": "Changes stamina by delta (-1..1), like actor.power = delta in Lua. Returns the new value"},
+	"Изменить радиацию на delta (-1..1), как actor.radiation = delta в Lua. Возвращает новое значение":
+		{"uk": "Змінити радіацію на delta (-1..1), як actor.radiation = delta в Lua. Повертає нове значення",
+		"en": "Changes radiation by delta (-1..1), like actor.radiation = delta in Lua. Returns the new value"},
+	"Создать предметы секции в инвентаре игрока (1..10 штук, 20 вызовов в минуту)":
+		{"uk": "Створити предмети секції в інвентарі гравця (1..10 штук, 20 викликів на хвилину)",
+		"en": "Creates items of a section in the player's inventory (1..10 items, 20 calls a minute)"},
+	"Перевести игровое время вперёд на 1..1440 минут":
+		{"uk": "Перевести ігровий час уперед на 1..1440 хвилин",
+		"en": "Moves the game time forward by 1..1440 minutes"},
+	"Новость в КПК (заголовок, текст, текстура иконки ui_*)":
+		{"uk": "Новина в КПК (заголовок, текст, текстура іконки ui_*)",
+		"en": "A PDA news message (title, text, ui_* icon texture)"},
+	"Сообщение посреди экрана (actor_menu.set_msg)":
+		{"uk": "Повідомлення посередині екрана (actor_menu.set_msg)",
+		"en": "A message in the middle of the screen (actor_menu.set_msg)"},
+	"Окна своего аддона":
+		{"uk": "Вікна свого аддона",
+		"en": "The windows of the same addon"},
+	"Открыть окно своего аддона":
+		{"uk": "Відкрити вікно свого аддона",
+		"en": "Opens a window of the same addon"},
+	"Постобработка игры из файла anims\\<file>.ppe (как у выброса, контузии). Возвращает id для pp_factor / pp_stop":
+		{"uk": "Постобробка гри з файлу anims\\<file>.ppe (як під час викиду чи контузії). Повертає id для pp_factor / pp_stop",
+		"en": "Game post-processing from the file anims\\<file>.ppe (as in an emission or a concussion). Returns an id for pp_factor / pp_stop"},
+	"Сила постобработки 0..1":
+		{"uk": "Сила постобробки 0..1",
+		"en": "The strength of the post-processing, 0..1"},
+	"Убрать постобработку":
+		{"uk": "Прибрати постобробку",
+		"en": "Removes the post-processing"},
+	"Параметрическая постобработка движка (только на уровне): { duality: {h, v} 0..0.2, noise: {intensity 0..1, grain 0.1..2, fps 1..60}, blur, gray 0..1, color_base/color_gray: {r,g,b} 0..1, color_add: {r,g,b} -1..1 }; слоты 0..3 складываются":
+		{"uk": "Параметрична постобробка рушія (лише на рівні): { duality: {h, v} 0..0.2, noise: {intensity 0..1, grain 0.1..2, fps 1..60}, blur, gray 0..1, color_base/color_gray: {r,g,b} 0..1, color_add: {r,g,b} -1..1 }; слоти 0..3 додаються",
+		"en": "Parametric engine post-processing (only on a level): { duality: {h, v} 0..0.2, noise: {intensity 0..1, grain 0.1..2, fps 1..60}, blur, gray 0..1, color_base/color_gray: {r,g,b} 0..1, color_add: {r,g,b} -1..1 }; slots 0..3 add up"},
+	"Убрать параметрическую постобработку слота (-1 - все)":
+		{"uk": "Прибрати параметричну постобробку слота (-1 — усі)",
+		"en": "Removes the parametric post-processing of a slot (-1 for all)"},
+	"Искажение экрана картой: map_page - страница аддона (в его папке), рисующая карту (R,G - сдвиг, 0.5 - нет; B - размытие; A - маска); strength 0..1, 0 - выключить. Одна карта на игру: последний вызов":
+		{"uk": "Спотворення екрана картою: map_page — сторінка аддона (у його папці), що малює карту (R,G — зсув, 0.5 — без зсуву; B — розмиття; A — маска); strength 0..1, 0 — вимкнути. Одна карта на гру: діє останній виклик",
+		"en": "Screen distortion by a map: map_page is a page of the addon (in its folder) that draws the map (R,G: shift, 0.5 means none; B: blur; A: mask); strength 0..1, 0 turns it off. One map per game: the last call wins"},
+	"Анимация камеры игры anims\\<file>.anm (camera_effects\\...). Возвращает id для camera.stop":
+		{"uk": "Анімація камери гри anims\\<file>.anm (camera_effects\\...). Повертає id для camera.stop",
+		"en": "A game camera animation, anims\\<file>.anm (camera_effects\\...). Returns an id for camera.stop"},
+	"Остановить анимацию камеры":
+		{"uk": "Зупинити анімацію камери",
+		"en": "Stops a camera animation"},
+	"Тряска камеры: до ±1.5° (наклоны, плавный шум), гаснет в последние 30%; одна на страницу, новая заменяет; амплитуда 0 - стоп. Прицел и ввод не трогает":
+		{"uk": "Тремтіння камери: до ±1.5° (нахили, плавний шум), згасає в останні 30%; одне на сторінку, нове замінює попереднє; амплітуда 0 — зупинка. Не впливає на приціл і введення",
+		"en": "Camera shake: up to ±1.5° (tilts, smooth noise), fades out over the last 30%; one per page, a new one replaces it; amplitude 0 stops it. Does not affect the crosshair or input"},
+	"Звук игры sounds\\<file>.ogg в 2D (громкость 0..1 от игровой). Возвращает id для sound.stop":
+		{"uk": "Звук гри sounds\\<file>.ogg у 2D (гучність 0..1 від ігрової). Повертає id для sound.stop",
+		"en": "A game sound, sounds\\<file>.ogg, in 2D (volume 0..1 of the game volume). Returns an id for sound.stop"},
+	"Остановить звук":
+		{"uk": "Зупинити звук",
+		"en": "Stops a sound"},
+	"Попросить у игрока доступ к сайтам аддона ([addon] hosts, embeds, sites); отказ — E_PERMISSION":
+		{"uk": "Попросити в гравця доступ до сайтів аддона ([addon] hosts, embeds, sites); відмова — E_PERMISSION",
+		"en": "Asks the player for access to the addon's sites ([addon] hosts, embeds, sites); a refusal is E_PERMISSION"},
+	"Доступ аддона к сети: on, ask (ещё не спрашивали), off, undeclared":
+		{"uk": "Доступ аддона до мережі: on, ask (ще не запитували), off, undeclared",
+		"en": "The addon's network access: on, ask (not asked yet), off, undeclared"},
+	"Открыть сайт из [addon] sites (youtube, google) поверх прямоугольника страницы; query — поиск, пустая строка — главная, v=<id> — видео YouTube":
+		{"uk": "Відкрити сайт із [addon] sites (youtube, google) поверх прямокутника сторінки; query — пошук, порожній рядок — головна, v=<id> — відео YouTube",
+		"en": "Opens a site from [addon] sites (youtube, google) over a rectangle of the page; query is a search, an empty string is the home page, v=<id> is a YouTube video"},
+	"Передвинуть открытый сайт":
+		{"uk": "Пересунути відкритий сайт",
+		"en": "Moves the open site"},
+	"Кнопки открытого сайта: back, forward, reload, stop, home":
+		{"uk": "Кнопки відкритого сайту: back, forward, reload, stop, home",
+		"en": "The buttons of the open site: back, forward, reload, stop, home"},
+	"Убрать открытый сайт на время (видео на паузе, звука нет) и вернуть":
+		{"uk": "Тимчасово сховати відкритий сайт (відео на паузі, без звуку) і повернути його",
+		"en": "Hides the open site for a while (video paused, no sound) and brings it back"},
+	"Закрыть открытый сайт":
+		{"uk": "Закрити відкритий сайт",
+		"en": "Closes the open site"},
+	"Значение из хранилища (в сохранении игры)":
+		{"uk": "Значення зі сховища (у збереженні гри)",
+		"en": "A value from the storage (in the saved game)"},
+	"Записать значение (JSON до 16 КБ; на аддон до 256 КБ и 256 ключей)":
+		{"uk": "Записати значення (JSON до 16 КБ; на аддон до 256 КБ і 256 ключів)",
+		"en": "Writes a value (JSON up to 16 KB; up to 256 KB and 256 keys per addon)"},
+	"Удалить значение":
+		{"uk": "Видалити значення",
+		"en": "Deletes a value"},
+	"Ключи хранилища":
+		{"uk": "Ключі сховища",
+		"en": "The keys of the storage"},
+	"Игрок погибает: { who: GameObject|null }":
+		{"uk": "Гравець гине: { who: GameObject|null }",
+		"en": "The player dies: { who: GameObject|null }"},
+	"Игрока ранили: { amount, who: GameObject|null, bone, dir: градусы источника от взгляда (0 впереди, 90 справа, -90 слева, 180 сзади) | null, type: wound|fire_wound|burn|light_burn|shock|chemical_burn|radiation|telepatic|strike|explosion|wound_2 | null, power: сила до брони | null }":
+		{"uk": "Гравця поранено: { amount, who: GameObject|null, bone, dir: градуси джерела від напрямку погляду (0 — попереду, 90 — праворуч, -90 — ліворуч, 180 — позаду) | null, type: wound|fire_wound|burn|light_burn|shock|chemical_burn|radiation|telepatic|strike|explosion|wound_2 | null, power: сила до врахування броні | null }",
+		"en": "The player is hit: { amount, who: GameObject|null, bone, dir: degrees of the source from the view direction (0 ahead, 90 right, -90 left, 180 behind) | null, type: wound|fire_wound|burn|light_burn|shock|chemical_burn|radiation|telepatic|strike|explosion|wound_2 | null, power: the force before armor | null }"},
+	"Контейнер из container.open больше не рядом: { id, why: far|closed|gone } - его инвентарь больше не приходит":
+		{"uk": "Контейнер із container.open більше не поруч: { id, why: far|closed|gone } — його інвентар більше не надходить",
+		"en": "The container from container.open is no longer near: { id, why: far|closed|gone }; its inventory is no longer sent"},
+	"Наступил новый час: { hour }":
+		{"uk": "Настала нова година: { hour }",
+		"en": "A new hour begins: { hour }"},
+	"Игрок выбросил предмет: { item }":
+		{"uk": "Гравець викинув предмет: { item }",
+		"en": "The player dropped an item: { item }"},
+	"Игрок подобрал предмет: { item }":
+		{"uk": "Гравець підібрав предмет: { item }",
+		"en": "The player picked up an item: { item }"},
+	"Игрок использовал предмет: { item: GameObject }":
+		{"uk": "Гравець використав предмет: { item: GameObject }",
+		"en": "The player used an item: { item: GameObject }"},
+	"Загружен уровень: { level }":
+		{"uk": "Завантажено рівень: { level }",
+		"en": "A level is loaded: { level }"},
+	"Деньги изменились: { money, delta }":
+		{"uk": "Гроші змінилися: { money, delta }",
+		"en": "The money changed: { money, delta }"},
+	"Погиб NPC: { npc: GameObject, killer: GameObject|null }":
+		{"uk": "Загинув NPC: { npc: GameObject, killer: GameObject|null }",
+		"en": "An NPC died: { npc: GameObject, killer: GameObject|null }"},
+	"NPC окна (открытого из разговора) ушёл, погиб или стал врагом: { npc: GameObject, why: far|dead|hostile|gone } - окно закроется само через 1 с":
+		{"uk": "NPC вікна (відкритого з розмови) пішов, загинув або став ворогом: { npc: GameObject, why: far|dead|hostile|gone } — вікно закриється саме через 1 с",
+		"en": "The NPC of the window (opened from a conversation) left, died or became hostile: { npc: GameObject, why: far|dead|hostile|gone }; the window closes by itself in 1 s"},
+	"Игрок поспал: { hours }":
+		{"uk": "Гравець поспав: { hours }",
+		"en": "The player slept: { hours }"},
+	"Разговор: { kind: open|update|covered|uncovered|close, seq, state: изменения с прошлого события этой страницы (talk.state) }":
+		{"uk": "Розмова: { kind: open|update|covered|uncovered|close, seq, state: зміни від попередньої події цієї сторінки (talk.state) }",
+		"en": "A conversation: { kind: open|update|covered|uncovered|close, seq, state: the changes since the previous event of this page (talk.state) }"}
+}

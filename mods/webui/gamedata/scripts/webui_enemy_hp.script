@@ -33,7 +33,6 @@
 -- mutants = bool, who = "enemy"|"all" } (size, numbers, names... are the page's own).
 
 local VIEW = "enemy_hp"          -- the view of the widget (addon.ltx [hud]); also the addon folder
-local PANEL_KEY = "DIK_F10"      -- free in Anomaly's default binds (F6 hud_fx, F7 custom17, F8 hud_web, F9 quick load)
 local PICK_MS = 200              -- the targets chosen again this often (the positions are every frame)
 local LOS_MS = 120               -- the line of sight of a target checked again after this
 local RAYS_PER_FRAME = 3         -- at most this many rays a frame
@@ -58,6 +57,7 @@ local order = {}                 -- the ids shown, in order
 local info = {}                  -- id -> { kind, rel, bone, hp, dead_at, los, los_t, name, grp, rank }
 local last_pos = {}              -- the last enemy_hp_pos sent (flat)
 local list_dirty = true
+local told = false               -- the first bar of the level is in the log (-dbg)
 local los_rr = 1                 -- round robin of the rays
 local rp = nil                   -- one ray_pick for all the rays
 local timer = nil                -- profile_timer: Lua time a frame (the budget)
@@ -428,7 +428,11 @@ local function send_list()
 		t[i] = { id = id, name = s.name, grp = s.grp, rank = s.rank, kind = s.kind, rel = s.rel,
 			hp = math.floor((s.hp or 0) * 1000 + 0.5) / 1000, dead = s.dead_at and true or false }
 	end
-	emit("enemy_hp_list", { t = t })
+	emit("enemy_hp_list", { t = webui_bridge.array and webui_bridge.array(t) or t })   -- an empty one too is a JSON array
+	if #t > 0 and not told and webui.debug and webui.debug() then
+		told = true
+		printf("~ webui_enemy_hp: the first bar (%s), the page listens: %s, pins %s", t[1].name, has_kit_events() and webui_kit_api.has_listeners("enemy_hp_list"), pins_path())
+	end
 	last_pos = {}   -- the positions again (a new bar needs one even when nothing moves)
 end
 
@@ -443,7 +447,8 @@ local function on_hit(obj, amount, local_dir, who, bone)
 	hits[id] = now_ms() + cfg.hold * 1000
 	if cfg.mode == "hit" and not info[id] then next_pick = 0 end
 	local head = false
-	if bone and bone ~= 65535 then
+	-- a number only: on a death xr_motivator calls this with the string "from_death_callback" as the bone
+	if type(bone) == "number" and bone >= 0 and bone ~= 65535 then
 		local name = obj:bone_name(bone) or ""
 		head = name:find("head") ~= nil
 	end
@@ -464,6 +469,9 @@ end
 local function hud_shown()
 	if not db.actor or not db.actor:alive() then return false end
 	if panel then return true end
+	-- a window over the game (barter, a container...) keeps the HUD of the game: no bars through it
+	local f = webui.focused and webui.focused() or ""
+	if f ~= "" and f ~= VIEW then return false end
 	return main_hud_shown and main_hud_shown() or false
 end
 
@@ -486,7 +494,7 @@ local function set_panel(on)
 		return
 	end
 	panel = on
-	emit("enemy_hp_ui", { panel = on, bench = bench ~= nil })
+	emit("enemy_hp_ui", { panel = on, bench = bench ~= nil, dev = webui_demo ~= nil })
 	next_vis = 0
 	if on then
 		set_shown(true)
@@ -575,7 +583,7 @@ end
 local function reset_level_state()
 	ready, panel, shown = false, false, nil
 	hits, aim_id, aim_until, order, info, last_pos = {}, nil, 0, {}, {}, {}
-	list_dirty, next_pick = true, 0
+	list_dirty, next_pick, told = true, 0, false
 	bench = nil
 	if anchors_set and webui.anchors then pcall(webui.anchors, VIEW, nil) end
 	anchors_set = nil
@@ -695,11 +703,6 @@ local function on_event(kind)
 	end
 end
 
-local function on_key_press(dik)
-	if not enabled then return end
-	if dik == DIK_keys[PANEL_KEY] and db.actor and main_hud_shown and main_hud_shown() then set_panel(not panel) end
-end
-
 function on_game_start()
 	if not webui then return end -- an engine without webui
 	if webui_kit_api and webui_kit_api.register_event then
@@ -726,7 +729,7 @@ function on_game_start()
 	RegisterScriptCallback("monster_on_death_callback", on_death)
 	RegisterScriptCallback("GUI_on_show", function() next_vis = 0 end)
 	RegisterScriptCallback("GUI_on_hide", function() next_vis = 0 end)
-	RegisterScriptCallback("on_key_press", on_key_press)
+	if webui_kit_addons and webui_kit_addons.register_settings then webui_kit_addons.register_settings("enemy_hp", settings) end
 	if webui_bridge.ensure_callbacks then webui_bridge.ensure_callbacks() end
 	RegisterScriptCallback("on_webui_event", function(view, kind, data)
 		if view ~= "" or kind ~= "addons" then return end

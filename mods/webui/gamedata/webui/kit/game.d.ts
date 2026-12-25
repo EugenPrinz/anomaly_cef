@@ -2,7 +2,7 @@
 // The game API of webui pages (kit/js/game.js). In a page: /// <reference path="/kit/game.d.ts" /> or jsconfig.json.
 // API version 1. Every call is async (a Promise), every argument is checked by the game.
 
-export type Permission = 'actor.read' | 'actor.write' | 'addons.host' | 'addons.manage' | 'camera.fx' | 'game.control' | 'game.read' | 'inventory.read' | 'inventory.write' | 'map.actions' | 'map.write' | 'money.write' | 'options.write' | 'relations.write' | 'saves.write' | 'screen.fx' | 'sound.play' | 'spawn' | 'storage' | 'tasks.write' | 'ui.notify' | 'ui.window' | 'ui.windows' | 'world.read' | 'world.write';
+export type Permission = 'actor.read' | 'actor.write' | 'addons.host' | 'addons.manage' | 'camera.fx' | 'game.control' | 'game.read' | 'inventory.read' | 'inventory.write' | 'map.actions' | 'map.write' | 'money.write' | 'network' | 'options.write' | 'relations.write' | 'saves.write' | 'screen.fx' | 'sound.play' | 'spawn' | 'storage' | 'tasks.write' | 'ui.notify' | 'ui.window' | 'ui.windows' | 'world.read' | 'world.write';
 
 export type ErrorCode = 'E_UNKNOWN' | 'E_PERMISSION' | 'E_ARGS' | 'E_NOT_FOUND' | 'E_RATE' | 'E_FAILED' | 'E_BATCH' | 'E_TIMEOUT' | 'E_OFFLINE';
 export class GameError extends Error { code: ErrorCode; fn?: string; }
@@ -664,6 +664,55 @@ export interface Ns_sound {
 	 * Право: `sound.play` (write)
 	 */
 	stop(id: number): Promise<true>;
+}
+
+export interface Ns_net {
+	/**
+	 * Попросить у игрока доступ к сайтам аддона ([addon] hosts, embeds, sites); отказ — E_PERMISSION
+	 * Право: `network` (read)
+	 */
+	request(): Promise<true>;
+	/**
+	 * Доступ аддона к сети: on, ask (ещё не спрашивали), off, undeclared
+	 * Право: `api` (read)
+	 */
+	state(): Promise<string>;
+	/**
+	 * Открыть сайт из [addon] sites (youtube, google) поверх прямоугольника страницы; query — поиск, пустая строка — главная, v=<id> — видео YouTube
+	 * @param site ..16
+	 * @param query ..200
+	 * @param x 0..16384
+	 * @param y 0..16384
+	 * @param w 64..16384
+	 * @param h 64..16384
+	 * Право: `network` (write), не чаще 20 раз за 10 с
+	 */
+	site_open(site: string, query: string, x: number, y: number, w: number, h: number): Promise<true>;
+	/**
+	 * Передвинуть открытый сайт
+	 * @param x 0..16384
+	 * @param y 0..16384
+	 * @param w 64..16384
+	 * @param h 64..16384
+	 * Право: `network` (read)
+	 */
+	site_rect(x: number, y: number, w: number, h: number): Promise<unknown>;
+	/**
+	 * Кнопки открытого сайта: back, forward, reload, stop, home
+	 * @param what ..8, формат ^%l+$
+	 * Право: `network` (read)
+	 */
+	site_go(what: string): Promise<unknown>;
+	/**
+	 * Убрать открытый сайт на время (видео на паузе, звука нет) и вернуть
+	 * Право: `network` (read)
+	 */
+	site_show(on: boolean): Promise<unknown>;
+	/**
+	 * Закрыть открытый сайт
+	 * Право: `api` (read)
+	 */
+	site_close(): Promise<true>;
 }
 
 export interface Ns_storage {

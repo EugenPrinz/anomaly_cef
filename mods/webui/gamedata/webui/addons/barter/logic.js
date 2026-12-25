@@ -2,6 +2,7 @@
 // item is worth to him, his answer to an offer, his counter-offer, the goods of his day. barter.js draws and calls the
 // game; this file only decides. The numbers come from barter.json (README.md, "The config").
 
+import { tx } from '/kit/js/lang.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // a list from the config or the game: Lua sends an empty table as {} and a hand-edited barter.json may have a string
 // where a list belongs - anything that is not an array is an empty list
@@ -36,7 +37,7 @@ export function roleOf(rules, npc) {
 	for (const r of roles) {
 		if (A(r.match).some((m) => typeof m === 'string' && hay.includes(m.toLowerCase())) || (r.trader && npc.trader)) return r;
 	}
-	return roles[roles.length - 1] || { id: 'stalker', name: 'сталкер', wants: {} };
+	return roles[roles.length - 1] || { id: 'stalker', name: tx('сталкер', 'stalker'), wants: {} };
 }
 
 // the NPC as the mechanic sees him
@@ -52,10 +53,10 @@ export function makeNpc(rules, info) {
 }
 
 export function attitude(gw) {
-	if (gw >= 1000) return { id: 'friend', label: 'друг', kind: 'good' };
-	if (gw >= 300) return { id: 'good', label: 'доброжелателен', kind: 'good' };
-	if (gw > -300) return { id: 'neutral', label: 'нейтрален', kind: '' };
-	return { id: 'cold', label: 'недолюбливает', kind: 'warn' };
+	if (gw >= 1000) return { id: 'friend', label: tx('друг', 'friend'), kind: 'good' };
+	if (gw >= 300) return { id: 'good', label: tx('доброжелателен', 'friendly'), kind: 'good' };
+	if (gw > -300) return { id: 'neutral', label: tx('нейтрален', 'neutral'), kind: '' };
+	return { id: 'cold', label: tx('недолюбливает', 'unfriendly'), kind: 'warn' };
 }
 
 // the want factor of an item for this NPC: the highest of the role's matching groups × the faction's
@@ -71,8 +72,8 @@ export function wantOf(rules, npc, item) {
 
 // why the NPC will not take it (a group name, 'quest', 'junk') or null
 export function refusalOf(rules, npc, item) {
-	if (item.quest || item.cat === 'quest') return 'квестовый предмет';
-	if (!(item.cost > 0)) return 'ничего не стоит';
+	if (item.quest || item.cat === 'quest') return tx('квестовый предмет', 'quest item');
+	if (!(item.cost > 0)) return tx('ничего не стоит', 'worthless');
 	const gs = groupsOf(rules, item);
 	for (const r of A(npc.faction.refuses)) if (gs.includes(r)) return rules.groups[r]?.name || r;
 	return null;

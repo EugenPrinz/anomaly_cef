@@ -6,7 +6,7 @@ import { THEME_LIST, readSettings, writeSettings } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const lang = params.get('lang') === 'eng' || (!params.get('lang') && !/^(ru|uk)/i.test(navigator.language || 'ru')) ? 'eng' : 'rus';
+const lang = /^(ru|uk)/i.test(params.get('lang') || navigator.language || '') ? 'rus' : 'eng';
 const X = {
 	rus: { h: 'Экран загрузки', theme: 'Тема', fx: 'Эффекты WebGL (туман, помехи, небо, горизонтали)', tips: 'Советы аддона (кроме совета игры)',
 		preview: 'Предпросмотр', random: ['Случайная', 'Каждая загрузка — другая тема.'],

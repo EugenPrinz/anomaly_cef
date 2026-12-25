@@ -12,6 +12,7 @@
 // The editor (edit(true)): a grid, a frame over each element; drag to move (snaps to the grid, the screen edges and its
 // centre lines; the anchor is the third of the screen the element ends up in), the wheel scales, right click or H
 // hides / shows, a double click resets one element; the panel resets all and closes the editor.
+import { tx } from '/kit/js/lang.js';
 import kit, { h, game } from '/kit/js/kit.js';
 
 const LS_KEY = 'hud_web.layout';
@@ -113,7 +114,14 @@ export function createLayout({ root, onEditDone }) {
 	// then the layout of this save, when the game answers (not over what the player changed meanwhile)
 	async function loadGame() {
 		let data = null;
-		try { data = await game.storage.get(KEY); } catch (e) { console.warn('hud_web: no layout from the game', e?.code || e); return; }
+		// a level load can keep the scripts of the game busy longer than one call waits: asked again (2 min at most)
+		for (let left = 24; ; left--) {
+			try { data = await game.storage.get(KEY); break; } catch (e) {
+				if (e?.code === 'E_TIMEOUT' && left > 0) continue;
+				console.warn('hud_web: no layout from the game', e?.code || e);
+				return;
+			}
+		}
 		if (!data || changed) return;
 		if (JSON.stringify(data) === JSON.stringify(snapshot())) return;
 		use(data);
@@ -165,16 +173,16 @@ export function createLayout({ root, onEditDone }) {
 	const layer = h('div', { class: 'hud-editor', 'data-tut': 'hud.editor' });
 	const guideV = h('div', { class: 'hud-guide hud-guide--v' });
 	const guideH = h('div', { class: 'hud-guide hud-guide--h' });
-	const snapBtn = kit.ui.button({ label: 'Привязка: вкл', size: 'sm', onClick: () => { snap = !snap; syncPanel(); save(); } });
-	const resetBtn = kit.ui.button({ label: 'Сбросить всё', size: 'sm', onClick: resetAll });
+	const snapBtn = kit.ui.button({ label: tx('Привязка: вкл', 'Snap: on'), size: 'sm', onClick: () => { snap = !snap; syncPanel(); save(); } });
+	const resetBtn = kit.ui.button({ label: tx('Сбросить всё', 'Reset all'), size: 'sm', onClick: resetAll });
 	resetBtn.dataset.tut = 'hud.editor.reset';
 	const panel = h('div', { class: 'hud-editor__panel', 'data-tut': 'hud.editor.panel' },
-		h('div', { class: 'hud-editor__title', text: 'Раскладка HUD' }),
-		h('div', { class: 'hud-editor__hint', text: 'Тянуть — двигать · колесо — размер · ПКМ или H — скрыть/показать · двойной клик — вернуть элемент · Esc — выйти' }),
+		h('div', { class: 'hud-editor__title', text: tx('Раскладка HUD', 'HUD layout') }),
+		h('div', { class: 'hud-editor__hint', text: tx('Тянуть — двигать · колесо — размер · ПКМ или H — скрыть/показать · двойной клик — вернуть элемент · Esc — выйти', 'Drag: move · wheel: size · RMB or H: hide/show · double click: put the element back · Esc: leave') }),
 		h('div', { class: 'hud-editor__row' },
 			snapBtn,
 			resetBtn,
-			kit.ui.button({ label: 'Готово', size: 'sm', variant: 'primary', onClick: () => onEditDone?.() })));
+			kit.ui.button({ label: tx('Готово', 'Done'), size: 'sm', variant: 'primary', onClick: () => onEditDone?.() })));
 	// where the pointer is (px of the page): every move of the mouse in the editor shows on the next frame
 	const cursor = h('div', { class: 'hud-cursor' });
 	layer.addEventListener('pointermove', (e) => {
@@ -183,7 +191,7 @@ export function createLayout({ root, onEditDone }) {
 	});
 	layer.append(guideV, guideH, panel, cursor);
 	function syncPanel() {
-		snapBtn.querySelector('.kit-btn__label').textContent = `Привязка: ${snap ? 'вкл' : 'выкл'}`;
+		snapBtn.querySelector('.kit-btn__label').textContent = tx(`Привязка: ${snap ? 'вкл' : 'выкл'}`, `Snap: ${snap ? 'on' : 'off'}`);
 		layer.classList.toggle('no-grid', !snap);
 	}
 

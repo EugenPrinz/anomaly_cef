@@ -7,6 +7,7 @@
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
 #include "webui_textures.h" // [ext:webui] the web loading screen
+#include "load_par.h" // [ext:webui]
 #include "igame_level.h"
 #include "igame_persistent.h"
 
@@ -1527,6 +1528,7 @@ void CApplication::LoadBegin()
 #endif
 		phase_timer.Start();
 		load_stage = 0;
+		load_par::begin(); // [ext:webui] before the page hears of the load
 		if (g_webui_load_event) // [ext:webui] the web loading screen
 			g_webui_load_event(webui_load_begin, 0, 0, nullptr, nullptr, nullptr);
 	}
@@ -1541,6 +1543,7 @@ void CApplication::LoadEnd()
 		Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
 		Console->Execute("stat_memory");
 		g_appLoaded = TRUE;
+		load_par::stage(-1); // [ext:webui]
 		if (g_webui_load_event) // [ext:webui]
 			g_webui_load_event(webui_load_end, 0, 0, nullptr, nullptr, nullptr);
 		// DUMP_PHASE;
@@ -1567,6 +1570,7 @@ PROTECT_API void CApplication::LoadDraw()
 	PROF_EVENT();
 
 	if (g_appLoaded) return;
+	if (load_par::skip_draw()) return; // [ext:webui] the loading page has its frames on a schedule
 	Device.dwFrame += 1;
 
 
@@ -1602,6 +1606,7 @@ void CApplication::LoadStage()
 		max_load_stage = 17;
 	else
 		max_load_stage = 14;
+	load_par::stage(load_stage); // [ext:webui]
 	if (g_webui_load_event) // [ext:webui]
 		g_webui_load_event(webui_load_stage, load_stage, max_load_stage, nullptr, nullptr, nullptr);
 	LoadDraw();
@@ -1616,6 +1621,7 @@ void CApplication::OnFrame()
 {
 	PROF_EVENT();
 
+	load_par::frame_begin(); // [ext:webui] the first of the updates of a frame
 	Engine.Event.OnFrame();
 	g_SpatialSpace->update();
 	g_SpatialSpacePhysic->update();
@@ -1723,6 +1729,7 @@ void CApplication::Level_Set(u32 L)
 
 	if (path[0])
 		m_pRender->setLevelLogo(path);
+	load_par::level_known(Levels[L].folder); // [ext:webui]
 	if (g_webui_load_event) // [ext:webui]
 		g_webui_load_event(webui_load_level, 0, 0, Levels[L].folder, path, nullptr);
 
@@ -1922,6 +1929,7 @@ void CApplication::load_draw_internal()
 	m_pRender->load_draw_internal(*this);
 	if (g_webui_load_draw) // [ext:webui] the web loading screen over the native one (native until its first frame)
 		g_webui_load_draw();
+	load_par::presented(); // [ext:webui]
 	/*
 	if(!sh_progress){
 	CHK_DX (HW.pDevice->Clear(0,0,D3DCLEAR_TARGET,D3DCOLOR_ARGB(0,0,0,0),1,0));

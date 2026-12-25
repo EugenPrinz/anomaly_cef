@@ -9,7 +9,7 @@ import { t, call, mock, menuBackground, menuState, loadState, keyName, ready } f
 await kit.boot({ page: 'menu.main', mock });
 
 const bg = h('div', { class: 'mm-bg' });
-menuBackground(bg);
+const picture = menuBackground(bg);
 const badges = h('div', { class: 'mm-badges' }, ['moty2018', 'moty2019', 'moty2022'].map((n) =>
 	h('img', { src: `/tex/ui/${n}.png`, alt: '', onerror: (e) => e.target.remove() })));
 const column = h('nav', { class: 'mm-column', 'aria-label': 'menu' });
@@ -95,4 +95,6 @@ document.addEventListener('keydown', (e) => {
 // the page kept loaded while the menu is away: back with the focus on the first button
 document.addEventListener('kit:visible', (e) => { if (e.detail) { column.querySelector('.mm-btn')?.focus({ preventScroll: true }); ready(); } });
 
-loadState().then(() => ready());
+// nothing is seen of the page (the menu of the game under it draws the same picture and "loading") until it has its
+// picture and its buttons; then it comes up at once, without a grey frame (menu.css, mm-up)
+Promise.all([loadState(), picture]).finally(() => { document.body.classList.add('mm-up'); ready(); });

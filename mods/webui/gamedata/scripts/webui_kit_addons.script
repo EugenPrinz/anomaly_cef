@@ -26,12 +26,33 @@ local PAGE = "kit/pages/addons.html"
 
 -- the permissions the player decides about (the rest are on when declared)
 local DANGEROUS = { ["inventory.write"] = true, ["money.write"] = true, ["actor.write"] = true, ["spawn"] = true,
-	["world.write"] = true, ["network"] = true }
+	["world.write"] = true, ["relations.write"] = true, ["network"] = true }
 local STATES = { ask = true, on = true, off = true, default = true }
 -- the permissions the player switches on / off without a question (effects: harmless, but maybe unwanted)
 local TOGGLED = { ["screen.fx"] = true, ["camera.fx"] = true, ["sound.play"] = true }
 
 local opened_from_menu = false
+local over_menu = {} -- the settings windows opened over the main menu: they go with it, as the manager does
+
+-- what the button of an addon runs when it is Lua and not a window <folder>.settings:
+--   webui_kit_addons.register_settings("my_addon", function() ... end)          the button «Настроить»
+--   webui_kit_addons.register_settings("my_addon", function() ... end, "open")  the button «Открыть»
+-- It needs a level: the manager and the main menu close first, then fn runs.
+local lua_settings = {}
+function register_settings(folder, fn, kind)
+	if type(folder) == "string" and type(fn) == "function" then lua_settings[folder] = { fn = fn, kind = kind or "settings" } end
+end
+
+local run_wanted, run_until = nil, 0
+local function run_settings()
+	if not run_wanted then return end
+	if time_global() > run_until then run_wanted = nil return end
+	if (webui.in_menu and webui.in_menu()) or webui.is_open(VIEW) or not (main_hud_shown and main_hud_shown()) then return end
+	local fn = run_wanted
+	run_wanted = nil
+	local ok, err = pcall(fn)
+	if not ok then printf("! webui_kit_addons: the settings of an addon: %s", tostring(err)) end
+end
 
 local reply_view = VIEW -- the view of the message being answered
 local function send(m) webui_bridge.send(reply_view, m) end
@@ -81,6 +102,8 @@ local function addon_info(a, windows, conflicts)
 	local sw = windows[folder .. ".settings"]
 	if type(sw) == "table" and type(sw.page) == "string" and sw.page:sub(1, #folder + 8) == "addons/" .. folder .. "/" then
 		settings = folder .. ".settings"
+	elseif lua_settings[folder] then
+		settings = "lua:" .. lua_settings[folder].kind
 	end
 	local mine = {}
 	for _, line in ipairs(conflicts) do
@@ -94,7 +117,7 @@ local function addon_info(a, windows, conflicts)
 		builtin = webui_kit_api ~= nil and webui_kit_api.is_builtin ~= nil and webui_kit_api.is_builtin(folder) or false,
 		theme = (a.theme or "") ~= "", module = (a.module or "") ~= "", pages = list_of(a.pages),
 		windows = wins, hud = list_of(a.hud), extends = list_of(a.extends),
-		permissions = perms, conflicts = mine, settings = settings,
+		permissions = perms, conflicts = mine, settings = settings, hosts = list_of(a.hosts), embeds = list_of(a.embeds), sites = list_of(a.sites),
 	}
 end
 
@@ -138,6 +161,14 @@ local function on_message(view, m)
 			or not STATES[m.state] then
 			return reply(m.rid, false, "bad permission")
 		end
+		-- the network is never on by one click: the question with the list of the sites (webui_bridge.ask_permission)
+		if m.perm == "network" and m.state == "on" then
+			local rid = m.rid
+			return webui_bridge.ask_permission(view, m.folder, m.perm, function()
+				reply_view = view
+				reply(rid, true, { state = webui.permission_state(m.folder, m.perm) })
+			end, true)
+		end
 		local ok, err = pcall(webui.set_permission, m.folder, m.perm, m.state)
 		reply(m.rid, ok, ok and { state = webui.permission_state and webui.permission_state(m.folder, m.perm) or m.state } or tostring(err))
 	elseif t == "addons.apply" then
@@ -156,6 +187,15 @@ local function on_message(view, m)
 			n = n + 1
 		end
 		reply(m.rid, true, { changed = n })
+		-- done: the window goes, the menu (or the game) under it shows the new state after the reload
+		if view == VIEW then close() end
+	elseif t == "addons.settings" and lua_settings[m.folder] then
+		if not known_addon(m.folder) or (webui.addon_enabled and webui.addon_enabled(m.folder) == false) then return reply(m.rid, false, "the addon is off") end
+		if not (level.present() and db.actor and db.actor:alive()) then return reply(m.rid, false, "E_NO_LEVEL") end
+		reply(m.rid, true, {})
+		run_wanted, run_until = lua_settings[m.folder].fn, time_global() + 5000
+		close()
+		if webui.in_menu and webui.in_menu() then exec_console_cmd("main_menu off") end
 	elseif t == "addons.settings" then
 		local id = known_addon(m.folder) and (m.folder .. ".settings") or nil
 		local okw, w = pcall(webui_bridge.windows)
@@ -166,7 +206,10 @@ local function on_message(view, m)
 		local back = view
 		local sv = webui_kit_api and webui_kit_api.open_window and webui_kit_api.open_window(id, {})
 		if not sv then return reply(m.rid, false, "could not open " .. id) end
-		if opened_from_menu and webui.menu then webui.menu(sv, true) end
+		if opened_from_menu and webui.menu then
+			webui.menu(sv, true)
+			over_menu[sv] = true
+		end
 		-- closed (by itself, Esc, the focus lost) -> the manager gets the focus back
 		webui_bridge.on_events(sv, function(kind)
 			if (kind == "closed" or kind == "blur") and webui.is_open(back) then
@@ -183,6 +226,15 @@ end
 function close()
 	if not webui or not webui.is_open(VIEW) then return end
 	webui.close(VIEW) -- (releases the focus and the menu mode)
+	opened_from_menu = false
+end
+
+-- the main menu went away (back to the game, a save loaded): what was opened over it must not stay over the game
+local function with_menu()
+	if not (opened_from_menu or next(over_menu)) or not webui.in_menu or webui.in_menu() then return end
+	for v in pairs(over_menu) do if webui.is_open(v) then webui.close(v) end end
+	over_menu = {}
+	close()
 	opened_from_menu = false
 end
 
@@ -229,4 +281,10 @@ function on_game_start()
 		if (kind == "addons" or kind == "permission") and webui.is_open(VIEW) then send({ type = "addons.changed" }) end
 	end)
 	RegisterScriptCallback("main_menu_on_init", on_main_menu)
+	RegisterScriptCallback("actor_on_update", function()
+		with_menu()
+		run_settings()
+	end)
+	-- the scripts started again (a save loaded from the menu): a manager left from before the load
+	RegisterScriptCallback("actor_on_first_update", close)
 end

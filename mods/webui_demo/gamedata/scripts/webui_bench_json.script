@@ -63,12 +63,12 @@ local function new_size()
 end
 
 local function report(n, d)
-	printf("~ webui json bench %d items (%s), %d rounds: %d B Lua / %d B UTF-8; p50/p95 ms: build %s, encode %s, "
+	printf("%s", string.format("~ webui json bench %d items (%s), %d rounds: %d B Lua / %d B UTF-8; p50/p95 ms: build %s, encode %s, "
 		.. "utf8 %s, IPC %s, to V8 %s, parse %s, apply %s, next frame %s; JSON (encode+utf8+IPC+toV8+parse) %s, "
 		.. "build..apply %s; back (an action): stringify %s, page->Lua (with the wait for the game frame) %s, decode %s",
 		n, st.kind, d.rounds, d.lua_bytes, d.utf8_bytes, pp(d.build), pp(d.encode), pp(d.conv), pp(d.ipc), pp(d.str),
 		pp(d.parse), pp(d.apply), pp(d.frame, "%.1f"), pp(d.json), pp(d.all), pp(d.stringify, "%.3f"), pp(d.back),
-		pp(d.decode, "%.3f"))
+		pp(d.decode, "%.3f")))
 end
 
 local function finish(why)
@@ -175,7 +175,7 @@ function start(rounds)
 	st.kind = (#st.objs > 0 and webui_kit and webui_kit.item) and
 		string.format("the actor's %d things repeated, webui_kit.item", #st.objs) or "made-up items"
 	st.tick = tick
-	printf("* webui_bench_json: %d rounds per size (+%d warm-up), %s", st.rounds, WARMUP, st.kind)
+	printf("%s", string.format("* webui_bench_json: %d rounds per size (+%d warm-up), %s", st.rounds, WARMUP, st.kind))
 	webui_bridge.on(VIEW, on_message)
 	if webui.is_open(VIEW) then webui.close(VIEW) end
 	webui.open(VIEW, PAGE)

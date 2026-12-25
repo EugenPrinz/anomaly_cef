@@ -178,6 +178,18 @@ public:
 
 	int file_list(FS_FileSet& dest, LPCSTR path, u32 flags = FS_ListFiles, LPCSTR mask = 0);
 
+	// [ext:webui] fn(const file&) for each file below a folder: a full path in lower case with "\\" at the end
+	template <typename F>
+	void each_file(LPCSTR folder, const F& fn)
+	{
+		file desc = {};
+		desc.name = folder;
+		const size_t length = xr_strlen(folder);
+		for (files_it I = m_files.lower_bound(desc); I != m_files.end() && !strncmp(I->name, folder, length); ++I)
+			if (I->name[xr_strlen(I->name) - 1] != '\\')
+				fn(*I);
+	}
+
 	bool load_all_unloaded_archives();
 	void unload_archive(archive& A);
 

@@ -1,0 +1,1444 @@
+-- [ext:webui] item_view addon (gamedata\webui\addons\item_view\): look at any thing of the player on the full
+-- screen; a weapon also takes its addons on and off, what the game can upgrade shows its upgrades.
+--   opened from the menu of an item in the web inventory and from the addons manager; Esc closes it
+--
+-- The page owns the camera (heading, pitch, distance, pan: the mouse, the inertia) and sends it with webui.sendFrame
+-- when it changes; this script puts the model there in the same game frame as the page frame that has the leader lines
+-- for it. Everything about a thing comes from the game: its configs, the table of its own tooltip (utils_ui), its own
+-- functions attach, detach and upgrade.
+--
+-- Two ways to draw the model (item_view.backend switches them; the default is picked by what the engine can):
+--   studio - the studio preview of webui (webui.preview_*) with webui.preview_camera and webui.preview_bone_visible
+--   fit    - the studio preview without those functions: every bone is drawn (all addons at once), no zoom closer than
+--            the whole model
+--   hud    - a camera-attached script_attachment in the HUD pass: right bones, zoom and pan, the wide lens of the HUD
+-- The math is the same for all: the center of the model is at (px, py, dist) meters in the camera space, the lens has
+-- tan(fov / 2) = LENS[backend]. js/camera.js does the same projection for the lines.
+--
+--   page -> Lua  item_view.ready | cam { yaw, pitch, dist, px, py } | select { id } | attach { slot, id } |
+--                detach { slot } | unload | upgrade { section } | backend { name } | model { on } | light { k } |
+--                stats { on } | bench | close            (all with the prefix "item_view.")
+--   Lua -> page  item_view.shown | hidden | items { list, cur } | cur { cur } | item { ... } | stage { ... } |
+--                model { ready } | engine { fps, ms, max, ... } | bench { phase, ms } | bench_done { rows } |
+--                result { op, ok, why }
+
+local VIEW = "item_view"
+local ADDON = "item_view"
+local WINDOW = "item.view"
+local P = "item_view."
+local KEY = "main"                     -- the model of the view
+local ATT = "webui_item_view"        -- the name of the attachment (hud)
+local DOF = { -1, 0.5, 2.5 }
+local DEPTH = 1.0                      -- hud: meters in front of the camera
+local FILL = 0.88                      -- fit: what the engine fills of the cell
+local LENS = { studio = math.tan(math.rad(10)), fit = math.tan(math.rad(10)), hud = math.tan(math.rad(83) / 2) }
+local DEG = 180 / math.pi
+local NO_BONE = 65535
+
+local BONES = { sc = "wpn_scope", sl = "wpn_silencer", gl = "wpn_launcher" }
+local MAG_BONES = { "magazin", "wpn_magazin", "mag" }  -- the first one the model has
+local TYPES = { sc = "scope", sl = "sil", gl = "gl" }          -- the types of utils_item
+local SLOTS = { "sc", "sl", "gl" }
+
+local shown = false
+local cur = nil                 -- the id of the thing
+local list_sent = nil           -- the list the page has: it is sent when it changes
+local swap = nil                -- { parent, known, till }: the game replaces the weapon by a new object (a scope)
+local dirty = nil               -- time_global when the state is sent again
+local acted = nil               -- the action waiting for its result: { op, slot, sec, till, check }
+local asking = false            -- the question of a permission is on the screen: it has the input, not this window
+local ops_window, ops_count = 0, 0
+local dof_was = nil
+local hands_hidden = false
+local light_k = 1
+
+local stage = nil               -- { backend, visual, size, center, att, ready, bones, anchors }
+local wanted = nil              -- the backend the player picked
+local model_on = true
+local cam = nil                 -- the camera applied last
+local queue = {}                -- cameras waiting for their page frame { seq, cam }
+local seq_shown = 0
+local lights = {}
+
+local engine_on = false
+local frames = { n = 0, from = 0, max = 0, next = 0 }
+local bench = nil
+
+---------------------------------------------------------------------------------------------------------------------
+-- small things
+
+local function safe(fn, ...)
+	local ok, a, b = pcall(fn, ...)
+	if ok then return a, b end
+end
+
+local function send(kind, t)
+	t = t or {}
+	t.type = P .. kind
+	if webui.is_open(VIEW) then webui_bridge.send(VIEW, t) end
+end
+
+local function num(v, lo, hi)
+	v = tonumber(v)
+	if not v or v ~= v then return nil end
+	if v < lo then return lo end
+	if v > hi then return hi end
+	return v
+end
+
+local function round(v, k) return math.floor(v * k + 0.5) / k end
+local function str(sec, key) return sec and ini_sys:section_exist(sec) and ini_sys:r_string_ex(sec, key) or nil end
+-- "1.0f" and "+0.25" are numbers of the configs too
+local function number(text) return text and tonumber((text:gsub("^%s*%+", ""):gsub("[fF]?%s*$", ""))) or nil end
+local function flt(sec, key) return number(str(sec, key)) end
+local function tr(id) return id and id ~= "" and game.translate_string(id) or "" end
+
+local function item_name(sec)
+	return tr(str(sec, "inv_name_short") or str(sec, "inv_name") or sec)
+end
+
+local function item_full_name(sec)
+	return tr(str(sec, "inv_name") or sec)
+end
+
+local function list_of(text)
+	local t = {}
+	for w in string.gmatch(text or "", "[^,%s]+") do t[#t + 1] = w end
+	return t
+end
+
+local function has(list, v)
+	for _, x in ipairs(list) do if x == v then return true end end
+	return false
+end
+
+local function result(op, ok, why)
+	send("result", { op = op, ok = ok and true or false, why = why })
+end
+
+local function is_gun(obj)
+	return obj and IsWeapon(obj) and not IsMelee(obj) and not IsItem("fake_ammo_wpn", obj:section())
+		and obj:section() ~= "wpn_binoc" and str(obj:section(), "ammo_class") ~= nil
+end
+
+-- a thing of the player by id
+local function own(id)
+	id = tonumber(id)
+	if not id or id ~= math.floor(id) or id < 1 or id > 65534 then return nil end
+	local obj = level.object_by_id(id)
+	local parent = obj and obj:parent()
+	if parent and parent:id() == AC_ID then return obj end
+end
+
+local function each_item(fn)
+	db.actor:iterate_inventory(function(_, obj) if obj then fn(obj) end end, db.actor)
+end
+
+-- which filter a thing belongs to: its class first, then "kind" of the configs, then the tables of _g (things of mods)
+local KINDS = { "weapon", "armor", "artefact", "grenade", "ammo", "addon", "food", "device", "part", "other" }
+local KIND_NO = {}
+for i, k in ipairs(KINDS) do KIND_NO[k] = i end
+local KIND_OF = {
+	w_ammo = "ammo", w_explosive = "grenade", w_melee = "weapon", w_pistol = "weapon", w_rifle = "weapon", w_shotgun = "weapon",
+	w_smg = "weapon", w_sniper = "weapon", i_backpack = "armor", i_arty = "artefact", i_arty_cont = "artefact",
+	i_arty_junk = "artefact", i_attach = "artefact", i_mutant_belt = "artefact", i_device = "device", i_drink = "food",
+	i_food = "food", i_medical = "food", i_mutant_cooked = "food", i_mutant_raw = "food", i_kit = "part", i_part = "part",
+	i_repair = "part", i_tool = "part", i_upgrade = "part", i_misc = "other", i_quest = "other", i_letter = "other",
+	i_mutant_part = "other",
+}
+
+local function kind_of(obj)
+	local sec = obj:section()
+	if is_gun(obj) then return "weapon" end
+	if IsAmmo(obj) then return "ammo" end
+	if IsGrenade(obj) or sec:find("^mine") or sec:find("^ied") or sec:find("^wpn_mine") then return "grenade" end
+	if IsOutfit(obj) or IsHeadgear(obj) or IsItem("backpack", sec) then return "armor" end
+	if IsItem("scope", sec) or IsItem("sil", sec) or IsItem("gl", sec) then return "addon" end
+	if sec:find("^wpn_binoc") then return "device" end
+	local k = str(sec, "kind")
+	if k and KIND_OF[k] then return KIND_OF[k] end
+	if IsMelee(obj) then return "weapon" end
+	if IsArtefact(obj) then return "artefact" end
+	if IsItem("device", sec) then return "device" end
+	if IsItem("quest", sec) then return "other" end
+	if IsItem("repair", sec) or IsItem("tool", sec) or IsItem("part", sec) then return "part" end
+	if IsItem("eatable", sec) or IsItem("consumable", sec) then return "food" end
+	return "other"
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the numbers of a weapon: from the configs - the section, the installed upgrades (they add), the addons (they multiply)
+
+local function hit_of(text, was)
+	local best = was or 0
+	for _, w in ipairs(list_of(text)) do best = math.max(best, number(w) or 0) end
+	return best
+end
+
+-- one number of a set-up { sec, upgrades = { stats sections }, addons = { sections } }
+local function param(set, key, def)
+	local v = key == "hit_power" and hit_of(str(set.sec, key)) or number(list_of(str(set.sec, key))[1]) or def
+	for _, up in ipairs(set.upgrades) do
+		local text = str(up, key)
+		if text and text ~= "" then
+			v = key == "hit_power" and hit_of(text, v) or (v or 0) + (number(list_of(text)[1]) or 0)
+		end
+	end
+	return v or 0
+end
+
+local function factor(set, key)
+	local k = 1
+	for _, sec in ipairs(set.addons) do
+		local v = flt(sec, key)
+		if v then k = k * math.max(0.01, math.min(2, v)) end
+	end
+	return k
+end
+
+-- the ammo classes of a set-up: the last upgrade that says it wins
+local function ammo_classes(set)
+	local text = str(set.sec, "ammo_class")
+	for _, up in ipairs(set.upgrades) do text = str(up, "ammo_class") or text end
+	return list_of(text)
+end
+
+local function numbers(set)
+	local ammo = ammo_classes(set)[1]
+	return {
+		accuracy = param(set, "fire_dispersion_base") * factor(set, "fire_dispersion_base_k"),   -- degrees
+		recoil = param(set, "cam_dispersion") * factor(set, "cam_dispersion_k"),                 -- degrees a shot
+		sway = param(set, "PDM_disp_base", 1) * factor(set, "PDM_disp_base_k"),
+		inertion = param(set, "control_inertion_factor", 1),
+		damage = param(set, "hit_power") * factor(set, "bullet_hit_power_k") * (flt(ammo, "k_hit") or 1),
+		speed = param(set, "bullet_speed") * factor(set, "bullet_speed_k"),
+		rpm = param(set, "rpm"),
+		mag = param(set, "ammo_mag_size"),
+	}
+end
+
+local function weight_of(set)
+	local w = param(set, "inv_weight")
+	for _, sec in ipairs(set.addons) do w = w + (flt(sec, "inv_weight") or 0) end
+	return w
+end
+
+local function clamp01(v) return math.max(0, math.min(1, v)) end
+
+-- the lines of the panel: value - what is written, bar - 0..1 (more is better, the scales of the native window)
+local function stat_rows(set, weight, condition)
+	local n = numbers(set)
+	return {
+		{ id = "accuracy", value = round(n.accuracy, 1000), bar = clamp01((1.5 - n.accuracy) / 1.5) },
+		{ id = "recoil", value = round(n.recoil, 1000), bar = clamp01((3 - n.recoil) / 3) },
+		{ id = "rpm", value = round(n.rpm, 1), bar = clamp01(n.rpm / 1000) },
+		{ id = "damage", value = round(n.damage * 100, 1), bar = clamp01(n.damage / 1.5) },
+		{ id = "ergonomics", value = round((clamp01((2.1 - n.sway) / 2.1) + clamp01((3 - n.inertion) / 2)) * 50, 1),
+			bar = clamp01((clamp01((2.1 - n.sway) / 2.1) + clamp01((3 - n.inertion) / 2)) / 2) },
+		{ id = "speed", value = round(n.speed, 1), bar = clamp01(n.speed / 1000) },
+		{ id = "mag", value = n.mag, bar = clamp01(n.mag / 100) },
+		{ id = "weight", value = round(weight, 100), bar = clamp01((10 - weight) / 10) },
+		{ id = "condition", value = round(condition * 100, 1), bar = clamp01(condition) },
+	}
+end
+
+local function copy(list)
+	local t = {}
+	for i, v in ipairs(list) do t[i] = v end
+	return t
+end
+
+local function without(list, sec)
+	local t = {}
+	for _, v in ipairs(list) do if v ~= sec then t[#t + 1] = v end end
+	return t
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the addons
+
+local function installed_upgrades(obj)
+	return safe(utils_item.get_upgrades_installed, obj) or {}
+end
+
+local function stats_sections(ups)
+	local t = {}
+	for _, up in ipairs(ups) do
+		local s = str(up, "section")
+		if s then t[#t + 1] = s end
+	end
+	return t
+end
+
+-- a scope that is a part of the section: parent_section "wpn_ak74", section "wpn_ak74_1p29" -> "wpn_ak74", "1p29"
+local function scope_child(sec)
+	local parent = str(sec, "parent_section")
+	if parent and parent ~= sec and sec:sub(1, #parent + 1) == parent .. "_" then
+		return parent, sec:sub(#parent + 2)
+	end
+	return parent
+end
+
+-- the scopes that replace the section (item_weapon.attach_scope takes those of the section only)
+local function child_scopes(sec)
+	local parent, on = scope_child(sec)
+	if on or parent ~= sec then return {} end
+	local t = {}
+	for _, s in ipairs(list_of(str(sec, "scopes"))) do
+		if s ~= "none" and ini_sys:section_exist(sec .. "_" .. s) then t[#t + 1] = s end
+	end
+	return t
+end
+
+local function attached(obj, slot)
+	local fn = slot == "sc" and utils_item.get_attached_scope or slot == "sl" and utils_item.get_attached_silencer
+		or utils_item.get_attached_gl
+	local on = slot == "sc" and utils_item.has_attached_scope or slot == "sl" and utils_item.has_attached_silencer
+		or utils_item.has_attached_gl
+	if not safe(on, obj) then return nil end
+	local sec = safe(fn, obj)
+	return type(sec) == "string" and ini_sys:section_exist(sec) and sec or nil
+end
+
+local function status_of(obj, slot)
+	if slot == "sc" then return safe(obj.weapon_scope_status, obj) or 0 end
+	if slot == "sl" then return safe(obj.weapon_silencer_status, obj) or 0 end
+	return safe(obj.weapon_grenadelauncher_status, obj) or 0
+end
+
+local CONFIG_NAME = { sc = "scopes_sect", sl = "silencer_name", gl = "grenade_launcher_name" }
+
+-- { on = section | nil, fixed, fits = { sections }, child = bool } or nil: the weapon has no such place
+local function slot_info(obj, slot)
+	local sec = obj:section()
+	local st = status_of(obj, slot)
+	if slot == "sc" then
+		local parent, on = scope_child(sec)
+		if on then return { on = ini_sys:section_exist(on) and on or nil, child = true, parent = parent, fits = {} } end
+		local fits = child_scopes(sec)
+		if #fits > 0 and st ~= 1 then
+			-- an ordinary scope (scope_status 2) may fit the same weapon
+			if st == 2 then
+				local s = safe(utils_item.get_wpn_param, obj, sec, CONFIG_NAME.sc)
+				if type(s) == "string" and ini_sys:section_exist(s) and not has(fits, s) then fits[#fits + 1] = s end
+			end
+			return { on = st == 2 and attached(obj, slot) or nil, child = true, fits = fits }
+		end
+	end
+	if st == 1 then return { fixed = true, fits = {} } end
+	if st ~= 2 then return nil end
+	local fits = {}
+	local name = safe(utils_item.get_wpn_param, obj, sec, CONFIG_NAME[slot])
+	if type(name) == "string" and ini_sys:section_exist(name) then fits[1] = name end
+	return { on = attached(obj, slot), fits = fits }
+end
+
+-- the set-up with another addon in a slot (sec nil: taken off)
+local function with_addon(set, info, sec)
+	local s = { sec = set.sec, upgrades = set.upgrades, addons = info.on and without(set.addons, info.on) or copy(set.addons) }
+	if info.child and info.parent then s.sec = info.parent end
+	if sec then
+		if info.child and ini_sys:section_exist(s.sec .. "_" .. sec) then
+			s.sec = s.sec .. "_" .. sec
+		else
+			s.addons[#s.addons + 1] = sec
+		end
+	end
+	return s
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the upgrades: the rules of the native repair window (ui_inventory RMode_*), only with a mechanic in the talk
+
+local mech_ini = nil
+
+local function mechanic()
+	local npc = safe(get_speaker, true)
+	if not npc or not safe(npc.is_talking, npc) then return nil end
+	mech_ini = mech_ini or ini_file("misc\\stalkers_upgrade_info.ltx")
+	local sec = npc:section()
+	if mech_ini:line_exist(sec, "def_upgr_tier_1") or mech_ini:section_exist(sec .. "_upgr") then return npc end
+end
+
+local function percent()
+	return safe(inventory_upgrades.get_price_percent) or 1
+end
+
+-- why an upgrade can not be put now: state "installed" / "blocked" / "parents" / "view" / "refused" / "ready"
+local function upgrade_state(tree, row, col, info, on, npc)
+	if on[info.section] then return "installed" end
+	if not info.solo then
+		local pair = tree[row][(col % 2 == 1) and col + 1 or col - 1]
+		if pair and on[pair.section] then return "blocked" end
+	end
+	if col > 2 then
+		local parent = false
+		for _, v in pairs(tree[row]) do
+			if v.effect and v.effect[info.section] and on[v.section] then parent = true end
+		end
+		if not parent then return "parents" end
+	end
+	if not npc then return "view" end
+	if safe(inventory_upgrades.precondition_functor_a, nil, info.stats) == 0 then return "ready" end
+	return "refused", safe(inventory_upgrades.prereq_functor_a, nil, info.stats)
+end
+
+-- after_of(stats section) -> the rows of the panel with that upgrade
+local function upgrades_of(obj, npc, after_of)
+	local tree = safe(utils_item.get_upgrades_tree, obj:section(), true)
+	local out = {}
+	if type(tree) ~= "table" then return out end
+	local on = {}
+	for _, s in ipairs(installed_upgrades(obj)) do on[s] = true end
+	if npc then safe(inventory_upgrades.can_upgrade_item, obj:section(), npc:section()) end
+	local k = percent()
+	for row, cols in pairs(tree) do
+		for col, info in pairs(cols) do
+			local state, why = upgrade_state(tree, row, col, info, on, npc)
+			local u = { row = row, col = col, tier = info.tier, sec = info.section, icon = info.icon, state = state,
+				name = tr(info.name), desc = tr(info.desc), solo = info.solo and true or nil, props = {} }
+			for _, p in ipairs(info.prop or {}) do u.props[#u.props + 1] = p end
+			if why and why ~= "" then u.why = why end
+			if npc then u.price = math.floor((info.stats_cost or 0) * k) end
+			if info.tool then
+				u.tool = item_name(info.tool)
+				u.tool_have = db.actor:object(info.tool) ~= nil
+			end
+			if state ~= "installed" and info.stats then
+				u.after = after_of(info.stats)
+			end
+			out[#out + 1] = u
+		end
+	end
+	table.sort(out, function(a, b) if a.row ~= b.row then return a.row < b.row end return a.col < b.col end)
+	return out
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the points of the model: meters from the center of its box, its own axes (x right, y up, z the muzzle)
+
+local bone_cache = {}           -- visual -> { bone = { x, y, z } }
+
+local function local_point(m, p)
+	local dx, dy, dz = p.x - m.c.x, p.y - m.c.y, p.z - m.c.z
+	return { x = dx * m.i.x + dy * m.i.y + dz * m.i.z, y = dx * m.j.x + dy * m.j.y + dz * m.j.z,
+		z = dx * m.k.x + dy * m.k.y + dz * m.k.z }
+end
+
+-- the bones of a model that no object has yet: a moment of an attachment (all its bones are visible then; a hidden bone
+-- has no place). The root bone stands for the model itself
+local function bones_of(visual)
+	local t = bone_cache[visual]
+	if t then return t end
+	t = {}
+	bone_cache[visual] = t
+	local names = {}
+	for _, name in pairs(BONES) do names[#names + 1] = name end
+	for _, name in ipairs(MAG_BONES) do names[#names + 1] = name end
+	if webui.model_bone then
+		for _, name in ipairs(names) do
+			local p = safe(webui.model_bone, visual, name)
+			if p then t[name] = { x = p.x, y = p.y, z = p.z } end
+		end
+		return t
+	end
+	safe(function()
+		local att = db.actor:add_attachment(ATT .. "_probe", visual)
+		if not att then return end
+		pcall(function()
+			local root = att:bone_transform(0)
+			for _, name in ipairs(names) do
+				local id = att:bone_id(name)
+				if id ~= NO_BONE then t[name] = local_point(root, att:bone_position(id)) end
+			end
+		end)
+		db.actor:remove_attachment(ATT .. "_probe")
+	end)
+	return t
+end
+
+local function vec_of(text)
+	local v = list_of(text)
+	local x, y, z = number(v[1]), number(v[2]), number(v[3])
+	return x and y and z and { x = x, y = y, z = z } or nil
+end
+
+-- the dots of the parts stand on the bones of the model as its author put them (or on the fire points of the config);
+-- no bone - no dot, only the box
+local function anchors_of(sec, visual, size, center)
+	local bones = bones_of(visual)
+	local function at(p)
+		if not p then return nil end
+		local r = { x = round(p.x - center.x, 10000), y = round(p.y - center.y, 10000), z = round(p.z - center.z, 10000) }
+		-- a bone with no place of its own (all zeros) or far out of the box says nothing
+		if math.abs(p.x) + math.abs(p.y) + math.abs(p.z) < 0.001 then return nil end
+		if math.abs(r.x) > size.x or math.abs(r.y) > size.y * 0.75 or math.abs(r.z) > size.z * 0.75 then return nil end
+		return r
+	end
+	local muzzle = at(vec_of(str(sec, "fire_point")))
+	local under = at(vec_of(str(sec, "fire_point2")))
+	return {
+		sc = at(bones.wpn_scope),
+		sl = at(bones.wpn_silencer) or muzzle,
+		gl = at(bones.wpn_launcher) or under,
+		mag = at(bones[MAG_BONES[1]] or bones[MAG_BONES[2]] or bones[MAG_BONES[3]]),
+	}
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the state for the page
+
+local function guns()
+	local list = {}
+	each_item(function(obj) if is_gun(obj) then list[#list + 1] = { id = obj:id(), sec = obj:section() } end end)
+	return list
+end
+
+-- where a thing is: a slot of the player { slot = i }, the belt { belt = true } or nil, the backpack
+local function places()
+	local t = {}
+	for i = 1, 13 do
+		local o = safe(db.actor.item_in_slot, db.actor, i)
+		if o then t[o:id()] = i end
+	end
+	return t
+end
+
+local function on_belt(obj) return safe(db.actor.is_on_belt, db.actor, obj) and true or nil end
+
+local function max_uses(sec)
+	local n = IsItem("multiuse", sec)
+	return type(n) == "number" and n or nil
+end
+
+-- the condition says something: worn things and what the configs call so
+local function has_condition(sec, kind)
+	return kind == "weapon" or kind == "armor" or IsItem("artefact", sec) and true or (not max_uses(sec) and ini_sys:r_bool_ex(sec, "use_condition") and true or false)
+end
+
+-- every thing of the player; the same ones in the backpack are one entry { n, ids }
+local function things()
+	local list, same = {}, {}
+	local slot_of = places()
+	each_item(function(obj)
+		local sec, id = obj:section(), obj:id()
+		if not str(sec, "inv_grid_x") or not str(sec, "inv_name") then return end
+		local kind = kind_of(obj)
+		local e = { id = id, sec = sec, name = item_name(sec), kind = kind, slot = slot_of[id], belt = on_belt(obj), ids = { [id] = true } }
+		if has_condition(sec, kind) then e.cond = round((safe(obj.condition, obj) or 0) * 100, 1) end
+		if max_uses(sec) then e.uses, e.max = safe(obj.get_remaining_uses, obj), max_uses(sec) end
+		local count = kind == "ammo" and safe(obj.ammo_get_count, obj) or 1
+		if kind ~= "weapon" and kind ~= "armor" and not e.slot and not e.belt then
+			local key = sec .. ":" .. tostring(e.cond) .. ":" .. tostring(e.uses)
+			local first = same[key]
+			if first then
+				first.n = first.n + count
+				first.ids[id] = true
+				first.id = math.min(first.id, id)
+				return
+			end
+			same[key] = e
+		end
+		e.n = count
+		list[#list + 1] = e
+	end)
+	table.sort(list, function(a, b)
+		if a.kind ~= b.kind then return KIND_NO[a.kind] < KIND_NO[b.kind] end
+		local x, y = a.slot or (a.belt and 50) or 99, b.slot or (b.belt and 50) or 99
+		if x ~= y then return x < y end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.id < b.id
+	end)
+	return list
+end
+
+-- the boxes and the addons of the player by section: { count, id }
+local function backpack()
+	local t = {}
+	each_item(function(obj)
+		local sec = obj:section()
+		local e = t[sec] or { count = 0, id = obj:id() }
+		e.count = e.count + (IsAmmo(obj) and (safe(obj.ammo_get_count, obj) or 0) or 1)
+		t[sec] = e
+	end)
+	return t
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the panel of what is not a firearm: the table of the native tooltip (utils_ui.stats_table), its numbers and its signs.
+-- A mod that adds a row there gets it here
+
+local function row_of(key, gr, val)
+	local mag = gr.magnitude or 1
+	local icon = val < 0 and gr.icon_n ~= "" and gr.icon_n or gr.icon_p
+	if gr.sign_inverse then icon = val < 0 and gr.icon_p or gr.icon_n end
+	local row = { id = key, name = tr(gr.name), icon = icon ~= "" and icon or gr.icon_p }
+	if gr.track then
+		row.bar = clamp01(math.abs(val) * mag)
+		row.value, row.unit = math.ceil(row.bar * 100), "%"
+		return row
+	end
+	local v = math.ceil(val * mag)
+	row.value, row.unit = v, gr.unit and gr.unit ~= "" and (" " .. tr(gr.unit)) or ""
+	if gr.sign_inverse then row.bad = v >= 0 or nil else row.bad = v < 0 or nil end
+	local sign = gr.sign and v > 0 and "+" or ""
+	if gr.sign_inverse_txt then
+		if v > 0 then sign = "-" elseif v < 0 then v, sign = -v, "+" end
+	end
+	row.text = sign .. v .. row.unit
+	return row
+end
+
+-- what an upgrade adds to the armor of the bones that the native window shows (utils_item.get_outfit_protection)
+local function bone_armor(obj, stats)
+	local add = str(stats, "bones_koeff_protection_add")
+	local function bone(name) return add and number(list_of(str(add, name))[2]) or 0 end
+	if IsHeadgear(obj) then return bone("bip01_head") end
+	return bone("bip01_spine") + (ini_sys:r_bool_ex(obj:section(), "helmet_avaliable") and 0 or bone("bip01_head"))
+end
+
+-- the rows of a thing now, or with one more upgrade (its stats section)
+local function game_rows(obj, stats)
+	local sec, rows = obj:section(), {}
+	local group = utils_ui and safe(utils_ui.get_stats_table, sec)
+	if type(group) ~= "table" then return rows end
+	local cond = safe(obj.condition, obj) or 1
+	local keys = {}
+	for k in pairs(group) do if k ~= "condition" then keys[#keys + 1] = k end end
+	table.sort(keys, function(a, b) return (group[a].index or 0) < (group[b].index or 0) end)
+	for _, key in ipairs(keys) do
+		local gr = group[key]
+		local val = tonumber(safe(utils_ui.get_stats_value, obj, sec, gr, key) or 0) or 0
+		if stats then
+			-- a protection is multiplied by the condition twice there: by the engine and by the table
+			local add = key == "fire_wound_protection" and bone_armor(obj, stats) or flt(stats, key) or 0
+			val = val + add * (gr.condition and cond * cond or 1)
+		end
+		if val ~= 0 or (gr.show_always and gr.track) or (stats and flt(stats, key)) then rows[#rows + 1] = row_of(key, gr, val) end
+	end
+	return rows
+end
+
+local function thing_state(obj, npc)
+	local sec, kind = obj:section(), kind_of(obj)
+	local weight = safe(obj.weight, obj) or 0
+	local function rows_of(stats)
+		local rows = game_rows(obj, stats)
+		rows[#rows + 1] = { id = "weight", value = round(weight + (stats and flt(stats, "inv_weight") or 0), 100) }
+		if max_uses(sec) then
+			local n = safe(obj.get_remaining_uses, obj) or 0
+			rows[#rows + 1] = { id = "uses", value = n, bar = clamp01(n / max_uses(sec)), of = max_uses(sec) }
+		elseif has_condition(sec, kind) then
+			local c = safe(obj.condition, obj) or 0
+			rows[#rows + 1] = { id = "condition", value = round(c * 100, 1), bar = clamp01(c) }
+		end
+		return rows
+	end
+	return { stats = rows_of(nil), upgrades = upgrades_of(obj, npc, rows_of) }
+end
+
+local function weapon_state(obj, npc)
+	local sec = obj:section()
+	local pack = backpack()
+	local ups = stats_sections(installed_upgrades(obj))
+	local set = { sec = sec, upgrades = ups, addons = {} }
+	local infos = {}
+	for _, slot in ipairs(SLOTS) do
+		local info = slot_info(obj, slot)
+		infos[slot] = info
+		if info and info.on and not info.parent then set.addons[#set.addons + 1] = info.on end
+	end
+	local weight, condition = safe(obj.weight, obj) or 0, safe(obj.condition, obj) or 0
+	-- the real weight (with the rounds in it) and what the configs say the change of the set-up adds
+	local base = weight_of(set)
+	local function rows_of(s) return stat_rows(s, weight + weight_of(s) - base, condition) end
+
+	local slots = {}
+	for _, slot in ipairs(SLOTS) do
+		local info = infos[slot]
+		if info then
+			local e = { id = slot, fixed = info.fixed, options = {} }
+			if info.on then
+				e.on = { sec = info.on, name = item_full_name(info.on), after = rows_of(with_addon(set, info, nil)) }
+			end
+			for _, s in ipairs(info.fits) do
+				if s ~= info.on then
+					local have = pack[s]
+					e.options[#e.options + 1] = { sec = s, name = item_full_name(s), id = have and have.id, have = have and have.count or 0,
+						after = rows_of(with_addon(set, info, s)) }
+				end
+			end
+			slots[#slots + 1] = e
+		end
+	end
+
+	local ammo = {}
+	local type_now = safe(obj.get_ammo_type, obj)
+	for i, s in ipairs(ammo_classes(set)) do
+		if ini_sys:section_exist(s) and not s:find("_bad$") and not s:find("_verybad$") then
+			ammo[#ammo + 1] = { sec = s, name = item_name(s), have = pack[s] and pack[s].count or 0, now = type_now == i - 1 or nil,
+				hit = flt(s, "k_hit"), ap = flt(s, "k_ap") }
+		end
+	end
+	return {
+		gun = true, stats = rows_of(set), slots = slots,
+		mag = { count = safe(obj.get_ammo_in_magazine, obj) or 0, size = param(set, "ammo_mag_size"), ammo = ammo },
+		upgrades = upgrades_of(obj, npc, function(stats)
+			local s = { sec = set.sec, addons = set.addons, upgrades = copy(set.upgrades) }
+			s.upgrades[#s.upgrades + 1] = stats
+			return rows_of(s)
+		end),
+	}
+end
+
+local function item_state(obj)
+	local sec, npc = obj:section(), mechanic()
+	local st = (is_gun(obj) and weapon_state or thing_state)(obj, npc)
+	st.id, st.sec, st.kind = obj:id(), sec, kind_of(obj)
+	st.name, st.desc = item_full_name(sec), tr(str(sec, "description"))
+	st.cost = safe(obj.cost, obj)
+	if #st.upgrades > 0 then
+		st.mechanic, st.money = npc and safe(npc.character_name, npc) or nil, db.actor:money()
+		st.lend = npc and ui_options and safe(ui_options.get, "gameplay/general/mechanic_feature") == true or nil
+	end
+	return st
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the model on the screen
+
+-- the images of the axes of the model in the camera space (x right, y up, z forward): the muzzle to the left, turned
+-- by yaw round the vertical, then tilted by pitch
+local function turned(yaw, pitch)
+	local a, b = math.rad(yaw), math.rad(pitch)
+	local ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+	local function r(x, y, z)
+		local x1, z1 = x * ca + z * sa, -x * sa + z * ca
+		return { x = x1, y = y * cb - z1 * sb, z = y * sb + z1 * cb }
+	end
+	return { r(0, 0, 1), r(0, 1, 0), r(-1, 0, 0) }
+end
+
+-- the rows -> heading, pitch, bank in degrees (Fmatrix::setHPB), as webui_icons3d
+local function hpb(r)
+	local i, j, k = r[1], r[2], r[3]
+	local p = math.asin(math.max(-1, math.min(1, k.y)))
+	if math.cos(p) > 1e-4 then
+		return math.atan2(-k.x, k.z) * DEG, p * DEG, math.atan2(-i.y, j.y) * DEG
+	end
+	return math.atan2(i.z, i.x) * DEG, p * DEG, 0
+end
+
+local function aspect()
+	local d = device()
+	return d.height / d.width
+end
+
+-- the distance at which the engine frames the turned box (draw_preview)
+local function fit_distance(r, size)
+	local hx, hy, hz = size.x / 2, size.y / 2, size.z / 2
+	local ex = math.abs(r[1].x) * hx + math.abs(r[2].x) * hy + math.abs(r[3].x) * hz
+	local ey = math.abs(r[1].y) * hx + math.abs(r[2].y) * hy + math.abs(r[3].y) * hz
+	local ez = math.abs(r[1].z) * hx + math.abs(r[2].z) * hy + math.abs(r[3].z) * hz
+	local t = LENS.fit * FILL
+	return math.max(ey / t, ex * aspect() / t, 0.01) + ez
+end
+
+local function apply_cam(c)
+	cam = c
+	if not stage or not model_on then return end
+	local r = turned(c.yaw, c.pitch)
+	local h, p, b = hpb(r)
+	if stage.backend == "hud" then
+		if not stage.att then return end
+		local k = DEPTH / c.dist
+		stage.att:set_rotation(h, p, b)
+		stage.att:set_scale(k)
+		stage.att:set_position(c.px * k, c.py * k, DEPTH)
+		return
+	end
+	webui.preview_rotate(VIEW, KEY, h, p, b)
+	if stage.backend == "studio" then
+		webui.preview_camera(VIEW, KEY, c.dist, c.px, c.py)
+	else
+		-- the engine always frames the whole box: a smaller cell is a farther camera, a closer one is not possible
+		local d0 = fit_distance(r, stage.size)
+		local k = math.min(1, d0 / c.dist)
+		local t = math.max(c.dist, d0) * LENS.fit
+		webui.preview_place(VIEW, KEY, 0.5 + c.px * aspect() / t / 2 - k / 2, 0.5 - c.py / t / 2 - k / 2, k, k)
+	end
+end
+
+local function backends()
+	local t = {}
+	if webui.preview_available and webui.preview_available() and webui.preview_set then
+		if webui.preview_camera and webui.preview_bone_visible then t[#t + 1] = "studio" end
+		t[#t + 1] = "fit"
+	end
+	if script_attachment_type then t[#t + 1] = "hud" end
+	return t
+end
+
+local function pick_backend()
+	local list = backends()
+	if wanted and has(list, wanted) then return wanted, list end
+	for _, name in ipairs({ "studio", "hud", "fit" }) do
+		if has(list, name) then return name, list end
+	end
+	return nil, list
+end
+
+local function new_light()
+	local ok, l = pcall(script_light)
+	if not ok or not l then return nil end
+	l.hud_mode = true
+	l.type = 1
+	l.shadow = false
+	l.enabled = false
+	return l
+end
+
+-- the lights of the hud way, in the camera space: { x, y, z, range, r, g, b }
+local RIG = {
+	{ -0.75, 0.95, 0.05, 3.2, 1.00, 0.95, 0.86 },
+	{ 0.95, -0.20, 0.00, 2.6, 0.30, 0.33, 0.38 },
+	{ 0.70, 0.75, 2.00, 2.6, 0.55, 0.60, 0.70 },
+}
+
+local function lights_off()
+	for _, l in ipairs(lights) do
+		l.enabled = false
+		l:update()
+	end
+end
+
+local function lights_on()
+	local d = device()
+	for i, v in ipairs(RIG) do
+		local l = lights[i] or new_light()
+		if not l then return end
+		lights[i] = l
+		local p = vector():set(d.cam_pos)
+		p:mad(d.cam_right, v[1])
+		p:mad(d.cam_top, v[2])
+		p:mad(d.cam_dir, v[3])
+		l:set_position(p)
+		l.range = v[4]
+		l.color = fcolor():set(v[5] * light_k, v[6] * light_k, v[7] * light_k, 1)
+		l.enabled = true
+		l:update()
+	end
+end
+
+local function drop_model()
+	if not stage then return end
+	if stage.att then
+		safe(function() db.actor:remove_attachment(ATT) end)
+		stage.att = nil
+		lights_off()
+	elseif stage.backend ~= "hud" and webui.preview_remove then
+		webui.preview_remove(VIEW, KEY)
+	end
+	stage.ready = false
+end
+
+-- which addon bones show: as CWeapon::UpdateAddonsVisibility
+local function visible_bones(obj)
+	local t = {}
+	for _, slot in ipairs(SLOTS) do
+		local st = status_of(obj, slot)
+		t[BONES[slot]] = st == 1 or (st == 2 and attached(obj, slot) ~= nil)
+	end
+	return t
+end
+
+local function apply_bones()
+	if not stage or not model_on then return end
+	for bone, on in pairs(stage.bones) do
+		if stage.att then
+			local id = stage.att:bone_id(bone)
+			if id ~= NO_BONE then stage.att:set_bone_visible(id, on, true) end
+		elseif stage.backend == "studio" then
+			webui.preview_bone_visible(VIEW, KEY, bone, on)
+		end
+	end
+end
+
+local function model_ready(ok)
+	if not stage then return end
+	stage.ready = ok
+	stage.failed = not ok or nil
+	send("model", { ready = ok, failed = not ok or nil })
+end
+
+local function show_model()
+	if not stage or not model_on then return end
+	if stage.backend == "hud" then
+		local ok, att = pcall(function() return db.actor:add_attachment(ATT, stage.visual) end)
+		if not ok or not att then return model_ready(false) end
+		att:set_type(script_attachment_type.CamAttached)
+		att:set_origin(stage.center.x, stage.center.y, stage.center.z)
+		stage.att = att
+		apply_bones()
+		if cam then apply_cam(cam) end
+		return model_ready(true)
+	end
+	local r = webui.preview_set(VIEW, KEY, stage.visual)
+	if r == true then r = 1 end
+	if r ~= 0 and r ~= 1 then return model_ready(false) end
+	if stage.backend == "fit" then
+		webui.preview_place(VIEW, KEY, 0, 0, 1, 1)
+		if webui.preview_camera then webui.preview_camera(VIEW, KEY, 0, 0, 0) end
+	else
+		webui.preview_place(VIEW, KEY, 0, 0, 1, 1)
+	end
+	if webui.preview_light then webui.preview_light(VIEW, KEY, light_k) end
+	apply_bones()
+	if cam then apply_cam(cam) end
+	if r == 1 then model_ready(true) else send("model", { ready = false }) end
+end
+
+-- the model of the thing on the stage; the same one stays (only its bones change)
+local function set_stage(obj)
+	local name, list = pick_backend()
+	if not obj then
+		drop_model()
+		stage = nil
+		send("stage", { backend = name, backends = list })
+		return
+	end
+	local sec = obj:section()
+	local visual = str(sec, "visual")
+	local gun = is_gun(obj)
+	local bones = gun and visible_bones(obj) or {}
+	if stage and stage.visual == visual and stage.backend == name and stage.sec == sec then
+		stage.bones = bones
+		apply_bones()
+		return
+	end
+	-- the same weapon with another scope: the page keeps its look
+	local family = str(sec, "parent_section") or sec
+	local same = gun and stage ~= nil and stage.family == family or nil
+	drop_model()
+	stage = nil
+	if not name or not visual or not webui.model_radius or webui.model_radius(visual) <= 0 then
+		-- no model in the configs or no such file (or nothing here can draw it): the page shows the icon
+		send("stage", { backend = name, backends = list, failed = true, sec = sec, way = name ~= nil })
+		return
+	end
+	local s, c = webui.model_size(visual), webui.model_center(visual)
+	stage = { backend = name, sec = sec, family = family, visual = visual, size = { x = s.x, y = s.y, z = s.z },
+		center = { x = c.x, y = c.y, z = c.z }, bones = bones, ready = false }
+	stage.anchors = gun and anchors_of(sec, visual, stage.size, stage.center) or nil
+	local d = device()
+	send("stage", { backend = name, backends = list, tan = LENS[name], fill = FILL, size = stage.size, anchors = stage.anchors,
+		visual = visual, same = same, gun = gun or nil, sec = sec, all_bones = name == "fit" or nil, no_zoom = name == "fit" or nil, light = light_k,
+		screen = { w = d.width, h = d.height } })
+	show_model()
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
+local function find_current(list)
+	if swap then
+		-- the weapon that came instead of the old one: a new id, the same parent section
+		for _, g in ipairs(list) do
+			if not swap.known[g.id] and (str(g.sec, "parent_section") or g.sec) == swap.parent then
+				cur, swap = g.id, nil
+				return
+			end
+		end
+		if time_global() < swap.till and not own(cur) then
+			dirty = time_global() + 100
+			return
+		end
+		if time_global() >= swap.till then swap = nil end
+	end
+	-- a thing of a pile: the pile is shown by it
+	for _, g in ipairs(list) do if g.ids[cur] then g.id = cur return end end
+	cur = nil
+	local active = db.actor:active_item()
+	for _, g in ipairs(list) do if active and g.id == active:id() then cur = g.id end end
+	cur = cur or (list[1] and list[1].id)
+end
+
+local function refresh()
+	dirty = nil
+	if not shown or not db.actor then return end
+	local list = things()
+	find_current(list)
+	local out, sig = {}, {}
+	for i, e in ipairs(list) do
+		out[i] = { id = e.id, sec = e.sec, name = e.name, kind = e.kind, slot = e.slot, belt = e.belt, cond = e.cond, uses = e.uses, max = e.max, n = e.n > 1 and e.n or nil }
+		sig[i] = table.concat({ e.id, e.sec, tostring(e.slot), tostring(e.belt), tostring(e.cond), tostring(e.uses), e.n }, ":")
+	end
+	sig = table.concat(sig, "|")
+	if sig ~= list_sent then
+		list_sent = sig
+		send("items", { list = out, cur = cur })
+	else
+		send("cur", { cur = cur })
+	end
+	local obj = cur and own(cur)
+	if swap and not obj then return end -- the new one is on its way: the old model stays
+	set_stage(obj)
+	if obj then
+		local ok, st = pcall(item_state, obj)
+		if ok then
+			send("item", st)
+		else
+			printf("! webui_item_view: %s", tostring(st))
+			send("item", { id = cur, sec = obj:section(), kind = kind_of(obj), name = item_name(obj:section()), broken = true })
+		end
+	end
+	if acted then
+		if not swap and acted.check() then
+			result(acted.op, true)
+			acted = nil
+		elseif time_global() > acted.till then
+			result(acted.op, false, "refused")
+			acted = nil
+		else
+			dirty = dirty or time_global() + 150
+		end
+	end
+end
+
+local function later(ms)
+	local at = time_global() + ms
+	if not dirty or dirty > at then dirty = at end
+end
+
+-- the change was asked from the game: the result comes in its next frames
+local function expect(op, check)
+	acted = { op = op, check = check, till = time_global() + 3000 }
+	later(100)
+end
+
+local function snd(name)
+	safe(function()
+		local s = sound_object(name)
+		s:play(db.actor, 0, sound_object.s2d)
+	end)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the actions: the functions of the game; the page is asked for its right once
+
+local function change(op, perms, fn)
+	if acted or asking or bench then return result(op, false, "busy") end
+	local now = time_global()
+	if now - ops_window > 1000 then ops_window, ops_count = now, 0 end
+	ops_count = ops_count + 1
+	if ops_count > 5 then return result(op, false, "busy") end
+	local id = cur
+	local i = 0
+	local function step()
+		i = i + 1
+		if perms[i] then
+			asking = true
+			return webui_bridge.ask_permission(VIEW, webui_bridge.source(VIEW), perms[i], function(granted)
+				asking = false
+				if granted then step() else result(op, false, "permission") end
+			end)
+		end
+		local obj = own(id)
+		if not shown or not obj or id ~= cur or acted then return result(op, false, "gone") end
+		local ok, why = pcall(fn, obj)
+		if not ok then
+			printf("! webui_item_view.%s: %s", op, tostring(why))
+			result(op, false, "error")
+		elseif why then
+			result(op, false, why)
+		end
+	end
+	step()
+end
+
+local function known_guns()
+	local t = {}
+	for _, g in ipairs(guns()) do t[g.id] = true end
+	return t
+end
+
+local function attach(slot, item_id)
+	change("attach", { "inventory.write" }, function(obj)
+		if not is_gun(obj) then return "gone" end
+		local info = TYPES[slot] and slot_info(obj, slot)
+		local item = own(item_id)
+		if not info or not item then return "gone" end
+		if info.on then return "occupied" end
+		local sec, add = obj:section(), item:section()
+		if info.fixed or not has(info.fits, add) then return "unfit" end
+		if info.child and ini_sys:section_exist(sec .. "_" .. add) then
+			-- the game makes another weapon for it: a new object in the backpack
+			swap = { parent = sec, known = known_guns(), till = time_global() + 3000 }
+			item_weapon.attach_scope(item, obj)
+			snd("interface\\inv_attach_addon")
+			return expect("attach", function() local o = own(cur) return o ~= nil and o:section() == sec .. "_" .. add end)
+		end
+		local typ = TYPES[slot]
+		local can = typ == "scope" and utils_item.can_attach_scope or typ == "sil" and utils_item.can_attach_silencer
+			or utils_item.can_attach_gl
+		if not can(obj, item) then return "unfit" end
+		utils_item.attach_addon(obj, item, typ)
+		snd("interface\\inv_attach_addon")
+		expect("attach", function() local o = own(cur) return o ~= nil and attached(o, slot) == add end)
+	end)
+end
+
+local function detach(slot)
+	change("detach", { "inventory.write" }, function(obj)
+		if not is_gun(obj) then return "gone" end
+		local info = TYPES[slot] and slot_info(obj, slot)
+		if not info or not info.on then return "gone" end
+		if info.parent then
+			swap = { parent = info.parent, known = known_guns(), till = time_global() + 3000 }
+			item_weapon.detach_scope(obj)
+			snd("interface\\inv_detach_addon")
+			local parent = info.parent
+			return expect("detach", function() local o = own(cur) return o ~= nil and o:section() == parent end)
+		end
+		utils_item.detach_addon(obj, nil, TYPES[slot])
+		snd("interface\\inv_detach_addon")
+		expect("detach", function() local o = own(cur) return o ~= nil and attached(o, slot) == nil end)
+	end)
+end
+
+local function unload()
+	change("unload", { "inventory.write" }, function(obj)
+		if not is_gun(obj) or (obj:get_ammo_in_magazine() or 0) <= 0 then return "empty" end
+		obj:force_unload_magazine(true)
+		item_weapon.clear_cache(obj)
+		expect("unload", function() local o = own(cur) return o ~= nil and o:get_ammo_in_magazine() == 0 end)
+	end)
+end
+
+local function upgrade(section)
+	if not mechanic() then return result("upgrade", false, "mechanic") end
+	change("upgrade", { "inventory.write", "money.write" }, function(obj)
+		-- the mechanic may be gone while the player answered
+		local npc = mechanic()
+		if not npc then return "mechanic" end
+		local tree = utils_item.get_upgrades_tree(obj:section(), true)
+		local on = {}
+		for _, s in ipairs(installed_upgrades(obj)) do on[s] = true end
+		safe(inventory_upgrades.can_upgrade_item, obj:section(), npc:section())
+		for row, cols in pairs(tree) do
+			for col, info in pairs(cols) do
+				if info.section == section then
+					if upgrade_state(tree, row, col, info, on, npc) ~= "ready" then return "refused" end
+					-- as the native window: the magazine out, the upgrade (the engine asks its rules and takes the money),
+					-- then the mechanic keeps the thing if that option of the game is on
+					if is_gun(obj) then
+						obj:force_unload_magazine(true)
+						item_weapon.clear_cache(obj)
+					end
+					if obj:install_upgrade(section) == false then return "refused" end
+					local done = has(installed_upgrades(obj), section)
+					inventory_upgrades.effect_upgrade_item(obj)
+					return expect("upgrade", function()
+						local o = own(cur)
+						return done or (o ~= nil and has(installed_upgrades(o), section))
+					end)
+				end
+			end
+		end
+		return "gone"
+	end)
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- the frames of the game and the comparison of the costs
+
+local function page_stats()
+	local s = webui.stats and webui_bridge.json_decode(webui.stats(VIEW) or "")
+	return type(s) == "table" and s or {}
+end
+
+-- each phase: what is on the screen; the model turns in all that have it. The studio model is drawn with the view of the
+-- page (draw_view), so the view stays in all of them: without the page it is blank (the page clears itself) and then
+-- hidden, the browser paints nothing. The one full-screen quad of the view is in every phase, "none" too
+local PHASES = {
+	{ id = "none", page = false, model = false },
+	{ id = "page", page = true, model = false },
+	{ id = "model", page = false, model = true },
+	{ id = "both", page = true, model = true },
+}
+local PHASE_MS, SKIP_MS, BLANK_MS = 4000, 700, 300
+
+local function set_model(on)
+	if model_on == on then return end
+	if on then
+		model_on = true
+		show_model()
+	else
+		drop_model()
+		model_on = false
+	end
+end
+
+local function bench_phase(i)
+	local now = time_global()
+	local ph = PHASES[i]
+	bench.i, bench.from, bench.dts = i, now, {}
+	set_model(ph.model)
+	if webui.hidden then webui.hidden(VIEW, false) end
+	bench.blank = not ph.page
+	bench.stats = page_stats()
+	send("bench", { phase = ph.id, i = i, n = #PHASES, ms = PHASE_MS })
+end
+
+local function bench_end(cancel)
+	local b = bench
+	bench = nil
+	set_model(b.model_was)
+	if cancel then return end
+	if webui.hidden then webui.hidden(VIEW, false) end
+	if b.cam then apply_cam(b.cam) end
+	local d = device()
+	send("bench_done", { rows = b.rows, backend = stage and stage.backend, w = d.width, h = d.height })
+end
+
+local function bench_start()
+	if bench or not stage or stage.failed or acted or swap then return result("bench", false, "busy") end
+	bench = { rows = {}, model_was = model_on, cam = cam }
+	bench_phase(1)
+end
+
+local function bench_update(now, dt)
+	local ph = PHASES[bench.i]
+	local t = now - bench.from
+	-- the page turns the model itself when it is on the screen (its lines move with it: the worst case of both)
+	if ph.model and not ph.page and bench.cam then
+		apply_cam({ yaw = bench.cam.yaw + t * 0.045, pitch = bench.cam.pitch, dist = bench.cam.dist, px = bench.cam.px, py = bench.cam.py })
+	end
+	if bench.blank and t > BLANK_MS then
+		bench.blank = false
+		if webui.hidden then webui.hidden(VIEW, true) end
+	end
+	if t > SKIP_MS then bench.dts[#bench.dts + 1] = dt end
+	if t < PHASE_MS then return end
+	local sum, n = 0, #bench.dts
+	table.sort(bench.dts)
+	for _, v in ipairs(bench.dts) do sum = sum + v end
+	local row = { phase = ph.id, frames = n }
+	if n > 0 and sum > 0 then
+		row.ms = round(sum / n, 100)
+		row.fps = round(1000 * n / sum, 10)
+		row.p95 = round(bench.dts[math.max(1, math.ceil(n * 0.95))], 100)
+		row.max = round(bench.dts[n], 100)
+	end
+	local s = page_stats()
+	if ph.page and s.paints then
+		row.paints = math.max(0, s.paints - (bench.stats.paints or 0))
+		row.paint_ms = s.paint_ms
+	end
+	bench.rows[#bench.rows + 1] = row
+	if PHASES[bench.i + 1] then bench_phase(bench.i + 1) else bench_end() end
+end
+
+local function count_frames(now, dt)
+	frames.n = frames.n + 1
+	frames.max = math.max(frames.max, dt)
+	if now < frames.next then return end
+	local span = math.max(1, now - frames.from)
+	local s = page_stats()
+	local d = device()
+	send("engine", { fps = round(frames.n * 1000 / span, 1), ms = round(span / frames.n, 100), max = round(frames.max, 100),
+		w = d.width, h = d.height, paint = webui.paint_mode and webui.paint_mode(VIEW) or s.mode, paints = s.paints,
+		paint_ms = s.paint_ms, main_ms = s.main_ms, preview = webui.preview_status and webui.preview_status() or nil })
+	frames = { n = 0, from = now, max = 0, next = now + 500 }
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- open and close
+
+local function blur_on()
+	if dof_was == nil then
+		dof_was = safe(function() return get_console():get_bool("r2_dof_enable") end) or false
+	end
+	get_console():execute("r2_dof_enable 1")
+	webui.set_dof(DOF[1], DOF[2], DOF[3])
+end
+
+local function blur_off()
+	webui.restore_dof()
+	if dof_was ~= nil then
+		get_console():execute("r2_dof_enable " .. (dof_was and "1" or "0"))
+		dof_was = nil
+	end
+end
+
+local function close(keep)
+	if shown then
+		if bench then bench_end(true) end
+		drop_model()
+		if webui.preview_clear then webui.preview_clear(VIEW) end
+		lights_off()
+		blur_off()
+		if hands_hidden then safe(function() db.actor:restore_weapon() end) end
+	end
+	asking = false
+	shown, hands_hidden, stage, swap, acted, dirty = false, false, nil, nil, nil, nil
+	queue, seq_shown, model_on, engine_on, cam = {}, 0, true, false, nil
+	webui_bridge.on_frame(VIEW, nil, ADDON)
+	if webui_bridge.on_preview then webui_bridge.on_preview(VIEW, nil, ADDON) end
+	if not webui.is_open(VIEW) then return end
+	if webui.frame_sync then webui.frame_sync(VIEW, false) end
+	if keep == false or not webui.hidden then return webui.close(VIEW) end
+	if webui.is_focused(VIEW) then webui.focus(VIEW, false) end
+	webui.hud(VIEW, false)
+	webui.hidden(VIEW, true)
+	send("hidden")
+end
+
+-- the page frame with this tag is on the screen: the newest camera it shows
+local function on_frame(seq)
+	if seq < seq_shown and seq_shown - seq > 1000 then queue = {} end
+	seq_shown = seq
+	local due = nil
+	while queue[1] and queue[1].seq <= seq do due = table.remove(queue, 1).cam end
+	if due and not (bench and not PHASES[bench.i].page) then apply_cam(due) end
+end
+
+local function on_cam(m, seq)
+	local c = { yaw = num(m.yaw, -1e6, 1e6), pitch = num(m.pitch, -90, 90), dist = num(m.dist, 0.005, 200),
+		px = num(m.px, -50, 50), py = num(m.py, -50, 50) }
+	if not (c.yaw and c.pitch and c.dist and c.px and c.py) then return end
+	seq = tonumber(seq) or 0
+	if seq > 0 and webui.frame_sync then webui.frame_sync(VIEW, true) end
+	if seq == 0 or seq <= seq_shown then
+		if seq == 0 or seq_shown - seq > 1000 then queue = {} end
+		if seq_shown - seq > 1000 then seq_shown = 0 end
+		return apply_cam(c)
+	end
+	queue[#queue + 1] = { seq = seq, cam = c }
+	if #queue > 120 then table.remove(queue, 1) end
+end
+
+local function on_message(m, raw, seq)
+	if type(m) ~= "table" or type(m.type) ~= "string" or m.type:sub(1, #P) ~= P then return end
+	local kind = m.type:sub(#P + 1)
+	if kind == "close" then return close() end
+	if not shown then return end
+	if kind == "cam" then
+		on_cam(m, seq)
+	elseif kind == "ready" then
+		-- the page loaded (again): everything from the beginning
+		drop_model()
+		stage, list_sent = nil, nil
+		send("shown", { lang = tr("ui_st_webui_item_view_lang"), dev = webui_demo ~= nil })
+		refresh()
+	elseif kind == "select" then
+		local obj = own(m.id)
+		if obj and not acted and not swap and not bench then
+			cur = obj:id()
+			refresh()
+		end
+	elseif kind == "attach" then attach(m.slot, m.id)
+	elseif kind == "detach" then detach(m.slot)
+	elseif kind == "unload" then unload()
+	elseif kind == "upgrade" then upgrade(m.section)
+	elseif kind == "backend" then
+		if has({ "studio", "fit", "hud" }, m.name) and not bench then
+			wanted = m.name
+			set_stage(cur and own(cur))
+		end
+	elseif kind == "model" then
+		if not bench then set_model(m.on and true or false) end
+	elseif kind == "light" then
+		light_k = num(m.k, 0.2, 3) or 1
+		if stage and stage.backend ~= "hud" and model_on and webui.preview_light then webui.preview_light(VIEW, KEY, light_k) end
+	elseif kind == "stats" then
+		engine_on = m.on and true or false
+		frames = { n = 0, from = time_global(), max = 0, next = time_global() + 500 }
+	elseif kind == "bench" then bench_start()
+	end
+end
+
+local opened = nil              -- the thing another script asked to show
+
+local function open_web(page)
+	if not webui.available() then error(webui.last_error()) end
+	webui_bridge.on(VIEW, on_message)
+	shown = true
+	queue, seq_shown, model_on = {}, 0, true
+	webui_bridge.on_frame(VIEW, on_frame, ADDON)
+	if webui_bridge.on_preview then
+		webui_bridge.on_preview(VIEW, function(key, ok)
+			if key == KEY and stage and stage.backend ~= "hud" and model_on then
+				if ok then
+					apply_bones()
+					if cam then apply_cam(cam) end
+				end
+				model_ready(ok and true or false)
+			end
+		end, ADDON)
+	end
+	local active = db.actor:active_item()
+	cur = opened or (active and active:id()) or cur
+	opened = nil
+	safe(function() db.actor:hide_weapon() end)
+	hands_hidden = true
+	blur_on()
+	local loaded = webui.is_open(VIEW)
+	if not loaded then webui.open(VIEW, page) end
+	if webui.hidden then webui.hidden(VIEW, false) end
+	webui.hud(VIEW, true)
+	webui.focus(VIEW, true)
+	-- a page that is loading says "ready" itself
+	if loaded then
+		list_sent = nil
+		send("shown", { lang = tr("ui_st_webui_item_view_lang"), dev = webui_demo ~= nil })
+		refresh()
+	end
+end
+
+-- id: the thing to begin with (another script may open the window: webui_item_view.open(id))
+function open(id)
+	if not webui or not db.actor or shown then return end
+	opened = id and own(id) and id or nil
+	webui_bridge.open_window(WINDOW, {
+		web = open_web,
+		native = function()
+			actor_menu.set_msg(1, webui.available() and "webui: item_view has no native window" or ("webui: " .. webui.last_error()), 4)
+		end,
+	})
+end
+
+function toggle() if shown then close() else open() end end
+function is_shown() return shown end
+
+---------------------------------------------------------------------------------------------------------------------
+
+local function actor_on_update()
+	if not shown then return end
+	local now = time_global()
+	if dirty and now >= dirty and not bench then refresh() end
+	if stage and stage.att then lights_on() end
+	if not (bench or engine_on) then return end
+	local dt = device().f_time_delta * 1000
+	if bench then bench_update(now, dt) else count_frames(now, dt) end
+end
+
+local function changed() if shown then later(150) end end
+
+function on_game_start()
+	if not webui then return end
+	webui_bridge.ensure_callbacks()
+	if webui_kit_addons and webui_kit_addons.register_settings then webui_kit_addons.register_settings("item_view", function() open() end, "open") end
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("on_webui_event", function(view, kind)
+		if view ~= VIEW then return end
+		if kind == "closed" then
+			close(false)
+		elseif kind == "blur" and shown and not asking then
+			close() -- Esc
+		end
+	end)
+	RegisterScriptCallback("on_before_level_changing", function() close(false) end)
+	RegisterScriptCallback("actor_on_before_death", function() if shown then close() end end)
+	RegisterScriptCallback("actor_on_item_take", changed)
+	RegisterScriptCallback("actor_on_item_drop", changed)
+end

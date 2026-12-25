@@ -3,6 +3,7 @@
 // [{ id, title, state }] }. Polled 4 a second while something is pinned (distance and direction follow the player);
 // otherwise the SDK event tasks_changed (pin, new/updated, done, failed) asks at once, with a slow check every 10 s
 // (every 2 s on a game without the event); nothing while the HUD view is hidden.
+import { tx } from '/kit/js/lang.js';
 export default {
 	id: 'task_tracker',
 	pages: ['hud'],
@@ -10,17 +11,17 @@ export default {
 	setup(kit) {
 		const { h, game } = kit;
 		const box = h('div', { class: 'ttr' });
-		// hud_web's slot 'hud.free': the widget is an element of its own in the layout editor (F8: move, scale, hide); the
+		// hud_web's slot 'hud.free': the widget is an element of its own in the layout editor (move, scale, hide); the
 		// layout owns the position of the ROOT (left/top/transform), so the look is on the inner box
 		kit.widget({ id: 'task_tracker.pins', slot: 'hud.free', order: -10, create: () => {
 			const root = h('div', { class: 'ttr-root' }, box);
 			root.dataset.hudLayout = JSON.stringify({ ax: 'r', ay: 't', x: 22, y: 300 });
-			root.dataset.hudLabel = 'Закреплённые задания';
+			root.dataset.hudLabel = tx('Закреплённые задания', 'Pinned tasks');
 			return root;
 		} });
 
 		const rows = new Map(); // id -> { el, ... }
-		const fmtLeft = (s) => { const hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60; return hh ? `${hh}ч ${mm}м` : `${mm}м`; };
+		const fmtLeft = (s) => { const hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60; return hh ? tx(`${hh}ч ${mm}м`, `${hh}h ${mm}m`) : tx(`${mm}м`, `${mm}m`); };
 
 		function row(t) {
 			let r = rows.get(t.id);
@@ -35,7 +36,7 @@ export default {
 			if (r.t?.title !== t.title) r.title.replaceChildren(kit.gameText(t.title || ''));
 			if (r.t?.stage !== t.stage) r.stage.textContent = kit.gameTextPlain(t.stage || '');
 			const meta = [];
-			if (t.dist != null) meta.push(`${t.dist} м`);
+			if (t.dist != null) meta.push(tx(`${t.dist} м`, `${t.dist} m`));
 			else if (t.lvl_name) meta.push(kit.gameTextPlain(t.lvl_name));
 			if (t.left) meta.push(fmtLeft(t.left));
 			r.meta.textContent = meta.join(' · ');
@@ -52,7 +53,7 @@ export default {
 			const el = h('div', { class: `ttr-row ttr-ended ${e.state === 'fail' ? 'fail' : 'done'}` },
 				h('i', { class: 'ttr-mark', text: e.state === 'fail' ? '✕' : '✓' }),
 				h('div', { class: 'ttr-text' }, h('div', { class: 'ttr-title' }, kit.gameText(e.title || '')),
-					h('div', { class: 'ttr-stage', text: e.state === 'fail' ? 'Задание провалено' : 'Задание выполнено' })));
+					h('div', { class: 'ttr-stage', text: e.state === 'fail' ? tx('Задание провалено', 'Task failed') : tx('Задание выполнено', 'Task completed') })));
 			flashed.set(e.id, el);
 			return el;
 		}

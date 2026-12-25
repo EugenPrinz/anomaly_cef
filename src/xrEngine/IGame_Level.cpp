@@ -12,6 +12,7 @@
 #include "xr_object.h"
 #include "feel_sound.h"
 #include "shader_bus.h"
+#include "load_par.h" // [ext:webui]
 
 #include "../xrCore/profiler.h"
 
@@ -108,7 +109,7 @@ bool IGame_Level::Load(u32 dwNum)
 	// CForms
 	// g_pGamePersistent->LoadTitle ("st_loading_cform");
 	g_pGamePersistent->LoadTitle();
-	ObjectSpace.Load(build_callback);
+	load_par::behind(load_par::collision, "the collision model", [&] { ObjectSpace.Load(build_callback); }); // [ext:webui]
 	//Sound->set_geometry_occ ( &Static );
 	Sound->set_geometry_occ(ObjectSpace.GetStaticModel());
 	Sound->set_handler(_sound_event);

@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "../../xrEngine/webui_textures.h" // [ext:webui]
+#include "../../xrEngine/load_par.h" // [ext:webui]
 #include "r4.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/fbasicvisual.h"
@@ -49,7 +49,9 @@ void CRender::level_Load(IReader* fs)
 			LPSTR delim = strchr(n_sh, '/');
 			*delim = 0;
 			xr_strcpy(n_tlist, delim + 1);
+			load_par::step("the level shader", n_sh); // [ext:webui]
 			Shaders[i] = dxRenderDeviceRender::Instance().Resources->Create(n_sh, n_tlist);
+			load_par::pulse(load_par::level); // [ext:webui]
 		}
 		chunk->close();
 	}
@@ -227,8 +229,8 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 			u32 vCount = fs->r_u32();
 			u32 vSize = D3DXGetDeclVertexSize(dcl, 0);
 			Msg("* [Loading VB] %d verts, %d Kb", vCount, (vCount * vSize) / 1024);
-			if (g_webui_load_pulse) // [ext:webui] a frame of the web loading screen when it is due
-				g_webui_load_pulse();
+			load_par::step("the geometry: vertices"); // [ext:webui]
+			load_par::pulse(load_par::level);
 
 			// Create and fill
 			//BYTE*	pData		= 0;
@@ -258,8 +260,8 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 		{
 			u32 iCount = fs->r_u32();
 			Msg("* [Loading IB] %d indices, %d Kb", iCount, (iCount * 2) / 1024);
-			if (g_webui_load_pulse) // [ext:webui]
-				g_webui_load_pulse();
+			load_par::step("the geometry: indices"); // [ext:webui]
+			load_par::pulse(load_par::level);
 
 			// Create and fill
 			//BYTE*	pData		= 0;
@@ -298,6 +300,7 @@ void CRender::LoadVisuals(IReader* fs)
 
 		chunk->close();
 		index++;
+		load_par::pulse(load_par::level); // [ext:webui]
 	}
 }
 

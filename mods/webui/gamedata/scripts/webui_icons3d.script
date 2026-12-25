@@ -13,6 +13,7 @@
 --   icons:count(), icons:stats()
 --
 -- A cell: { k = key, sec = section (its "visual") or visual = "path\to\model", x, y, w, h = fractions of the screen }.
+-- A weapon shows only the scope, silencer and launcher it has on: its object is cell.id, or the number that ends the key.
 --
 -- Exact sync: a layout sent with webui.sendFrame carries the tag of the page frame that shows it; the engine says when
 -- that frame reaches the screen (webui_bridge.on_frame) and the models move in that same game frame. A layout sent
@@ -204,6 +205,46 @@ local function fit(rect, s, r, depth, fill)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
+-- the parts of a weapon: its model has the scope, the silencer and the launcher in it, and the game hides those that are
+-- not attached (CWeapon::UpdateAddonsVisibility). The same for the model of a cell
+
+local PARTS = {
+	{ bone = "wpn_scope", status = "weapon_scope_status", on = "weapon_is_scope", key = "scope_status" },
+	{ bone = "wpn_silencer", status = "weapon_silencer_status", on = "weapon_is_silencer", key = "silencer_status" },
+	{ bone = "wpn_launcher", status = "weapon_grenadelauncher_status", on = "weapon_is_grenadelauncher", key = "grenade_launcher_status" },
+}
+local PARTS_MS = 200 -- an addon put on or taken off is seen this soon
+
+-- the thing of a cell: cell.id, else the number at the end of its key (the grids of the kit: "i123"); only when it is
+-- of the section of the cell
+local function object_of(cell)
+	local id = tonumber(cell.id) or tonumber(tostring(cell.k):match("(%d+)$"))
+	if not id or id < 0 or id >= 65535 then return nil end
+	local obj = level.object_by_id(id)
+	return obj and obj:section() == cell.sec and obj or nil
+end
+
+-- "110" - which of PARTS show; nil: not a weapon. No object (a thing of a list): only the parts that never come off
+local function parts_of(cell)
+	if cell.visual ~= nil or not safe_section(cell.sec) or not ini_sys:section_exist(cell.sec) then return nil end
+	if not ini_sys:line_exist(cell.sec, "scope_status") and not ini_sys:line_exist(cell.sec, "silencer_status") then return nil end
+	local ok, obj = pcall(object_of, cell)
+	if not ok then obj = nil end
+	local s = ""
+	for _, p in ipairs(PARTS) do
+		local st, on
+		if obj then
+			local ok1, r1 = pcall(function() return obj[p.status](obj) end)
+			local ok2, r2 = pcall(function() return obj[p.on](obj) end)
+			st, on = ok1 and r1 or nil, ok2 and r2 or false
+		end
+		st = st or SYS_GetParam(2, cell.sec, p.key, 0)
+		s = s .. ((st == 1 or (st == 2 and on)) and "1" or "0")
+	end
+	return s
+end
+
+---------------------------------------------------------------------------------------------------------------------
 -- the lights
 
 local function new_light()
@@ -251,6 +292,9 @@ function new(view, opts)
 	-- their own, no weather and no night; else camera-attached models in the HUD pass (opts.studio = false forces that)
 	o.studio = o.opts.studio ~= false and webui.preview_available ~= nil and webui.preview_available()
 	local status = webui.preview_status and webui.preview_status() or "off: the engine is older"
+	-- DX8..DX10 have no studio preview, and the models hung before the camera are dark there and take the weapon out of
+	-- the hands: the page shows the icons of the game instead (opts.studio = false asks for those models all the same)
+	o.flat = not o.studio and o.opts.studio ~= false
 	if o.opts.studio == false then status = "off: opts.studio = false" end
 	-- the models load in the background, a few ms a frame (a newer engine): a cell is in "i3d" once its model is there
 	o.async = o.studio and webui.preview_auto ~= nil and webui_bridge.on_preview ~= nil
@@ -362,7 +406,35 @@ function Icons:place(icon)
 	att:set_position(pos.x, pos.y, pos.z)
 end
 
+-- the parts of the weapon as they are now; only what changed goes to the engine
+function Icons:show_parts(icon)
+	local want = icon.cell and parts_of(icon.cell)
+	if not want or want == icon.parts then return end
+	for i, p in ipairs(PARTS) do
+		local on = want:sub(i, i) == "1"
+		if icon.att then
+			pcall(function()
+				local id = icon.att:bone_id(p.bone)
+				if id ~= 65535 then icon.att:set_bone_visible(id, on, true) end
+			end)
+		elseif webui.preview_bone_visible then
+			webui.preview_bone_visible(self.view, icon.key, p.bone, on)
+		end
+	end
+	icon.parts = want
+end
+
 function Icons:add(key, cell, rect, visual, clip)
+	self:add_model(key, cell, rect, visual, clip)
+	local icon = self.icons[key]
+	if icon then
+		icon.key = key
+		icon.cell = { k = cell.k, id = cell.id, sec = cell.sec, visual = cell.visual }
+		self:show_parts(icon)
+	end
+end
+
+function Icons:add_model(key, cell, rect, visual, clip)
 	visual = visual or visual_of(cell, not self.async)
 	if not visual then
 		if self.opts.on_missing and cell.sec then self.opts.on_missing(cell.sec) end
@@ -526,6 +598,14 @@ end
 -- a layout of the page; seq - its frame tag (0: no tag, at once)
 function Icons:layout(seq, cells, hover)
 	self.n.layouts = self.n.layouts + 1
+	if self.flat then
+		if #cells == 0 then return end
+		webui_bridge.send(self.view, { type = "i3d", off = true }) -- kit pages: no windows for models from now on
+		if self.opts.on_missing then -- the others learn it section by section
+			for _, c in ipairs(cells) do if c.sec then self.opts.on_missing(c.sec) end end
+		end
+		return
+	end
 	seq = seq or 0
 	-- this view's frames may wait (at most 2 game frames) for their layout: only views with 3D cells ever wait
 	if seq > 0 and webui.frame_sync then webui.frame_sync(self.view, true) end
@@ -563,6 +643,11 @@ end
 
 -- each frame: the lights where the models are in the world now
 function Icons:update()
+	local now = device():time_continual()
+	if now >= (self.next_parts or 0) or now < (self.next_parts or 0) - 10000 then
+		self.next_parts = now + PARTS_MS
+		for _, icon in pairs(self.icons) do self:show_parts(icon) end
+	end
 	if self.studio then return end -- no lights in the world to move
 	local d = device()
 	local opts = self.opts

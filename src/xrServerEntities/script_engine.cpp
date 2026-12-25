@@ -13,6 +13,9 @@
 #include "script_process.h"
 #include "../build_config_defines.h"
 #include "script_storage.h"
+#ifndef XRSE_FACTORY_EXPORTS
+#include "../xrEngine/load_par.h" // [ext:webui]
+#endif
 #include <unordered_map>
 #include <set>
 
@@ -510,7 +513,17 @@ void CScriptEngine::process_file_if_exists(LPCSTR file_name, bool warn_if_not_ex
 			Msg("* loading script %s", S1);
 		//#endif // MASTER_GOLD
 		m_reload_modules = false;
+#ifndef XRSE_FACTORY_EXPORTS // [ext:webui]
+		{
+			load_par::scope timed(load_par::t_script);
+			load_par::step("the script", file_name);
+			load_file_into_namespace(S, *file_name ? file_name : "_G");
+		}
+		load_par::step("after the script", file_name);
+		load_par::pulse(load_par::scripts);
+#else
 		load_file_into_namespace(S, *file_name ? file_name : "_G");
+#endif
 	}
 }
 

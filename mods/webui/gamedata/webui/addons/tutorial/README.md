@@ -9,7 +9,7 @@
 | `lessons/intro.json` | `intro` — новый интерфейс, как вернуть родные окна, F1 (один раз, в первом web-окне; `webui_tutorial.on_ui_choice("web")` показывает снова) | все, кроме HUD |
 | `lessons/inventory.json` | `inv.basics`, `inv.stacks`, `inv.near`, `inv.over` | `inventory` (аддон grid_inventory) |
 | `lessons/pda.json` | `pda.basics`, `pda.list` (список заданий, закрепить на HUD) | `pda` (аддон pda) |
-| `lessons/hud.json` | `hud.editor` (редактор F8) | `hud` (аддон hud_web) |
+| `lessons/hud.json` | `hud.editor` (редактор HUD) | `hud` (аддон hud_web) |
 | `lessons/addons.json` | `addons.manager` | менеджер аддонов |
 | `lessons/compare.json` | `compare.hover`, `compare.window` | inventory, barter.main (аддон item_compare) |
 | `lessons/barter.json` | `barter.basics` | `barter.main` (аддон barter) |

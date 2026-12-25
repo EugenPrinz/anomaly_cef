@@ -6,6 +6,7 @@
 //
 // Two owners: the player ('actor') and the container followed now ('box'). An item that changes owner takes its
 // place with it: the target owner's layout gets it where it was dropped (or the first free spot), the source forgets it.
+import { tx } from '/kit/js/lang.js';
 import kit, { game } from '/kit/js/kit.js';
 import { dims, SLOT_FITS, stackKey, insideOf, contentsOf, isBackpack, isOutfit } from './model.js';
 import { tut } from './board.js';
@@ -20,9 +21,9 @@ export function createActions(ctx) {
 
 	function report(e, what) {
 		const code = e && e.code;
-		if (code === 'E_PERMISSION') kit.toast({ kind: 'warn', title: 'Нет разрешения', text: 'Аддону не разрешено менять инвентарь (inventory.write).' });
-		else if (code === 'E_OFFLINE') kit.toast({ kind: 'info', text: 'Это работает только в игре.' });
-		else kit.toast({ kind: 'bad', title: what || 'Не вышло', text: (e && e.message) || String(e || '') });
+		if (code === 'E_PERMISSION') kit.toast({ kind: 'warn', title: tx('Нет разрешения', 'Not allowed'), text: tx('Аддону не разрешено менять инвентарь (inventory.write).', 'The addon may not change the inventory (inventory.write).') });
+		else if (code === 'E_OFFLINE') kit.toast({ kind: 'info', text: tx('Это работает только в игре.', 'This works only in the game.') });
+		else kit.toast({ kind: 'bad', title: what || tx('Не вышло', 'Did not work'), text: (e && e.message) || String(e || '') });
 	}
 	// a plain browser: the pretend game of the kit has no inventory writes in its SDK - its old 'act' path stands in
 	const SHIM = { 'actor.equip': (id, slot) => ['equip', id, { slot: slot ?? 1 }], 'actor.unequip': (id) => ['unequip', id, {}],
@@ -45,7 +46,7 @@ export function createActions(ctx) {
 	async function lua(kind, data) {
 		try {
 			const r = await ctx.lua(kind, data);
-			if (!r.ok) { report({ message: r.error || 'отказ' }); return null; }
+			if (!r.ok) { report({ message: r.error || tx('отказ', 'refused') }); return null; }
 			return r;
 		} catch (e) { report(e); return null; }
 	}
@@ -119,9 +120,9 @@ export function createActions(ctx) {
 		if (src.owner === 'actor' && movers.includes(it) && (isBackpack(inf) || isOutfit(inf))) {
 			const inner = contentsOf(ctx.res, it.id);
 			if (inner.length) {
-				const v = await kit.modal({ title: 'Переложить', width: 480,
-					body: `Внутри «${it.short || it.name}» ${inner.length} предм. Переложить вместе с ними?`,
-					buttons: [{ label: 'Отмена', value: null }, { label: 'Только его', value: 'one' }, { label: 'Вместе с содержимым', value: 'all', variant: 'primary' }] });
+				const v = await kit.modal({ title: tx('Переложить', 'Move'), width: 480,
+					body: tx(`Внутри «${it.short || it.name}» ${inner.length} предм. Переложить вместе с ними?`, `There are items inside "${it.short || it.name}": ${inner.length}. Move them with it?`),
+					buttons: [{ label: tx('Отмена', 'Cancel'), value: null }, { label: tx('Только его', 'Only this item'), value: 'one' }, { label: tx('Вместе с содержимым', 'With everything inside'), value: 'all', variant: 'primary' }] });
 				if (!v) return;
 				if (v === 'all') extra = inner;
 			}
@@ -156,7 +157,7 @@ export function createActions(ctx) {
 			catch (e) {
 				for (const x of [...movers, ...extra]) ctx.override(x.id, null);
 				restore(s);
-				report(e, 'Не переложено');
+				report(e, tx('Не переложено', 'Not moved'));
 				return;
 			}
 		}
@@ -269,7 +270,7 @@ export function createActions(ctx) {
 			return;
 		}
 		const used = ctx.res.belt.filter(Boolean).length;
-		if (!swap && used >= (ctx.res.beltMax ?? 0)) { kit.toast({ kind: 'warn', text: 'На поясе нет места: нужна броня с контейнерами.' }); return; }
+		if (!swap && used >= (ctx.res.beltMax ?? 0)) { kit.toast({ kind: 'warn', text: tx('На поясе нет места: нужна броня с контейнерами.', 'No room on the belt: you need armor with containers.') }); return; }
 		const s = snap();
 		detach(it);
 		const was = mem.p[id];
@@ -309,11 +310,11 @@ export function createActions(ctx) {
 	async function equip(it) {
 		if (it.cat === 'artefact') {
 			const i = ctx.res.belt.findIndex((x, n) => !x && n < (ctx.res.beltMax ?? 0));
-			if (i < 0) { kit.toast({ kind: 'warn', text: 'На поясе нет места.' }); return; }
+			if (i < 0) { kit.toast({ kind: 'warn', text: tx('На поясе нет места.', 'No room on the belt.') }); return; }
 			return toBelt(it, i, null);
 		}
 		const slot = slotFor(it);
-		if (slot == null) { kit.toast({ kind: 'info', text: 'Это не надевается.' }); return; }
+		if (slot == null) { kit.toast({ kind: 'info', text: tx('Это не надевается.', 'This cannot be worn.') }); return; }
 		return equipTo(it, slot, ctx.res.slots.get(slot) || null);
 	}
 
@@ -340,7 +341,7 @@ export function createActions(ctx) {
 		for (const id of ids) {
 			if (n && n % 18 === 0) await sleep(1050);
 			n++;
-			try { await call('actor.drop', Number(id)); } catch (e) { ctx.override(id, null); ctx.changed(); report(e, 'Не выброшено'); if (e.code === 'E_PERMISSION') break; }
+			try { await call('actor.drop', Number(id)); } catch (e) { ctx.override(id, null); ctx.changed(); report(e, tx('Не выброшено', 'Not dropped')); if (e.code === 'E_PERMISSION') break; }
 		}
 		ctx.reconcile();
 	}
@@ -354,9 +355,9 @@ export function createActions(ctx) {
 		if ((isBackpack(inf) || isOutfit(inf)) && list.includes(it)) {
 			const inner = contentsOf(ctx.res, it.id);
 			if (inner.length) {
-				const v = await kit.modal({ title: 'Выбросить', width: 480,
-					body: `Внутри «${it.short || it.name}» ${inner.length} предм. Выбросить вместе с ними?`,
-					buttons: [{ label: 'Отмена', value: null }, { label: 'Только его', value: 'one' }, { label: 'Вместе с содержимым', value: 'all', variant: 'primary' }] });
+				const v = await kit.modal({ title: tx('Выбросить', 'Drop'), width: 480,
+					body: tx(`Внутри «${it.short || it.name}» ${inner.length} предм. Выбросить вместе с ними?`, `There are items inside "${it.short || it.name}": ${inner.length}. Drop them with it?`),
+					buttons: [{ label: tx('Отмена', 'Cancel'), value: null }, { label: tx('Только его', 'Only this item'), value: 'one' }, { label: tx('Вместе с содержимым', 'With everything inside'), value: 'all', variant: 'primary' }] });
 				if (!v) return;
 				if (v === 'all') list = [...list, ...inner];
 			}
@@ -365,7 +366,7 @@ export function createActions(ctx) {
 	}
 
 	async function splitAmmo(it, n, gk, x, y, rot) {
-		if (ctx.ownerOfGk(gk) !== loc(it).owner) { kit.toast({ kind: 'info', text: 'Пачку делят там, где она лежит; потом переносят.' }); return; }
+		if (ctx.ownerOfGk(gk) !== loc(it).owner) { kit.toast({ kind: 'info', text: tx('Пачку делят там, где она лежит; потом переносят.', 'A pack is split where it lies, then moved.') }); return; }
 		const r = await lua('split', { id: it.id, n });
 		if (!r) return;
 		tut('inv.split');
@@ -384,7 +385,7 @@ export function createActions(ctx) {
 	}
 
 	async function setQuick(index, it) {
-		if (await lua('quick', { i: index, sec: it.sec })) kit.toast({ kind: 'good', text: `Быстрый слот ${index + 1}: ${it.short || it.name}` });
+		if (await lua('quick', { i: index, sec: it.sec })) kit.toast({ kind: 'good', text: tx(`Быстрый слот ${index + 1}: ${it.short || it.name}`, `Quick slot ${index + 1}: ${it.short || it.name}`) });
 	}
 
 	function rotate(it) {
@@ -435,7 +436,7 @@ export function createActions(ctx) {
 		const ammo = it.cat === 'ammo';
 		const max = ammo ? (it.count ?? 1) - 1 : n - 1;
 		if (max < 1) return null;
-		return kit.amount({ title: what, text: `${it.short || it.name}: ${ammo ? 'сколько патронов отделить' : 'сколько штук отделить'}`, max, value: Math.max(1, Math.floor((max + 1) / 2)) });
+		return kit.amount({ title: what, text: tx(`${it.short || it.name}: ${ammo ? 'сколько патронов отделить' : 'сколько штук отделить'}`, `${it.short || it.name}: ${ammo ? 'how many rounds to split off' : 'how many to split off'}`), max, value: Math.max(1, Math.floor((max + 1) / 2)) });
 	}
 
 	// ------------------------------------------------------------------------------------- the drop of a drag
@@ -443,7 +444,7 @@ export function createActions(ctx) {
 		const it = d.it;
 		let n = null;
 		if (d.split && t.kind !== 'slot' && t.kind !== 'belt' && t.kind !== 'quick') {
-			n = await askAmount(it, d.n, 'Разделить');
+			n = await askAmount(it, d.n, tx('Разделить', 'Split'));
 			if (!n) return;
 		}
 		switch (t.kind) {
@@ -457,7 +458,7 @@ export function createActions(ctx) {
 		case 'quick': return setQuick(t.index, it);
 		case 'out':
 			if (it.cat === 'ammo' && n) {
-				kit.toast({ kind: 'info', text: 'Отделите патроны в сетку, затем выбросьте пачку.' });
+				kit.toast({ kind: 'info', text: tx('Отделите патроны в сетку, затем выбросьте пачку.', 'Split the rounds off into the grid, then drop the pack.') });
 				return;
 			}
 			return dropGround(it, n);
@@ -474,7 +475,7 @@ export function createActions(ctx) {
 		if (it.cat === 'artefact' || (SLOT_FITS[inf.slot] || []).length) return equip(it);
 		if (it.cat === 'consumable') return use(it);
 		if (loc(it).owner === 'box') return quickMove(it);
-		kit.toast({ kind: 'info', text: 'Это не надевается.' });
+		kit.toast({ kind: 'info', text: tx('Это не надевается.', 'This cannot be worn.') });
 	}
 
 	// Shift+click: with a container open - into it / out of it (the whole stack); else backpack <-> vest and pockets
@@ -495,7 +496,7 @@ export function createActions(ctx) {
 			const s = spotIn('actor', gks, it);
 			if (s) return moveTo(it, s.gk, s.x, s.y, s.rot, null);
 		}
-		kit.toast({ kind: 'warn', text: 'Некуда переложить: нет места.' });
+		kit.toast({ kind: 'warn', text: tx('Некуда переложить: нет места.', 'Nowhere to move it: no room.') });
 	}
 
 	// double click: open a container, use a consumable, take from the container, else put on / take off
@@ -526,22 +527,23 @@ export function createActions(ctx) {
 		const key = stackKey(it, inf, ctx.cfg);
 		const loose = w.kind === 'grid' || w.kind === 'over';
 		const items = [
-			inBox && { id: 'take', label: n > 1 ? `Взять все (${n})` : 'Взять', hotkey: 'Shift+ЛКМ', onSelect: () => quickMove(it) },
-			inBox && n > 1 && { id: 'take_n', label: 'Взять сколько-то…', onSelect: async () => { const k = await kit.amount({ title: 'Взять', text: it.short || it.name, max: n, value: 1 }); if (k) crossMove(it, k, 'actor'); } },
-			!inBox && ctx.box && !worn && { id: 'stash', label: `Положить: ${ctx.box.name}`, hotkey: 'Shift+ЛКМ', onSelect: () => quickMove(it) },
-			it.cat === 'consumable' && { id: 'use', label: n > 1 ? 'Использовать одну' : 'Использовать', hotkey: inBox ? '' : '2×ЛКМ', onSelect: () => use(it) },
-			canWear && !worn && { id: 'equip', label: (it.cat === 'artefact' ? 'На пояс' : 'Надеть') + (inBox ? ' (взять)' : ''), hotkey: 'Ctrl+ЛКМ', onSelect: () => equip(it) },
-			worn && { id: 'unequip', label: 'Снять', hotkey: 'Ctrl+ЛКМ', onSelect: () => unequip(it) },
-			box && w.kind !== 'slot' && { id: 'open', label: open ? 'Закрыть' : 'Открыть', hotkey: '2×ЛКМ', onSelect: () => toggleOpen(it.id) },
-			!inBox && it.mag && it.mag.n > 0 && { id: 'unload', label: 'Разрядить', onSelect: () => unload(it) },
-			w.kind === 'grid' && (it.w || 1) !== (it.h || 1) && { id: 'rotate', label: 'Повернуть', hotkey: 'R', onSelect: () => rotate(it) },
-			(n > 1 || (it.cat === 'ammo' && (it.count ?? 0) > 1)) && loose && { id: 'split', label: 'Разделить…', hotkey: 'Shift+тащить', onSelect: () => splitHere(it, n) },
-			key && w.kind === 'grid' && { id: 'gather', label: 'Сложить одинаковые', onSelect: () => gather(it) },
-			!inBox && !ctx.box && loose && { id: 'move', label: 'Переложить', hotkey: 'Shift+ЛКМ', onSelect: () => quickMove(it) },
-			inf.quick && { id: 'quick', label: 'В быстрый слот…', onSelect: () => quickPick(it, x, y) },
+			inBox && { id: 'take', label: n > 1 ? tx(`Взять все (${n})`, `Take all (${n})`) : tx('Взять', 'Take'), hotkey: tx('Shift+ЛКМ', 'Shift+LMB'), onSelect: () => quickMove(it) },
+			inBox && n > 1 && { id: 'take_n', label: tx('Взять сколько-то…', 'Take some…'), onSelect: async () => { const k = await kit.amount({ title: tx('Взять', 'Take'), text: it.short || it.name, max: n, value: 1 }); if (k) crossMove(it, k, 'actor'); } },
+			!inBox && ctx.box && !worn && { id: 'stash', label: tx(`Положить: ${ctx.box.name}`, `Put into: ${ctx.box.name}`), hotkey: tx('Shift+ЛКМ', 'Shift+LMB'), onSelect: () => quickMove(it) },
+			it.cat === 'consumable' && { id: 'use', label: n > 1 ? tx('Использовать одну', 'Use one') : tx('Использовать', 'Use'), hotkey: inBox ? '' : tx('2×ЛКМ', '2×LMB'), onSelect: () => use(it) },
+			canWear && !worn && { id: 'equip', label: (it.cat === 'artefact' ? tx('На пояс', 'Put on the belt') : tx('Надеть', 'Equip')) + (inBox ? tx(' (взять)', ' (take)') : ''), hotkey: tx('Ctrl+ЛКМ', 'Ctrl+LMB'), onSelect: () => equip(it) },
+			worn && { id: 'unequip', label: tx('Снять', 'Take off'), hotkey: tx('Ctrl+ЛКМ', 'Ctrl+LMB'), onSelect: () => unequip(it) },
+			box && w.kind !== 'slot' && { id: 'open', label: open ? tx('Закрыть', 'Close') : tx('Открыть', 'Open'), hotkey: tx('2×ЛКМ', '2×LMB'), onSelect: () => toggleOpen(it.id) },
+			!inBox && ctx.canView && { id: 'view', label: tx('Осмотреть', 'Inspect'), onSelect: () => ctx.view(it.id) },
+			!inBox && it.mag && it.mag.n > 0 && { id: 'unload', label: tx('Разрядить', 'Unload'), onSelect: () => unload(it) },
+			w.kind === 'grid' && (it.w || 1) !== (it.h || 1) && { id: 'rotate', label: tx('Повернуть', 'Rotate'), hotkey: 'R', onSelect: () => rotate(it) },
+			(n > 1 || (it.cat === 'ammo' && (it.count ?? 0) > 1)) && loose && { id: 'split', label: tx('Разделить…', 'Split…'), hotkey: tx('Shift+тащить', 'Shift+drag'), onSelect: () => splitHere(it, n) },
+			key && w.kind === 'grid' && { id: 'gather', label: tx('Сложить одинаковые', 'Stack the same items'), onSelect: () => gather(it) },
+			!inBox && !ctx.box && loose && { id: 'move', label: tx('Переложить', 'Move'), hotkey: tx('Shift+ЛКМ', 'Shift+LMB'), onSelect: () => quickMove(it) },
+			inf.quick && { id: 'quick', label: tx('В быстрый слот…', 'To a quick slot…'), onSelect: () => quickPick(it, x, y) },
 			!inBox && '-',
-			!inBox && { id: 'drop', label: n > 1 ? `Выбросить все (${n})` : 'Выбросить', danger: true, onSelect: () => dropGround(it, null) },
-			!inBox && n > 1 && { id: 'drop_n', label: 'Выбросить сколько-то…', danger: true, onSelect: async () => { const k = await kit.amount({ title: 'Выбросить', text: it.short || it.name, max: n, value: 1 }); if (k) dropGround(it, k); } },
+			!inBox && { id: 'drop', label: n > 1 ? tx(`Выбросить все (${n})`, `Drop all (${n})`) : tx('Выбросить', 'Drop'), danger: true, onSelect: () => dropGround(it, null) },
+			!inBox && n > 1 && { id: 'drop_n', label: tx('Выбросить сколько-то…', 'Drop some…'), danger: true, onSelect: async () => { const k = await kit.amount({ title: tx('Выбросить', 'Drop'), text: it.short || it.name, max: n, value: 1 }); if (k) dropGround(it, k); } },
 		].filter(Boolean);
 		kit.hooks.run('inventory.itemMenu', items, { item: it, grid: w.gk || null, where: w, owner: src.owner });
 		tut('inv.menu');
@@ -549,7 +551,7 @@ export function createActions(ctx) {
 	}
 
 	async function splitHere(it, n) {
-		const k = await askAmount(it, n, 'Разделить');
+		const k = await askAmount(it, n, tx('Разделить', 'Split'));
 		if (!k) return;
 		const src = loc(it);
 		const w = where(it);
@@ -558,18 +560,18 @@ export function createActions(ctx) {
 		const order = src.owner === 'box' ? [...here, ...gridsOf('box')]
 			: [...here, ...gridsOf('backpack'), ...gridsOf('rig'), ...gridsOf('pockets'), ...gridsOf('lining')];
 		const s = spotIn(src.owner, order, probe);
-		if (!s) { kit.toast({ kind: 'warn', text: 'Нет места для второй части.' }); return; }
+		if (!s) { kit.toast({ kind: 'warn', text: tx('Нет места для второй части.', 'No room for the second part.') }); return; }
 		if (it.cat === 'ammo') return splitAmmo(it, k, s.gk, s.x, s.y, s.rot);
 		return moveTo(it, s.gk, s.x, s.y, s.rot, k);
 	}
 
 	async function quickPick(it, x, y) {
-		const items = ctx.quick.map((sec, i) => ({ id: i, label: `Слот ${ctx.quickKeys[i] || i + 1}${sec ? ` (сейчас: ${ctx.nameOf(sec)})` : ''}`, onSelect: () => setQuick(i, it) }));
-		await kit.contextMenu({ items, x, y, title: 'Быстрый доступ' });
+		const items = ctx.quick.map((sec, i) => ({ id: i, label: tx(`Слот ${ctx.quickKeys[i] || i + 1}${sec ? ` (сейчас: ${ctx.nameOf(sec)})` : ''}`, `Slot ${ctx.quickKeys[i] || i + 1}${sec ? ` (now: ${ctx.nameOf(sec)})` : ''}`), onSelect: () => setQuick(i, it) }));
+		await kit.contextMenu({ items, x, y, title: tx('Быстрый доступ', 'Quick access') });
 	}
 
 	function quickMenu(i, x, y) {
-		kit.contextMenu({ x, y, title: `Быстрый слот ${ctx.quickKeys[i] || i + 1}`, items: [{ id: 'hint', label: 'Перетащите сюда расходник', disabled: true }] });
+		kit.contextMenu({ x, y, title: tx(`Быстрый слот ${ctx.quickKeys[i] || i + 1}`, `Quick slot ${ctx.quickKeys[i] || i + 1}`), items: [{ id: 'hint', label: tx('Перетащите сюда расходник', 'Drag a consumable here'), disabled: true }] });
 	}
 
 	return { drop, quickEquip, quickMove, primary, menu, quickMenu, rotate, toggleOpen, use, equip, unequip, dropGround };

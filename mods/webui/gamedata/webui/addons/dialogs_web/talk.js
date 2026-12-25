@@ -13,6 +13,7 @@
 // Keys as in the native window: 1..9, 0 - the answer of that number; arrows + Enter; the "use" key and Esc - leave
 // (when the talk can be left; else the "goodbye" answer, as the native accelerators do); the sprint toggle key - trade
 // or upgrade. Nothing waits for a reply to draw: the window paints at once and fills in.
+import { tx } from '/kit/js/lang.js';
 import kit, { h, signal, computed, effect, batch, game, gameText, gameTextPlain } from '/kit/js/kit.js';
 
 // In a browser the kit's mock is the game (a sample talk with a trader: talk.* and the event 'talk').
@@ -117,9 +118,9 @@ effect(() => {
 });
 
 const REL = {
-	friend: ['друг', 'dw-rel--friend'], friends: ['друг', 'dw-rel--friend'],
-	neutral: ['нейтрал', 'dw-rel--neutral'], neutrals: ['нейтрал', 'dw-rel--neutral'],
-	enemy: ['враг', 'dw-rel--enemy'], enemies: ['враг', 'dw-rel--enemy'],
+	friend: [tx('друг', 'friend'), 'dw-rel--friend'], friends: [tx('друг', 'friend'), 'dw-rel--friend'],
+	neutral: [tx('нейтрал', 'neutral'), 'dw-rel--neutral'], neutrals: [tx('нейтрал', 'neutral'), 'dw-rel--neutral'],
+	enemy: [tx('враг', 'enemy'), 'dw-rel--enemy'], enemies: [tx('враг', 'enemy'), 'dw-rel--enemy'],
 };
 
 const face = h('img', { class: 'dw-npc__face', alt: '', hidden: true });
@@ -146,13 +147,13 @@ const keyUse = game.key('kUSE', 'F');
 const keyTrade = game.key('kSPRINT_TOGGLE', '');
 
 const btnTrade = h('button', { class: 'kit-btn dw-btn', type: 'button' },
-	h('span', { text: computed(() => (flags.value.upgrade ? 'Улучшение' : 'Торговля')) }),
+	h('span', { text: computed(() => (flags.value.upgrade ? tx('Улучшение', 'Upgrade') : tx('Торговля', 'Trade'))) }),
 	h('span', { class: 'dw-key', text: keyTrade, hidden: computed(() => !keyTrade.value) }));
 btnTrade.addEventListener('click', trade);
 effect(() => { btnTrade.hidden = !(flags.value.trade || flags.value.upgrade) || flags.value.osoznanie; });
 
 const btnLeave = h('button', { class: 'kit-btn dw-btn', type: 'button' },
-	h('span', { text: 'Уйти' }), h('span', { class: 'dw-key', text: keyUse }));
+	h('span', { text: tx('Уйти', 'Leave') }), h('span', { class: 'dw-key', text: keyUse }));
 btnLeave.addEventListener('click', leave);
 effect(() => { btnLeave.disabled = !flags.value.can_break && !questions.value.some((q) => q.final); });
 
@@ -160,10 +161,10 @@ const card = h('aside', { class: 'kit-panel dw-npc', 'data-tut': 'talk-npc' },
 	h('div', { class: 'dw-npc__frame' }, face),
 	h('div', { class: 'dw-npc__name', text: computed(() => npc.value?.name || '') }),
 	h('dl', { class: 'dw-npc__kv' },
-		h('dt', { text: 'Группировка' }), h('dd', { text: commName }),
-		h('dt', { text: 'Ранг' }), h('dd', { text: rankName }),
-		h('dt', { text: 'Репутация' }), h('dd', { text: repName }),
-		h('dt', { text: 'Отношение' }),
+		h('dt', { text: tx('Группировка', 'Faction') }), h('dd', { text: commName }),
+		h('dt', { text: tx('Ранг', 'Rank') }), h('dd', { text: rankName }),
+		h('dt', { text: tx('Репутация', 'Reputation') }), h('dd', { text: repName }),
+		h('dt', { text: tx('Отношение', 'Attitude') }),
 		h('dd', { class: computed(() => `dw-rel ${relInfo.value[1]}`), text: computed(() => relInfo.value[0]) })),
 	h('div', { class: 'dw-npc__buttons' }, btnTrade, btnLeave));
 
@@ -203,7 +204,7 @@ effect(() => {
 	if (stick || L[L.length - 1].who === 'actor') logBox.scrollTop = logBox.scrollHeight;
 	else newMark.hidden = false;
 });
-const newMark = h('button', { class: 'dw-newmark', type: 'button', hidden: true, text: 'Новые реплики ↓' });
+const newMark = h('button', { class: 'dw-newmark', type: 'button', hidden: true, text: tx('Новые реплики ↓', 'New lines ↓') });
 newMark.addEventListener('click', () => { logBox.scrollTop = logBox.scrollHeight; newMark.hidden = true; });
 logBox.addEventListener('scroll', () => {
 	if (logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 40) newMark.hidden = true;
@@ -241,7 +242,12 @@ const tex = new Image();
 tex.onload = () => frame.classList.add('dw-frame--tex');
 tex.src = '/tex-region/ui_inGame2_dialog_main_window.png';
 
-document.body.append(h('main', { class: 'dw' }, card, frame));
+// seen once the talk is known (an empty frame flashed first), at most a little later
+const main = h('main', { class: 'dw', style: { visibility: 'hidden' } }, card, frame);
+const seen = () => { main.style.visibility = ''; };
+setTimeout(seen, 500);
+effect(() => { if (npc.value && (log.value.length || questions.value.length)) seen(); });
+document.body.append(main);
 
 // ------------------------------------------------------------------------------------------------- keys
 const keyIs = (e, name) => {

@@ -5,6 +5,14 @@
 
 function on_xml_read()
 	if not webui then return end -- an engine without webui: the native menu, nothing to do
+	-- a name for the text at the bottom of the native menu: webui_menu hides it with the buttons (update_veil)
+	RegisterScriptCallback("on_xml_read", function(file, xml)
+		if file ~= [[ui\ui_mm_main.xml]] and file ~= [[ui\ui_mm_main_16.xml]] then return end
+		local text = xml:query("static_disclaimer")
+		if text and text[1] and #xml:query("static_disclaimer > window_name") == 0 then
+			xml:insertFromXMLString("<window_name>webui_mm_disclaimer</window_name>", text[1])
+		end
+	end)
 	local ok, err = pcall(webui_menu.early_init)
 	if not ok then printf("! webui_menu: early init: %s", tostring(err)) end
 	ok, err = pcall(webui_menu_options.early_init)

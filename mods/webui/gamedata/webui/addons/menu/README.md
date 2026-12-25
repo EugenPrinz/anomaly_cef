@@ -14,6 +14,11 @@ page is ready (options asks its tree then), so opening one is "show + a message"
 the tree at once and refreshes it in the background; saves keep the headers read before while the file is the same.
 The log has `~ webui_menu: [view] page loaded in N ms / painted N ms after the request (its data N ms) / input N ms`.
 
+Start of the game: the page of the main menu starts loading as soon as the browser is up, behind the logo
+(`webui_bridge.when_ready`). If the menu comes first, the native menu shows its picture without its buttons, and
+after 0.4 s a quiet "Loading the menu" (`ui_webui_menu_wait.xml`); the page is transparent until it has its picture and its
+buttons (`mm-up`), then it fades in. Longer than 8 s - the native buttons come back.
+
 Native fallback: `webui_addon menu off`, `webui_mode native`, `webui_window <id> native`, no CEF, a page that failed
 to load (for the rest of the run) - the game's own windows, which are not changed. The first-start choice is not part
 of the addon (`scripts/webui_menu.script`, a native window). The first main menu of the webui build asks once (a native
@@ -29,7 +34,7 @@ window) which interfaces to use; `webui_menu.ask_choice_again()` asks again. The
 - `menu.close` - a sub window closes (back to the menu).
 - `menu.shown { data_ms }` - the page is painted (2 frames after it changed or was shown): only then Lua gives it the
   input, and logs the time from the request;
-  a page not ready within 5 s (or no browser up within 5 s of the first main menu) -> the native window for the run.
+  a page not ready within 15 s -> the native window for 10 s (or until it is ready), after 3 failures for the run.
 - Lua -> sub page: `{ type: 'menu.open', id, mode: 'load' | 'save', state }` each time it opens (the page stays loaded).
 - `saves.list | saves.info { names } | saves.load { name } | saves.save { name, overwrite } | saves.delete { name } |
   saves.default_name` - see the top of `webui_menu_saves.script`.

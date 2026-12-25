@@ -1,0 +1,18 @@
+; [ext:webui] item_view: any item of the player on the full screen - turn it, zoom it; weapon addons, upgrades
+; and what they change; also the test of a full-screen 3D model under a page. The Lua part is
+; gamedata\scripts\webui_item_view.script. See README.md.
+
+[addon]
+name        = Item viewer
+name_rus    = Осмотр предметов
+description = A thing on the full screen: turn it, zoom it, put weapon addons on and off, look at the upgrades. Open: the menu of an item in the grid inventory, or the button here.
+description_rus = Предмет на весь экран: повернуть, приблизить, надеть и снять обвесы, посмотреть улучшения. Открыть: меню предмета в сеточном инвентаре или кнопка здесь.
+version     = 0.1
+author      = webui
+priority    = 0
+requires    = 2
+; inventory.write: addons on and off, the magazine out; money.write: an upgrade is paid to the mechanic
+permissions = inventory.write, money.write
+
+[windows]
+item.view = item_view.html

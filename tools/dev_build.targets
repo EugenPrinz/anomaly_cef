@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The fast test build of tools\build_dev.ps1: imported into every project by ForceImportBeforeCppTargets, so the
+     projects themselves stay as they are and the release build is not affected.
+     - no whole program optimization: a change compiles its own files only, the linker does not generate the code again
+     - the debug information in the .obj (/Z7): no PDB server between the parallel compilers; xrGame keeps its own .pdb
+       (/Zi): with /Z7 its library is 2.7 GB, written and read again for every change
+     - LuaJIT: its generated files are made once, not in every build (they made the exe link again every time)
+     - incremental link -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <LinkIncremental>true</LinkIncremental>
+    <PreBuildEventUseInBuild Condition="'$(MSBuildProjectName)'=='luajit' and Exists('$(MSBuildProjectDirectory)\lj_vm.obj') and Exists('$(MSBuildProjectDirectory)\lj_folddef.h')">false</PreBuildEventUseInBuild>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <DebugInformationFormat>OldStyle</DebugInformationFormat>
+      <DebugInformationFormat Condition="'$(MSBuildProjectName)'=='xrGame'">ProgramDatabase</DebugInformationFormat>
+      <AdditionalOptions Condition="'$(MSBuildProjectName)'=='xrGame'">/Zf %(AdditionalOptions)</AdditionalOptions>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+    <Lib>
+      <LinkTimeCodeGeneration>false</LinkTimeCodeGeneration>
+    </Lib>
+    <Link>
+      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+      <AdditionalOptions>/ignore:4099</AdditionalOptions>
+      <OptimizeReferences>false</OptimizeReferences>
+      <EnableCOMDATFolding>false</EnableCOMDATFolding>
+    </Link>
+  </ItemDefinitionGroup>
+</Project>

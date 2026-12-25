@@ -9,16 +9,20 @@ void CGammaControl::Update()
 	{
 		DXGI_GAMMA_CONTROL_CAPABILITIES GC;
 		DXGI_GAMMA_CONTROL G;
-		IDXGIOutput* pOutput;
+		IDXGIOutput* pOutput = NULL;
 
-		CHK_DX(HW.m_pSwapChain->GetContainingOutput(&pOutput));
-		HRESULT hr = pOutput->GetGammaControlCapabilities(&GC);
+		// fails when the swap chain is not on an output (windowed, a hybrid GPU laptop): no gamma then, not a crash
+		HRESULT hr = HW.m_pSwapChain->GetContainingOutput(&pOutput);
 		if (SUCCEEDED(hr))
 		{
-			GenLUT(GC, G);
-			pOutput->SetGammaControl(&G);
+			hr = pOutput->GetGammaControlCapabilities(&GC);
+			if (SUCCEEDED(hr))
+			{
+				GenLUT(GC, G);
+				pOutput->SetGammaControl(&G);
+			}
 		}
-		_RELEASE(pOutput);					
+		_RELEASE(pOutput);
 	}
 }
 

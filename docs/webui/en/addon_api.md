@@ -87,6 +87,7 @@ inventory = inv_extra.js, inv_extra.css
 | `module`, `pages`, `css` | `[addon]` | a `.js` file; a list of ids; a list of files | passes them to the kit via `webui_bridge.addons_for_page(page)` (§9) |
 | `permissions` | `[addon]` | a list of permissions | permissions for SDK calls and events (§15); visible in `webui.addons()` (`permissions`, `granted`) and `webui_permission` |
 | `description` | `[addon]` | string (UTF-8) | description for the addons page; visible in `webui.addons()` |
+| `name_rus`, `description_rus`, … | `[addon]` | string (UTF-8) | the same text for a game in that language: `<key>_<language>`, the language as in `localization.ltx` (`rus`, `eng`, `ukr`…). Works for `name` and `description`, and in `[dialog]` for `text` and `answer`. Without the key the plain one is used; a Ukrainian game looks for `_ukr`, then `_rus`. Write the plain key in English |
 | `fps` | `[addon]` | number 1..240 | how many frames per second the addon's pages (windows and HUD widgets) render. Defaults to the display refresh rate, but no more than 60. Above 60 only on a monitor with such a refresh rate and only in the gpu paint mode (a CEF limitation). Lower is cheaper (HUD effects at 30). Lua can override it via `webui.frame_rate(view, n)`; `n = 0` restores the addon's value |
 | `hosts` | `[addon]` | a list of hosts | allows requests and navigation to `https://<host>` (and its subdomains) and adds them to the `connect-src` of the addon's pages — only when the `network` permission is on |
 | `<window id> = <page>` | `[windows]` | an `.html` file or URL | a candidate for the window's page (§3, §4) |
@@ -170,7 +171,7 @@ window. If `web(page)` throws an error, `open_window` writes it to the log and o
 **when the window opens**: to change the mode of an open window, close it and open it again.
 
 The standard stage pages are registered the same way as addons, but with a low priority:
-`webui.register_window("inventory", "demo/grid.html", -100, "webui demo")` (this is what the demo does).
+`webui.register_window("inventory", "addons/hello/inventory.html", -100, "hello")`.
 
 ---
 
@@ -423,7 +424,7 @@ Caveats (mandatory for any implementation):
 
 The protocol on top of `window.webui`: `{type:'kit.call', rid, fn, args, via?}` and `{type:'kit.batch', rid, calls, via?}` →
 `{type:'kit.res', rid, ok, data | error:{code, message}}`; `{type:'kit.on'|'kit.off', event}` →
-`{type:'kit.event', event, data}`.
+`{type:'kit.event', event, data}`. Lua → page `{type:'kit.hello'}`: say your `kit.on` / `kit.sub` again (the page has loaded, or the scripts of the game started anew); the kit answers itself.
 
 ### 13.1. Who does what
 

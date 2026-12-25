@@ -16,6 +16,7 @@
 #include "alife_simulator_header.h"
 #include "alife_simulator.h"
 #include "alife_spawn_registry.h"
+#include "ext/webui/webui_saves.h" // [ext:webui]
 
 extern LPCSTR alife_section;
 
@@ -108,8 +109,12 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 	}
 
 	u32 source_count = stream->r_u32();
-	void* source_data = xr_malloc(source_count);
-	rtc_decompress(source_data, source_count, stream->pointer(), stream->length() - 3 * sizeof(u32));
+	void* source_data = webui_saves::take(file_name, source_count); // [ext:webui] unpacked ahead by a thread
+	if (!source_data)
+	{
+		source_data = xr_malloc(source_count);
+		rtc_decompress(source_data, source_count, stream->pointer(), stream->length() - 3 * sizeof(u32));
+	}
 	FS.r_close(stream);
 
 	IReader reader(source_data, source_count);
@@ -143,6 +148,7 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 			{
 				chunk->close();
 				F_entity_Destroy(object);
+				xr_free(source_data);
 				m_level_id = _LEVEL_ID(-1);
 				m_level_name = "";
 				return;
@@ -171,6 +177,7 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 		if (!FS.exist(file_name, "$game_spawn$", spawn_file_name, ".spawn"))
 		{
 			F_entity_Destroy(object);
+			xr_free(source_data);
 			m_level_id = _LEVEL_ID(-1);
 			m_level_name = "";
 			return;
@@ -189,6 +196,7 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 		if (!spawn)
 		{
 			F_entity_Destroy(object);
+			xr_free(source_data);
 			m_level_id = _LEVEL_ID(-1);
 			m_level_name = "";
 			return;
@@ -204,6 +212,7 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 			if (!spawn)
 			{
 				F_entity_Destroy(object);
+				xr_free(source_data);
 				m_level_id = _LEVEL_ID(-1);
 				m_level_name = "";
 				return;
@@ -216,6 +225,7 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 			F_entity_Destroy(object);
 			if (b_destroy_spawn)
 				FS.r_close(spawn);
+			xr_free(source_data);
 			m_level_id = _LEVEL_ID(-1);
 			m_level_name = "";
 			return;

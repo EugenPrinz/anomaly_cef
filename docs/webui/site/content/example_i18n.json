@@ -1,0 +1,18 @@
+{
+	"Дневник": {"uk": "Щоденник", "en": "Diary"},
+	"Заметки сталкера, которые лежат в сохранении игры.": {"uk": "Нотатки сталкера, які зберігаються у збереженні гри.", "en": "A stalker's notes, kept in the saved game."},
+	"Дай-ка запишу, что ты сказал.": {"uk": "Дай-но запишу, що ти сказав.", "en": "Let me write down what you said."},
+	"// право storage": {"uk": "// дозвіл storage", "en": "// the storage permission"},
+	"Записано в сохранение": {"uk": "Записано у збереження", "en": "Written to the saved game"},
+	"// право money.write: в первый раз спросит игра": {"uk": "// дозвіл money.write: першого разу запитає гра", "en": "// the money.write permission: the game asks the first time"},
+	"На счету ${": {"uk": "На рахунку ${", "en": "Balance: ${"},
+	"Награды не будет": {"uk": "Винагороди не буде", "en": "No reward"},
+	"// E_PERMISSION, если игрок отказал": {"uk": "// E_PERMISSION, якщо гравець відмовив", "en": "// E_PERMISSION if the player refused"},
+	"Что случилось сегодня?": {"uk": "Що сталося сьогодні?", "en": "What happened today?"},
+	"Сохранить": {"uk": "Зберегти", "en": "Save"},
+	"Гонорар 100 RU": {"uk": "Гонорар 100 RU", "en": "Reward 100 RU"},
+	"// закрывает окно сама игра": {"uk": "// вікно закриває сама гра", "en": "// the game itself closes the window"},
+	"/* фон страницы прозрачный: там, где ничего нет, видна игра */": {"uk": "/* тло сторінки прозоре: там, де нічого немає, видно гру */", "en": "/* the page is transparent: the game is visible where nothing is drawn */"},
+	"// живые данные игрока": {"uk": "// живі дані гравця", "en": "// live data of the player"},
+	"Здоровье ${": {"uk": "Здоров’я ${", "en": "Health ${"}
+}

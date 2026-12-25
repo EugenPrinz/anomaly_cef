@@ -11,6 +11,7 @@
 // one, so every place carries its item's section (and every container key its container's): another object does not
 // inherit it. Places of items that are gone are pruned when their owner's live data comes; a place that is broken or
 // taken just means the item is placed again - the items themselves are only ever the game's, never lost by the layout.
+import { tx } from '/kit/js/lang.js';
 import kit, { game, bridge, icons3d, effect, tooltip } from '/kit/js/kit.js';
 import { solve, makeConfig, parseLtx, guessInfo, emptyMem, packMem, unpackMem, boxGrid } from './model.js';
 import { createBoard } from './board.js';
@@ -99,7 +100,7 @@ ctx.lua = (kind, data) => new Promise((resolve, reject) => {
 	if (!bridge.inGame) { reject(new kit.GameError('E_OFFLINE', 'no game')); return; }
 	const tag = ++tagN;
 	// the player may be asked for inventory.write first (up to 60 s)
-	const timer = setTimeout(() => { waiting.delete(tag); reject(new kit.GameError('E_TIMEOUT', 'нет ответа игры')); }, 70000);
+	const timer = setTimeout(() => { waiting.delete(tag); reject(new kit.GameError('E_TIMEOUT', tx('нет ответа игры', 'the game does not answer'))); }, 70000);
 	waiting.set(tag, (m) => { clearTimeout(timer); resolve(m); });
 	bridge.send(`${ADDON}.${kind}`, { tag, ...data });
 });
@@ -107,8 +108,10 @@ bridge.on(`${ADDON}.done`, (m) => { const fn = waiting.get(m.tag); if (fn) { wai
 bridge.on(`${ADDON}.state`, (m) => {
 	if (Array.isArray(m.quick)) ctx.quick = [0, 1, 2, 3].map((i) => (typeof m.quick[i] === 'string' ? m.quick[i] : ''));
 	if (typeof m.belt_max === 'number') ctx.beltMax = m.belt_max;
+	ctx.canView = !!m.view;
 	schedule();
 });
+ctx.view = (id) => bridge.send(`${ADDON}.view`, { id });
 const askState = () => { if (bridge.inGame) bridge.send(`${ADDON}.state`, {}); };
 
 // the keys of the quick slots as the player bound them
@@ -274,7 +277,7 @@ const REACH = 3;
 let boxSeq = 0;
 let boxClosedByPlayer = false;
 const failedBoxes = new Set(); // not opened this time (closed, far): no automatic retry until the next opening
-const WHY = { far: 'вы отошли', closed: 'закрыто', gone: 'больше нет' };
+const WHY = { far: tx('вы отошли', 'you walked away'), closed: tx('закрыто', 'closed'), gone: tx('больше нет', 'it is gone') };
 ctx.openBox = async (entry) => {
 	if (!entry) return;
 	if (ctx.box && ctx.box.id === entry.id) return;
@@ -289,7 +292,7 @@ ctx.openBox = async (entry) => {
 	} catch (e) {
 		failedBoxes.add(entry.id);
 		schedule();
-		kit.toast({ kind: 'warn', text: `${entry.name}: ${e.code === 'E_ARGS' ? 'не открыть (закрыто или далеко)' : e.message}` });
+		kit.toast({ kind: 'warn', text: tx(`${entry.name}: ${e.code === 'E_ARGS' ? 'не открыть (закрыто или далеко)' : e.message}`, `${entry.name}: ${e.code === 'E_ARGS' ? 'cannot be opened (closed or too far)' : e.message}`) });
 	}
 };
 function attachBox(m) {
@@ -316,7 +319,7 @@ function attachBox(m) {
 if (bridge.inGame) {
 	game.on('container_gone', (e) => {
 		if (!ctx.box || ctx.box.id !== e?.id) return;
-		kit.toast({ kind: 'info', text: `${ctx.box.name}: ${WHY[e.why] || 'недоступно'}.` });
+		kit.toast({ kind: 'info', text: tx(`${ctx.box.name}: ${WHY[e.why] || 'недоступно'}.`, `${ctx.box.name}: ${WHY[e.why] || 'not available'}.`) });
 		ctx.closeBox(true, true);
 		askNear();
 	});
@@ -520,8 +523,8 @@ window.addEventListener('keydown', (e) => {
 if (!bridge.inGame) {
 	ctx.beltMax = 3;
 	const extra = [
-		{ id: 9101, sec: 'equ_military_pack', name: 'Военный рюкзак', short: 'Рюкзак', cat: 'outfit', w: 2, h: 2, weight: 1.24, cost: 9000, cond: 0.9, slot: 13 },
-		{ id: 9102, sec: 'itm_backpack', name: 'Рюкзак', short: 'Рюкзак', cat: 'outfit', w: 2, h: 2, weight: 0.82, cost: 2500, cond: 0.7 },
+		{ id: 9101, sec: 'equ_military_pack', name: tx('Военный рюкзак', 'Military backpack'), short: tx('Рюкзак', 'Backpack'), cat: 'outfit', w: 2, h: 2, weight: 1.24, cost: 9000, cond: 0.9, slot: 13 },
+		{ id: 9102, sec: 'itm_backpack', name: tx('Рюкзак', 'Backpack'), short: tx('Рюкзак', 'Backpack'), cat: 'outfit', w: 2, h: 2, weight: 0.82, cost: 2500, cond: 0.7 },
 	];
 	setTimeout(() => {
 		ctx.info.set('equ_military_pack', { slot: 13, art: 0, aiw: 41, box: 0, kind: 'i_backpack', cls: 'EQ_BAKPK', quick: false });

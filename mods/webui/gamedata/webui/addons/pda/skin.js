@@ -2,7 +2,8 @@
 // Units: the native windows place things in a virtual screen of 1024 x 768; here --ux = 1/1024 of the width and
 // --u = 1/768 of the height (1080 CSS px tall: --u = 1.40625 px), so the numbers of the XML are used as they are.
 // Pieces of texture (frame edges, corners) take --u for both sides (no stretch).
-import kit, { h, bridge } from '/kit/js/kit.js';
+import { lang as kitLang } from '/kit/js/lang.js';
+import kit, { h, bridge, signal, effect } from '/kit/js/kit.js';
 
 // Lua's JSON gives an empty list as {}: every empty plain object of a message becomes [] (an empty map reads the same
 // as [] - no keys, no values - so this is safe for the maps too)
@@ -14,6 +15,71 @@ export function fixEmpty(v, depth = 0) {
 	for (const k of keys) v[k] = fixEmpty(v[k], depth + 1);
 	return v;
 }
+// ------------------------------------------------------------------------------------------- the strings of the game
+// webui_pda.script sends the strings of the native windows with the first pda.state (tr): T(id) is the text in the
+// language of the game. L(ru, en): the few words of the page itself that the game has no string for.
+export const strings = signal({});
+let ru = kitLang === 'ru';
+export function setStrings(tr) {
+	if (!tr || typeof tr !== 'object' || Array.isArray(tr)) return;
+	strings.value = { ...strings.peek(), ...tr };
+	const probe = Object.values(tr).join('');
+	if (probe) ru = /[а-яё]/i.test(probe);
+}
+export const T = (id, fb) => { const v = strings.value[id]; return v && v !== id ? v : fb ?? id; };
+export const L = (r, e) => (ru ? r : e);
+export const isRu = () => ru;
+// a game text with its markup; the line breaks and tabs of the XML around a text are spaces in the game (only \n breaks)
+export const gtext = (s) => kit.gameText(String(s ?? '').replace(/[\r\n\t]+/g, ' '));
+export const gplain = (s) => kit.gameTextPlain(String(s ?? '').replace(/[\r\n\t]+/g, ' '));
+// the same data as the last time: nothing to draw again
+export function same(el, data) {
+	const k = JSON.stringify(data);
+	if (el._pdaKey === k) return true;
+	el._pdaKey = k;
+	return false;
+}
+
+// a check box of the native windows (ui_inGame2_checkbox: _e/_t, _h/_d when pressed); its text where CUICheckButton puts
+// it: x of <text> + the width of the texture (88) from the left of the box
+export function checkbox(x, y, label, on, onChange, textX = -60) {
+	const box = btn('ui_inGame2_checkbox', { class: 'pda-check pda-at', style: box_(x, y, 30, 30), role: 'checkbox' });
+	const text = h('div', { class: 'pda-check-text pda-at', style: `left:${UX(x + textX + 88)};top:${U(y)};height:${U(30)}` });
+	const set = (v) => { box.classList.toggle('on', !!v); box.setAttribute('aria-checked', String(!!v)); box._on = !!v; };
+	set(on);
+	const flip = () => { set(!box._on); onChange?.(box._on); };
+	box.addEventListener('click', flip);
+	text.addEventListener('click', flip);
+	effect(() => { text.textContent = typeof label === 'function' ? label() : label; });
+	return { box, text, set, get: () => box._on, els: [box, text] };
+}
+const box_ = (x, y, w, h_) => box(x, y, w, h_);
+
+// a list that scrolls by dragging too (the mouse on the 3D PDA has no wheel unless it is zoomed in): a press that moves
+// more than a few px scrolls and is not a click
+export function dragScroll(el) {
+	let d = null;
+	el.addEventListener('pointerdown', (e) => {
+		if (e.button !== 0 || e.target.closest('button, input, textarea, .pda-noscroll')) return;
+		const r = el.getBoundingClientRect();
+		if (e.clientX > r.left + el.clientWidth) return; // the scrollbar
+		d = { y: e.clientY, top: el.scrollTop, moved: false, id: e.pointerId };
+	});
+	el.addEventListener('pointermove', (e) => {
+		if (!d || e.pointerId !== d.id) return;
+		const dy = e.clientY - d.y;
+		if (!d.moved && Math.abs(dy) < 6) return;
+		if (!d.moved) { d.moved = true; el.classList.add('pda-dragging'); try { el.setPointerCapture(e.pointerId); } catch { /* gone */ } kit.tooltip.hide(); }
+		el.scrollTop = d.top - dy;
+	});
+	const end = () => { if (d && d.moved) { el.classList.remove('pda-dragging'); el._dragged = performance.now(); } d = null; };
+	el.addEventListener('pointerup', end);
+	el.addEventListener('pointercancel', end);
+	// the click that ends a drag is not a click
+	el.addEventListener('click', (e) => { if (el._dragged && performance.now() - el._dragged < 80) { e.stopPropagation(); e.preventDefault(); } }, true);
+	return el;
+}
+
 // bridge.on for the messages of webui_pda.script, the lists fixed (-> the off function)
 export const onPda = (type, fn) => bridge.on(type, (m) => fn(fixEmpty(m)));
 // a list whatever came (an array, a map of Lua, nothing)

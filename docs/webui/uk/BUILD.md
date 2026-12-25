@@ -28,7 +28,7 @@
    powershell -ExecutionPolicy Bypass -File tools\build_webui_cef.ps1
    ```
    Повторювати після змін у `src\xrGame\ext\webui\helper\` (там JS-міст сторінок `window.webui`) або після оновлення CEF.
-3. Зібрати рушій (шляхи `shared`/`gpu` і студійний 3D-перегляд — лише DX11; DX10 — лише `cpu`, DX9 — без сторінок):
+3. Зібрати рушій (сторінки є на DX8–DX11; шляхи `shared`/`gpu` — DX10 і DX11, на DX8 і DX9 — `cpu`; студійний 3D-перегляд — лише DX11, на решті замість моделей іконки гри):
    ```powershell
    $msb = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
    & $msb src\engine-vs2022.sln /p:Configuration=DX11 /p:Platform=x64 /p:EnableWebUI=true /m /nologo /v:minimal
@@ -47,9 +47,9 @@
    ```
    `-Remove` прибирає `bin\cef\` (тоді exe працює з `webui.available() == false`, рідні інтерфейси на місці).
 
-Запускати треба саме `AnomalyDX11.exe`: AVX-версія та інші стокові exe з лаунчера не знають ні webui, ні шейдерних
-функцій форку і падають на `hud_cursor.s` (`attempt to call method 'clamp'`). У лаунчері зніміть позначку AVX або
-запускайте `bin\AnomalyDX11.exe -dbg` напряму.
+З позначкою AVX лаунчер запускає `AnomalyDX11AVX.exe`. Зберіть і його (`/p:Configuration=DX11-AVX`) або зніміть позначку. Стокові
+exe не знають ні webui, ні шейдерних функцій форку і падають на `hud_cursor.s` (`attempt to call method 'clamp'`). Для
+налагодження запускайте `bin\AnomalyDX11.exe -dbg` напряму.
 
 Профіль браузера — `<игра>\webui_cache\`, **не** в `appdata\`: під час старту рушій сканує `appdata` і падає на
 файлах Chromium. Журнал CEF — `appdata\logs\webui_cef.log`.
@@ -67,3 +67,9 @@
 - `error C1902` (program database manager mismatch) — у пам'яті висить `mspdbsrv.exe` від іншої версії MSVC. Закрийте
   інші збирання та VS, виконайте `Stop-Process -Name mspdbsrv -Force` і повторіть.
 - `warning LNK4042` для `lj_vm.obj` (LuaJIT) — це нормально.
+
+## Архів релізу
+
+`tools\pack_webui.ps1 -Version <версія> -Zip` збирає архів для гравців у `_build\release\`: exe, рантайм CEF з ліцензіями, файли
+`mods\webui`, список файлів для видалення. Скрипт зупиняється, якщо в архів потрапив файл `gamedata\` вихідного репозиторію або
+демо з `mods\webui_demo`.

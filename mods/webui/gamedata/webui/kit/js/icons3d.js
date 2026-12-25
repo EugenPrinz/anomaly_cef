@@ -54,7 +54,37 @@ function ensureLoop() {
 	requestAnimationFrame(tick);
 }
 
+// the part of a scroll area that shows: inside its own border (the frame of a skin is some px wide) and inside every
+// element around it that cuts what sticks out (a panel, a tab page with overflow hidden)
+const cutters = new WeakMap(); // the scroll area -> { at, list }: the styles are read again once a second
+function inner(el) {
+	const r = el.getBoundingClientRect();
+	const k = el.offsetWidth ? r.width / el.offsetWidth : 1; // a scaled page (kit scale)
+	const left = r.left + el.clientLeft * k, top = r.top + el.clientTop * k;
+	return { left, top, right: left + el.clientWidth * k, bottom: top + el.clientHeight * k };
+}
+function visibleBox(el, now) {
+	let c = cutters.get(el);
+	if (!c || now - c.at > 1000) {
+		c = { at: now, list: [] };
+		for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+			const s = getComputedStyle(p);
+			if (s.overflowX !== 'visible' || s.overflowY !== 'visible') c.list.push(p);
+		}
+		cutters.set(el, c);
+	}
+	const b = inner(el);
+	for (const p of c.list) {
+		const i = inner(p);
+		b.left = Math.max(b.left, i.left); b.top = Math.max(b.top, i.top);
+		b.right = Math.min(b.right, i.right); b.bottom = Math.min(b.bottom, i.bottom);
+	}
+	b.width = Math.max(0, b.right - b.left); b.height = Math.max(0, b.bottom - b.top);
+	return b;
+}
+
 function compute() {
+	const now = performance.now();
 	const cells = [];
 	if (enabled && !suspended) {
 		const W = window.innerWidth, H = window.innerHeight;
@@ -67,7 +97,7 @@ function compute() {
 			let clip = null;
 			if (e.clip && !e.el.classList.contains('kit-item--dragging')) {
 				let c = clipRects.get(e.clip);
-				if (!c) { c = e.clip.getBoundingClientRect(); clipRects.set(e.clip, c); }
+				if (!c) { c = visibleBox(e.clip, now); clipRects.set(e.clip, c); }
 				const visH = Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top);
 				const visW = Math.min(r.right, c.right) - Math.max(r.left, c.left);
 				const whole = visH >= r.height - 0.5 && visW >= r.width - 0.5;
@@ -133,13 +163,16 @@ export const icons3d = {
 		isDirty = true;
 		ensureLoop();
 	},
-	update(k, patch) {
+	update(k, patch, el = null) {
 		const e = entries.get(k);
-		if (e) { Object.assign(e, patch); isDirty = true; ensureLoop(); }
+		if (e && (!el || e.el === el)) { Object.assign(e, patch); isDirty = true; ensureLoop(); }
 	},
 	// veil: the item left the page now (dropped, used up, taken out) but its model stays on the screen until Lua applies
 	// the next layout (a frame, or more while the game is busy): cover its spot until the game says the model is gone
-	remove(k, { veil = false } = {}) {
+	// el: only while the cell is still this element's - an item that went to another grid of the page has the same key and
+	// its new cell may be added before the old grid lets go of it
+	remove(k, { veil = false, el = null } = {}) {
+		if (el && entries.has(k) && entries.get(k).el !== el) return;
 		if (veil) veilOf(k);
 		waitSince.delete(k);
 		clipped.delete(k);
@@ -215,6 +248,12 @@ function setDrawn(keys) {
 }
 // Lua sends an empty list as {}: anything that is not an array is "none"
 bridge.on('i3d', (m) => {
+	if (m.off === true) { // this renderer (DX8..DX10) has no models for the cells: the icons of the game
+		const secs = [...new Set([...entries.values()].map((e) => e.sec).filter(Boolean))];
+		icons3d.enable(false);
+		for (const fn of noModelFns) fn(secs);
+		return;
+	}
 	if (m.clip === true && !engineClip) { engineClip = true; isDirty = true; ensureLoop(); } // partly visible cells go now too
 	setDrawn(Array.isArray(m.keys) ? m.keys : []);
 });

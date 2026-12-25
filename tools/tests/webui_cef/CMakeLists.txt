@@ -1,0 +1,27 @@
+# the bench of the start of CEF outside the game (README.md): cmake -S tools/tests/webui_cef -B _build/cef_bench/build2
+cmake_minimum_required(VERSION 3.21)
+project(cef_bench CXX)
+set(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
+set(CEF "${ROOT}/src/3rd party/cef")
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+add_executable(cef_bench cef_bench.cpp)
+target_include_directories(cef_bench PRIVATE "${CEF}")
+target_compile_definitions(cef_bench PRIVATE WIN32 _WINDOWS UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_link_libraries(cef_bench PRIVATE "${CEF}/Release/libcef.lib" "${ROOT}/_build/cef/libcef_dll_wrapper/Release/libcef_dll_wrapper.lib" delayimp)
+target_link_options(cef_bench PRIVATE /DELAYLOAD:libcef.dll /SUBSYSTEM:CONSOLE)
+
+
+# from the data of the game to the pixels of a page (README.md)
+add_executable(latency_bench latency_bench.cpp)
+target_include_directories(latency_bench PRIVATE "${CEF}")
+target_compile_definitions(latency_bench PRIVATE WIN32 _WINDOWS UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_link_libraries(latency_bench PRIVATE "${CEF}/Release/libcef.lib" "${ROOT}/_build/cef/libcef_dll_wrapper/Release/libcef_dll_wrapper.lib" delayimp)
+target_link_options(latency_bench PRIVATE /DELAYLOAD:libcef.dll /SUBSYSTEM:CONSOLE)
+
+# the real backend of the engine without the engine (README.md)
+add_executable(backend_test backend_test.cpp "${ROOT}/src/xrGame/ext/webui/webui_backend_cef.cpp")
+target_include_directories(backend_test PRIVATE "${CEF}")
+target_compile_definitions(backend_test PRIVATE WEBUI_BENCH WIN32 _WINDOWS UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_link_libraries(backend_test PRIVATE "${CEF}/Release/libcef.lib" "${ROOT}/_build/cef/libcef_dll_wrapper/Release/libcef_dll_wrapper.lib" delayimp)
+target_link_options(backend_test PRIVATE /DELAYLOAD:libcef.dll /SUBSYSTEM:CONSOLE)

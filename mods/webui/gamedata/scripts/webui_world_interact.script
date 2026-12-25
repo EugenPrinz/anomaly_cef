@@ -29,6 +29,7 @@ local ADDON = "world_interact"
 local WINDOW = "hud:world_interact"  -- the window id of the modes: webui_window hud:world_interact web|native
 
 local HOLD_MS = 260        -- holding the use key this long opens the menu; shorter is a tap (the game's use)
+local TAP_MS = 700         -- released sooner with nothing picked: a slow tap, the game's use too (not "nothing happened")
 local FOCUS_RANGE = 8      -- m: the label of the target under the crosshair (faded beyond the use range)
 local NEAR_RADIUS = 2.75   -- m: things near the player (labels and the list)
 local NEAR_MAX = 8
@@ -85,6 +86,9 @@ local function hud_shown()
 	if db.actor:is_talking() then return false end
 	-- at a terminal of world_terminal the crosshair is its pointer and the keys are its own: no prompts, no menu
 	if webui_world_terminal and webui_world_terminal.in_use and safe(webui_world_terminal.in_use) then return false end
+	-- a window over the game (barter, a container...) keeps the HUD of the game: no prompts through it
+	local f = webui.focused and webui.focused() or ""
+	if f ~= "" and f ~= VIEW then return false end
 	return main_hud_shown and main_hud_shown() or false
 end
 
@@ -539,7 +543,7 @@ local function send_menu()
 end
 
 local function open_menu()
-	menu = { id = hold.id, items = hold.items, nearby = hold.nearby, sel = 0, mx = 0, my = 0 }
+	menu = { id = hold.id, items = hold.items, nearby = hold.nearby, sel = 0, mx = 0, my = 0, t0 = hold.t0 }
 	send_menu()
 end
 
@@ -572,6 +576,7 @@ local function menu_mouse(dx, dy)
 		local step = 2 * math.pi / n
 		sel = math.floor((a + step / 2) / step) % n + 1
 	end
+	if sel ~= 0 then menu.moved = true end
 	if sel ~= menu.sel then menu.sel = sel; send_menu() end
 end
 
@@ -608,11 +613,18 @@ end
 local function on_key_release(dik, bind, dis, flags)
 	if passthrough then return end
 	if bind ~= key_bindings.kUSE then return end
-	if menu then flags.ret_value = false; close_menu(true) return end
-	if hold then
+	if menu then
+		-- the menu came up under a slow tap (or a long frame) and the mouse picked nothing: still the use of the target
+		local slow_tap = menu.sel == 0 and not menu.moved and not menu.nearby and time_global() - menu.t0 < TAP_MS
+		close_menu(true)
+		if slow_tap then native_use() end
 		flags.ret_value = false
+		return
+	end
+	if hold then
 		hold = nil
 		native_use() -- a tap: the game's own use, as if the key had not been taken
+		flags.ret_value = false -- after it: level_input has one table for all its events, the given-back press reset it
 	end
 end
 

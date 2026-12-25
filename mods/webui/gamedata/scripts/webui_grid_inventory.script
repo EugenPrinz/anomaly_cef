@@ -9,6 +9,7 @@
 --                { type = "grid_inventory.merge", tag, from, to }    ammo: rounds of box `from` into box `to` (same section)
 --                { type = "grid_inventory.split", tag, id, n }       ammo: n rounds of box `id` into a new box
 --                { type = "grid_inventory.quick", tag, i, sec }      quick slot i (0..3) = section (console slot_<i>)
+--                { type = "grid_inventory.view", id }                  the item viewer (item_view) with this thing
 --                { type = "grid_inventory.exists", list = { {id, sec} } } -> { type = "grid_inventory.exists", gone = { ids } }
 --                                                                     (alife objects that are gone or are another section now:
 --                                                                     the page forgets the stored layouts of those containers)
@@ -91,8 +92,12 @@ local function belt_max()
 	return n
 end
 
+-- the item viewer (the addon item_view) is there and web
+local function can_view() return webui_item_view ~= nil and webui_bridge.route("item.view") ~= nil end
+
 local function state(view)
-	send(view, { type = PREFIX .. "state", quick = quick_slots(), belt_max = belt_max() })
+	send(view, { type = PREFIX .. "state", quick = quick_slots(), belt_max = belt_max(),
+		view = can_view() })
 end
 
 -- what the page needs of a section and the kit does not give: the base slot (1..13, 0 - none), the artefacts of an
@@ -201,6 +206,13 @@ local function on_webui_message(view, m)
 	local kind = m.type:sub(#PREFIX + 1)
 	if kind == "state" then
 		state(view)
+	elseif kind == "view" then
+		-- the inventory goes away first (its blur and hidden hands), the viewer opens in the next update
+		local obj, parent = own(m.id)
+		if not obj or parent:id() ~= AC_ID or not can_view() then return end
+		local id = obj:id()
+		if webui_inventory and webui_inventory.hide then webui_inventory.hide() end
+		CreateTimeEvent("webui_grid_inventory", "view", 0, function() webui_item_view.open(id) return true end)
 	elseif kind == "secs" then
 		secs(view, m.secs)
 	elseif kind == "exists" then

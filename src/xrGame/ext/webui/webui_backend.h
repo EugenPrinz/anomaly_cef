@@ -34,10 +34,13 @@ namespace webui_backend
 		std::wstring	cache_dir;		// the profile of the browser (cookies, local storage)
 		std::wstring	log_file;		// the log of CEF
 		int				frame_rate = 60;// the most frames a second of a view
-		bool			has_adapter = false;	// the renderer is DX11 and gave the adapter of its device: shared/gpu work
+		bool			has_adapter = false;	// the renderer is DX10.1/DX11 and gave the adapter of its device: shared/gpu work
 		unsigned		adapter_low = 0;		// its LUID
 		long			adapter_high = 0;
+		bool			plain_shared = false;	// the textures without a keyed mutex (DX10 opens only such)
+		bool (*can_open)(void* handle) = nullptr;	// the renderer tries to open one: false - cpu for this run
 		bool			devtools = false;		// -dbg: DevTools may open (their requests pass the filter)
+		std::wstring	languages;		// navigator.languages of the pages ("ru-RU,ru,en-US,en"); empty - of Windows
 	};
 
 	// the modifiers of the input events
@@ -60,6 +63,10 @@ namespace webui_backend
 		ev_loaded,		// the main frame loaded: data - the HTTP status
 		ev_load_error,	// the main frame failed: data - "<url>: <error>"
 		ev_console,		// console.* of a page: data - "<source>:<line>: <text>"
+		ev_site,		// a site view changed: data - JSON {type:"webui.site", url, title, loading, back, forward} or
+						// {type:"webui.site", blocked:<url>} (a link out of the allowed sites)
+		ev_crashed,		// the page process of the view ended (killed, crashed, out of memory): data - why
+		ev_stood,		// the page got no frames after an input and was woken (or is busy): data - what happened
 	};
 
 	struct event
@@ -78,6 +85,7 @@ namespace webui_backend
 		unsigned		w = 0, h = 0;
 		unsigned		version = 0;	// grows with each frame, never 0
 		unsigned		seq = 0;		// the tag of the page in it (0 - none)
+		double			painted_ms = 0;	// when the browser finished it (QueryPerformanceCounter ms)
 		// paint_cpu: BGRA, straight alpha, rows of w*4; dirty - what changed since the renderer took a frame (taken())
 		const void*		bits = nullptr;
 		unsigned		dirty_x = 0, dirty_y = 0, dirty_w = 0, dirty_h = 0;
@@ -116,6 +124,14 @@ namespace webui_backend
 	bool	shutdown	();
 	// the best mode this run can do, not above the asked one
 	paint_mode	supported_mode(paint_mode wanted);
+	// true once: the textures of CEF do not open on the video card of the game (two cards); supported_mode knows it now,
+	// the views of the gpu mode are to be made again
+	bool	take_gpu_lost();
+	// true once - the GPU process of the browser ended and was started again: no page paints any more (CEF waits for ever
+	// for the frame it had asked of the old one; hiding, showing or Invalidate do not help), only a reload brings it back
+	bool	take_gpu_restart();
+	// the GPU process ends as soon as it starts, again and again (a broken driver): the browser is of no use
+	bool	gpu_loops();
 
 	// a view of w x h pixels; scale - pixels per CSS pixel (the page sees w/scale x h/scale)
 	bool	create		(const std::string& view, const std::string& url, int w, int h, float scale, paint_mode mode,
@@ -124,6 +140,30 @@ namespace webui_backend
 	void set_frame_rate(const std::string& view, int fps);
 	// an editable element of the page has the focus (a text field: the keys are typing)
 	bool text_input(const std::string& view);
+	// the frames of the pages made for the frames of the game (gpu paint mode; external BeginFrame of CEF): a page paints
+	// when the game says so, right after the data of the frame was sent, not by a clock of its own; a hidden page only
+	// gets no frames (WasHidden drops what it painted: 20-60 ms to show it again). Views made after the call; false - the
+	// clock of CEF, as before
+	void	set_game_frames(bool on);
+	bool	game_frames	(const std::string& view);	// this view is one of them
+	// the main thread, once a frame after everything was sent: the views that are due paint. While the game stands (a load)
+	// a thread of the backend does it
+	void	begin_frames();
+	// the picture of a view (paint_gpu) on a layer of its own over the window (DirectComposition): the browser thread shows
+	// it, at the rate of the display, whatever the main thread does. For the loading screen: a step of the load that takes
+	// 700 ms does not stop it. One view at a time. now - what it painted last is good to show at once; else its next frame
+	// is the first. false - no layer here (another paint mode, Windows 7)
+	struct screen_info
+	{
+		bool		shown = false;	// a frame of it is on the screen
+		unsigned	frames = 0, late = 0;	// shown; later than 50 ms after the one before
+		double		gap_max = 0;	// ms between two of them
+	};
+	bool	screen_open	(const std::string& view, void* hwnd, bool now);
+	void	screen_close();
+	screen_info	screen	();
+	// a repaint of the whole view asked (a view that stopped painting: a lost GPU process answers with no frame)
+	void invalidate(const std::string& view);
 	void	destroy		(const std::string& view);
 	bool	exists		(const std::string& view);
 	void	resize		(const std::string& view, int w, int h, float scale);
@@ -165,6 +205,10 @@ namespace webui_backend
 	bool	poll		(event& e);
 	// where the time of init() went
 	const char*	init_report();
+	// the steps of the start, ms after start(): libcef, CefInitialize from, context, launch <process>, [view] loaded,
+	// [view] first frame
+	std::string	start_timeline();
+	bool		start_painted();	// a page painted its first frame
 	// why shared / gpu do not work ("" - they do)
 	const char*	gpu_error();
 
@@ -175,9 +219,29 @@ namespace webui_backend
 	void	set_page_extra	(const std::string& path, const std::string& html);
 	void	clear_page_extras();
 
-	// the hosts the pages of each addon may reach besides https://webui.local/ (requests, navigation, connect-src;
-	// https only; an addon reaches only its own). Everything else is cancelled. Any time, any thread
-	void	set_allowed_hosts	(const std::map<std::string, std::vector<std::string>>& addon_hosts);
+	// what the pages of each addon may reach besides https://webui.local/ (https only; an addon reaches only its own).
+	// Everything else is cancelled. Any time, any thread
+	struct net_rule
+	{
+		std::vector<std::string>	hosts;				// for data (connect-src), never as a page or a frame
+		bool						youtube = false;	// a frame with the player of YouTube
+		std::vector<std::string>	sites;				// the whole sites it opens in a window of their own: "youtube", "google"
+		bool						on = false;			// the player allowed it (off: in the CSP, but no request passes)
+	};
+	void	set_allowed_hosts	(const std::map<std::string, net_rule>& addon_rules);
+
+	// a site (YouTube, the search of Google) in a view of its own: a browser that never sees https://webui.local/ or the
+	// bridge, with cookies of its own (<cache>\sites). Its pages stay on the sites the addon has (net_rule.sites) while
+	// the player allows them; a link out of them is cancelled and told: ev_site. query - a search ("" - the home
+	// page, "v=<id>" on youtube - that video)
+	bool	site_known	(const std::string& kind);
+	bool	create_site	(const std::string& view, const std::string& kind, const std::string& query, const std::string& addon,
+						 int w, int h, float scale, paint_mode mode, int fps = 0);
+	// what: back, forward, reload, stop, home (kind, query as above); false - no such view or word
+	void	site_exit_fullscreen(const std::string& view); // Esc: CEF does not do it itself in our mode (Alloy)
+	bool	site_go		(const std::string& view, const std::string& what, const std::string& kind, const std::string& query);
+	void	site_sleep	(const std::string& view, bool sleep);	// not seen: its videos are paused, no sound of it
+	bool	site_fullscreen(const std::string& view);	// an element of the page (a video) is full screen: Esc is its own
 
 	// paths of https://webui.local/ the engine answers itself on the main thread (prefix: "tex/", "icon/", ...): a
 	// request waits until poll_request() gives it and complete_request() answers it (status 200/404, mime, bytes)

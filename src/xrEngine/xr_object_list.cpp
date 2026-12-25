@@ -10,6 +10,7 @@
 #include "../xrCore/net_utils.h"
 
 #include "CustomHUD.h"
+#include "load_par.h" // [ext:webui]
 
 class fClassEQ
 {
@@ -263,7 +264,12 @@ void CObjectList::Update(bool bForce)
 			}
 
 			for (CObject** i = b; i != e; ++i)
+			{
+				if (load_par::g_active) // [ext:webui]
+					load_par::step("update of", (*i)->cNameSect().c_str());
 				SingleUpdate(*i);
+				load_par::pulse(load_par::update); // [ext:webui]
+			}
 
 			Device.Statistic->UpdateClient.End();
 		}

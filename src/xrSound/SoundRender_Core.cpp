@@ -6,6 +6,7 @@
 #include "SoundRender_Core.h"
 #include "SoundRender_Source.h"
 #include "SoundRender_Emitter.h"
+#include "sound_info.h" // [ext:webui]
 
 #include "NotificationClient.h"
 
@@ -94,6 +95,7 @@ extern xr_vector<u8> g_target_temp_data_16;
 void CSoundRender_Core::_clear()
 {
 	bReady = FALSE;
+	sound_info::g_store.save(); // [ext:webui]
 	cache.destroy();
 	env_unload();
 

@@ -2,11 +2,16 @@
    ui_mm_load_dlg, ui_options). Positions of the main menu in % of the screen = the 1024x768 layout of the game. */
 
 html, body { margin: 0; height: 100%; overflow: hidden; }
-body.mm-page, body.mm-sub { background: #000; color: var(--kit-text, #ddd); }
+body.mm-page { background: transparent; }
+body.mm-page > * { transition: opacity .3s ease-out; }
+body.mm-page:not(.mm-up) > * { opacity: 0; }
+body.mm-sub { background: #000; }
+body.mm-page, body.mm-sub { color: var(--kit-text, #ddd); }
 
 /* --- the background of the game's menu ------------------------------------------------------------------------------- */
-.mm-bg { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 40%, #2a2a24 0%, #0b0b0a 75%); }
-.mm-bg--tex { background-repeat: no-repeat; }
+.mm-bg { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #2a2a24 0%, #0b0b0a 75%); }
+.mm-bg--tex { background: #000; }
+.mm-bg img { position: absolute; left: 0; top: 0; max-width: none; }
 .mm-sub .mm-bg::after { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, .45); }
 
 .mm-badges { position: fixed; left: calc(15 / 1024 * 100%); top: calc(666 / 768 * 100%); display: flex; gap: 0; }

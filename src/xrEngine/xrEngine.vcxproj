@@ -844,6 +844,7 @@
   <ItemGroup>
     <ClInclude Include="..\3rd party\discord\achievement_manager.h" />
     <ClInclude Include="webui_textures.h" />
+    <ClInclude Include="load_par.h" />
     <ClInclude Include="..\3rd party\discord\activity_manager.h" />
     <ClInclude Include="..\3rd party\discord\application_manager.h" />
     <ClInclude Include="..\3rd party\discord\core.h" />
@@ -1010,6 +1011,7 @@
     <ClCompile Include="ICollidable.cpp" />
     <ClCompile Include="IGame_Level.cpp" />
     <ClCompile Include="IGame_Level_check_textures.cpp" />
+    <ClCompile Include="load_par.cpp" />
     <ClCompile Include="IGame_ObjectPool.cpp" />
     <ClCompile Include="IGame_Persistent.cpp" />
     <ClCompile Include="IInputReceiver.cpp" />

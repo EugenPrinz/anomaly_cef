@@ -321,9 +321,9 @@ void CUISequencer::OnFrame()
 
 void CUISequencer::OnRender()
 {
-	if (webui::loading_on()) // [ext:webui] the web loading page shows (its own "press any key")
-		return;
-	if (m_UIWindow->IsShown())
+	// [ext:webui] the web loading page shows its own "press any key": not drawn, but the item below still renders
+	// (that starts its time - without it the key does not end it)
+	if (m_UIWindow->IsShown() && !webui::loading_on())
 		m_UIWindow->Draw();
 
 	VERIFY(m_sequencer_items.size());

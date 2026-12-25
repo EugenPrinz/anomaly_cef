@@ -96,6 +96,7 @@ public:
 
 public:
 	void exclusive_mode(const bool& exclusive);
+	void mouse_exclusive(const bool& exclusive);
 	bool get_exclusive_mode();
 	void unacquire();
 	void acquire(const bool& exclusive);

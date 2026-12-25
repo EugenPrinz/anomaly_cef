@@ -2,12 +2,13 @@
 // they change ('hud_web.cam': h in degrees, 0 = north = +Z of the level, clockwise; x, z in metres), the markers once a
 // second ('hud_web.marks': [{ k, x, z, kind, label }]). The page draws in requestAnimationFrame only when a new heading
 // came: the strip moves by transform (the compositor), the markers too.
+import { tx } from '/kit/js/lang.js';
 import { h } from '/kit/js/kit.js';
 
 const SPAN = 180;          // degrees across the strip (±90 from the heading)
 const WIDTH = 640;         // px
 const PPD = WIDTH / SPAN;  // px per degree
-const NAMES = { 0: 'С', 45: 'СВ', 90: 'В', 135: 'ЮВ', 180: 'Ю', 225: 'ЮЗ', 270: 'З', 315: 'СЗ' };
+const NAMES = { 0: tx('С', 'N'), 45: tx('СВ', 'NE'), 90: tx('В', 'E'), 135: tx('ЮВ', 'SE'), 180: tx('Ю', 'S'), 225: tx('ЮЗ', 'SW'), 270: tx('З', 'W'), 315: tx('СЗ', 'NW') };
 
 const norm = (a) => ((a % 360) + 360) % 360;
 const rel = (a) => ((a % 360) + 540) % 360 - 180; // -180..180
@@ -62,7 +63,7 @@ export function createCompass() {
 			const dist = Math.round(Math.hypot(m.x - cam.x, m.z - cam.z));
 			if (dist !== m.dist) {
 				m.dist = dist;
-				m.el.querySelector('.cmp-mark__dist').textContent = dist >= 1000 ? `${(dist / 1000).toFixed(1)} км` : `${dist} м`;
+				m.el.querySelector('.cmp-mark__dist').textContent = dist >= 1000 ? tx(`${(dist / 1000).toFixed(1)} км`, `${(dist / 1000).toFixed(1)} km`) : tx(`${dist} м`, `${dist} m`);
 			}
 		}
 	}

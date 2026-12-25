@@ -10,6 +10,7 @@
 //   each game frame, only when it changed (a plain message, no JSON encoder in Lua):
 //     wi.pos      { f: focus id, r: 1 in reach, t: [[id, x, y, dist, visible]] }   x, y: shares of the screen
 // The page says wi.ready when it listens (wi.ping asks it again).
+import { tx } from '/kit/js/lang.js';
 import kit, { h, game, bridge, effect } from '/kit/js/kit.js';
 
 // a HUD widget takes no input: no lessons of the kit's tutorial here
@@ -20,16 +21,16 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const useKey = game.key('kUSE', 'F');
 
 const VERB = {
-	take: 'Подобрать', take_equip: 'Подобрать и надеть', inspect: 'Осмотреть',
-	open: 'Открыть', take_all: 'Забрать всё',
-	search: 'Обыскать', drag: 'Тащить', talk: 'Говорить', trade: 'Торговать',
-	follow: 'Идти за мной', wait: 'Ждать здесь', use: 'Использовать', take_near_all: 'Взять всё рядом',
+	take: tx('Подобрать', 'Pick up'), take_equip: tx('Подобрать и надеть', 'Pick up and equip'), inspect: tx('Осмотреть', 'Inspect'),
+	open: tx('Открыть', 'Open'), take_all: tx('Забрать всё', 'Take all'),
+	search: tx('Обыскать', 'Search'), drag: tx('Тащить', 'Drag'), talk: tx('Говорить', 'Talk'), trade: tx('Торговать', 'Trade'),
+	follow: tx('Идти за мной', 'Follow me'), wait: tx('Ждать здесь', 'Wait here'), use: tx('Использовать', 'Use'), take_near_all: tx('Взять всё рядом', 'Take everything nearby'),
 };
 const TOAST = {
-	lost: 'Цель потеряна', cant: 'Сейчас нельзя', nothing: 'Нечего брать',
-	drag: 'Тащить: Shift + клавиша «использовать»', take_all_window: 'Окно обыска не поддерживает «забрать всё»: заберите вручную',
+	lost: tx('Цель потеряна', 'Target lost'), cant: tx('Сейчас нельзя', 'Not possible now'), nothing: tx('Нечего брать', 'Nothing to take'),
+	drag: tx('Тащить: Shift + клавиша «использовать»', 'Drag: Shift + the "use" key'), take_all_window: tx('Окно обыска не поддерживает «забрать всё»: заберите вручную', 'The search window does not support "take all": take the items by hand'),
 };
-const KIND_WORD = { box: 'Тайник', corpse: 'Тело', npc: 'Сталкер', usable: '' };
+const KIND_WORD = { box: tx('Тайник', 'Stash'), corpse: tx('Тело', 'Body'), npc: tx('Сталкер', 'Stalker'), usable: '' };
 
 const root = h('div', { class: 'wi-root' });
 document.body.append(root);
@@ -43,8 +44,8 @@ const fBarFill = h('i');
 const fBar = h('div', { class: 'wi-cond' }, fBarFill);
 const fVerb = h('span', { class: 'wi-verb' });
 const fHint = h('div', { class: 'wi-hint' }, keyEl(), fVerb);
-const fMore = h('div', { class: 'wi-more' }, 'удерживайте ', keyEl(), ' — действия');
-const fDrag = h('div', { class: 'wi-more' }, keyEl('Shift + '), ' тащить');
+const fMore = h('div', { class: 'wi-more' }, tx('удерживайте ', 'hold '), keyEl(), tx(' — действия', ' for actions'));
+const fDrag = h('div', { class: 'wi-more' }, keyEl('Shift + '), tx(' тащить', ' drag'));
 const fBox = h('div', { class: 'wi-box' }, fName, fSub, fBar, fHint, fMore, fDrag);
 const focusEl = h('div', { class: 'wi-anchor wi-focus is-off' }, fBox);
 root.append(focusEl);
@@ -54,8 +55,8 @@ const set = (el, t) => { t = t == null ? '' : String(t); if (el.textContent !== 
 
 function primaryVerb(f) {
 	if (f.kind === 'item') return VERB.take;
-	if (f.kind === 'box') return f.empty ? `${VERB.open} (пусто)` : VERB.open;
-	if (f.kind === 'corpse') return f.locked ? 'Уже обыскано' : VERB.search;
+	if (f.kind === 'box') return f.empty ? tx(`${VERB.open} (пусто)`, `${VERB.open} (empty)`) : VERB.open;
+	if (f.kind === 'corpse') return f.locked ? tx('Уже обыскано', 'Already searched') : VERB.search;
 	if (f.kind === 'npc') return f.rel === 'enemy' ? '' : VERB.talk;
 	return f.tip || VERB.use;
 }
@@ -70,14 +71,14 @@ function setFocus(f) {
 	let sub = '';
 	if (focus.kind === 'item') {
 		const parts = [];
-		if (focus.count > 1) parts.push(`${focus.count} шт.`);
+		if (focus.count > 1) parts.push(tx(`${focus.count} шт.`, `${focus.count} pcs`));
 		if (focus.max_uses > 1 && focus.uses != null) parts.push(`${focus.uses}/${focus.max_uses}`);
-		if (focus.weight) parts.push(`${kit.fmt && kit.fmt.weight ? kit.fmt.weight(focus.weight) : `${Number(focus.weight).toFixed(2)} кг`}`);
+		if (focus.weight) parts.push(tx(`${kit.fmt && kit.fmt.weight ? kit.fmt.weight(focus.weight) : `${Number(focus.weight).toFixed(2)} кг`}`, `${kit.fmt && kit.fmt.weight ? kit.fmt.weight(focus.weight) : `${Number(focus.weight).toFixed(2)} kg`}`));
 		sub = parts.join(' · ');
 	} else if (focus.kind === 'npc') {
-		sub = [focus.comm, focus.mate ? 'напарник' : ''].filter(Boolean).join(' · ');
+		sub = [focus.comm, focus.mate ? tx('напарник', 'companion') : ''].filter(Boolean).join(' · ');
 	} else if (focus.kind === 'corpse') {
-		sub = focus.comm ? `${focus.comm} · мёртв` : 'мёртв';
+		sub = focus.comm ? tx(`${focus.comm} · мёртв`, `${focus.comm} · dead`) : tx('мёртв', 'dead');
 	}
 	set(fSub, sub);
 	fSub.hidden = !sub;
@@ -120,8 +121,8 @@ function tagOf(e) {
 // ----------------------------------------------------------------------------------------- the list of things near
 const listRows = h('div', { class: 'wi-list-rows' });
 const listEl = h('div', { class: 'wi-list is-off' },
-	h('div', { class: 'wi-list-head' }, 'Рядом'), listRows,
-	h('div', { class: 'wi-list-foot' }, 'без цели: удерживайте ', keyEl(), ' — взять'));
+	h('div', { class: 'wi-list-head' }, tx('Рядом', 'Nearby')), listRows,
+	h('div', { class: 'wi-list-foot' }, tx('без цели: удерживайте ', 'no target: hold '), keyEl(), tx(' — взять', ' to take')));
 root.append(listEl);
 
 function setNear(items) {
@@ -149,7 +150,7 @@ const mAct = h('div', { class: 'wi-menu-act' });
 const mLabels = h('div', { class: 'wi-menu-labels' });
 const menuEl = h('div', { class: 'wi-menu is-off' }, svg, mLabels,
 	h('div', { class: 'wi-menu-centre' }, mTitle, mAct),
-	h('div', { class: 'wi-menu-help' }, 'мышь — выбор · отпустите ', keyEl(), ' или ЛКМ — выполнить · ПКМ — отмена'));
+	h('div', { class: 'wi-menu-help' }, tx('мышь — выбор · отпустите ', 'mouse: choose · release '), keyEl(), tx(' или ЛКМ — выполнить · ПКМ — отмена', ' or LMB: do it · RMB: cancel')));
 root.append(menuEl);
 let menuState = null;
 const R_IN = 74, R_OUT = 190;
@@ -159,7 +160,7 @@ function itemText(e) {
 	if (e.id === 'dialog' || e.id === 'x') return e.text || '…';
 	if (e.id === 'take' && menuState && menuState.nearby) {
 		const n = nearItems.find((x) => x.id === e.arg);
-		return n ? `${n.name || 'Предмет'}${n.count > 1 ? ` ×${n.count}` : ''}` : VERB.take;
+		return n ? tx(`${n.name || 'Предмет'}${n.count > 1 ? ` ×${n.count}` : ''}`, `${n.name || 'Item'}${n.count > 1 ? ` ×${n.count}` : ''}`) : VERB.take;
 	}
 	if (e.id === 'drag') return `${VERB.drag} (Shift)`;
 	return VERB[e.id] || e.id;
@@ -206,7 +207,7 @@ function setMenu(m) {
 	const sel = Number(m.sel) || 0;
 	[...svg.children].forEach((p, i) => p.classList.toggle('is-sel', i + 1 === sel));
 	[...mLabels.children].forEach((l, i) => l.classList.toggle('is-sel', i + 1 === sel));
-	set(mTitle, m.nearby ? 'Рядом' : (focus && focus.id === m.id && (focus.name || KIND_WORD[focus.kind])) || '');
+	set(mTitle, m.nearby ? tx('Рядом', 'Nearby') : (focus && focus.id === m.id && (focus.name || KIND_WORD[focus.kind])) || '');
 	set(mAct, sel ? itemText(arr(m.items)[sel - 1]) : '—');
 	menuEl.classList.remove('is-off');
 	if (!root.classList.contains('is-menu')) { root.classList.add('is-menu'); pinsChanged(); }
@@ -228,10 +229,10 @@ function setInspect(m) {
 	set(iName, it.name || '');
 	iDesc.replaceChildren(kit.gameText ? kit.gameText(it.desc || '') : document.createTextNode(it.desc || ''));
 	const rows = [];
-	if (it.weight != null) rows.push(['Вес', `${Number(it.weight).toFixed(2)} кг`]);
-	if (it.cost != null) rows.push(['Цена', `${it.cost} RU`]);
-	if (typeof it.cond === 'number' && it.cat !== 'ammo') rows.push(['Состояние', `${Math.round(it.cond * 100)}%`]);
-	if (it.count > 1) rows.push(['Количество', String(it.count)]);
+	if (it.weight != null) rows.push([tx('Вес', 'Weight'), tx(`${Number(it.weight).toFixed(2)} кг`, `${Number(it.weight).toFixed(2)} kg`)]);
+	if (it.cost != null) rows.push([tx('Цена', 'Price'), `${it.cost} RU`]);
+	if (typeof it.cond === 'number' && it.cat !== 'ammo') rows.push([tx('Состояние', 'Condition'), `${Math.round(it.cond * 100)}%`]);
+	if (it.count > 1) rows.push([tx('Количество', 'Count'), String(it.count)]);
 	iRows.replaceChildren(...rows.map(([k, v]) => h('div', { class: 'wi-card-row' }, h('span', { text: k }), h('b', { text: v }))));
 	inspectTimer = setTimeout(() => inspectEl.classList.add('is-off'), 9000);
 }
@@ -417,7 +418,7 @@ if (!bridge.inGame) {
 	ev('wi_near', { items: [
 		{ id: 11, kind: 'item', name: 'Аптечка', sec: 'medkit', count: 1 },
 		{ id: 12, kind: 'item', name: '5.45x39 ПС', sec: 'ammo_5.45x39_fmj', count: 30 },
-		{ id: 13, kind: 'box', name: 'Тайник' },
+		{ id: 13, kind: 'box', name: tx('Тайник', 'Stash') },
 		{ id: 14, kind: 'corpse', name: 'Сталкер Вася' }] });
 	ev('wi_focus', { id: 20, kind: 'item', name: 'АК-74', sec: 'wpn_ak74', cat: 'weapon', cond: 0.62, weight: 3.6,
 		menu: [{ id: 'take' }, { id: 'take_equip' }, { id: 'inspect' }] });

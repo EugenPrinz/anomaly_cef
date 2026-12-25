@@ -1,24 +1,19 @@
--- [ext:webui] The inventory of the player as a web page with live 3D models in its cells: the heavy test.
---   Insert - open / close it (it takes the mouse and the keyboard; Esc or Insert again close it)
+-- [ext:webui] The inventory of the player as a web page with live 3D models in its cells.
 --
--- The page (gamedata\webui\demo\grid.html) lays out the items on a grid and sends the rects of the cells with
--- webui.sendFrame; webui_icons3d.script puts the world model of each item into its cell, in the same game frame as the
--- page frame that shows the cell there. The world behind blurs (the depth of field of the zoom of a weapon; the models
--- are near and stay sharp), each cell has a light of its own.
+-- The window id is "inventory": in web mode (webui_mode web, or webui_window inventory web) the inventory key of the
+-- game opens the page an addon registers for it ([windows] inventory = ... of grid_inventory); in native mode, with
+-- no such addon, or while the browser starts, the native inventory opens. Looting, trading and repairing are native.
+-- The one place all the ways to open the inventory go through is ui_inventory.start("inventory"): it is wrapped here.
 --
--- The window id is "inventory": in web mode (webui_mode web, or webui_window inventory web) Insert opens the page that
--- is registered for it - this demo page, or the page of an addon that replaces it (a higher priority); in native mode
--- Insert says to use the native inventory. See webui_bridge.open_window and README "Modes".
+-- The page lays out the items on a grid and sends the rects of the cells with webui.sendFrame; webui_icons3d.script
+-- puts the world model of each item into its cell, in the same game frame as the page frame that shows the cell
+-- there. The world behind blurs (the depth of field of the zoom of a weapon; the models are near and stay sharp).
 --
--- The page has "3D", "Stress x5" and a counter of the frames of the game to see what it costs.
---
--- The page is loaded hidden 4 s after the level loads (webui.hidden: no frames, no cost) and gets the inventory each
--- time it changes, so Insert only shows it: the grid is there in the first frame, the 3D cells show a spinner until
--- their models are loaded (webui_icons3d "i3d"). Closing hides it again; a level change closes it.
+-- The page is loaded hidden soon after the level loads (webui.hidden: no frames, no cost) and gets the inventory each
+-- time it changes, so opening only shows it. Closing hides it again; a level change closes it.
 
 local VIEW = "inv"
 local WINDOW = "inventory"
-local PAGE = "demo/grid.html" -- the grid inventory (demo/inventory.html: the list of cards)
 local DOF = { -1, 0.5, 2.5 } -- near, focus, far: the world beyond blurs, the models stay sharp
 
 local icons = nil           -- webui_icons3d object
@@ -237,31 +232,55 @@ local function open_web(page)
 	-- the page shows what it has at once and takes this when it comes; it sends its cells again
 	webui_bridge.send(VIEW, { type = "shown" })
 	send_inventory()
-	hide_hands()
+	if not icons.flat then hide_hands() end
 	blur_on()
 	frames, frames_from = 0, time_global()
 end
 
--- 4 s after the level loads: the page loaded hidden, so the first Insert only shows it
+-- right after the level loads: the page loaded hidden, so the first opening only shows it
 local function preload()
 	if shown or not webui.available() or not webui.hidden then return end
+	-- the browser is still starting: preloaded when it is up (not missed for the level)
+	if webui_bridge.core_state and webui_bridge.core_state() ~= "ready" then
+		webui_bridge.when_ready(preload, "inventory_preload")
+		return
+	end
 	local page = webui_bridge.route(WINDOW)
 	if page then load_page(page, true) end
 end
 
-local function open()
-	webui_bridge.open_window(WINDOW, {
-		web = open_web,
-		native = function()
-			msg(webui.available() and "webui: the inventory is in native mode (webui_mode / webui_window inventory)"
-				or ("webui: " .. webui.last_error()))
-		end,
-	})
+-- -> true: the web page has it (opened, or closed if it was open); false: the native inventory
+function toggle()
+	if shown then close() return true end
+	if not (db.actor and db.actor:alive()) or not webui.available() or not webui_bridge.route(WINDOW) then return false end
+	return webui_bridge.open_window(WINDOW, { web = open_web }) == "web"
 end
 
-local function on_key_press(dik)
-	if dik == DIK_keys.DIK_INSERT then
-		if shown then close() else open() end
+function is_shown() return shown end
+function hide() if shown then close() end end
+
+-- the inventory key while the page has the keyboard (the page itself knows only the letter I)
+local function on_before_key_press(dik, bind, dis, flags)
+	if not shown or flags.ret_value == false or bind ~= key_bindings.kINVENTORY then return end
+	if webui.is_typing and webui.is_typing(VIEW) then return end
+	close()
+	flags.ret_value = false
+end
+
+local native_start = nil
+
+local function wrap_native()
+	if native_start or not (ui_inventory and ui_inventory.start) then return end
+	native_start = ui_inventory.start
+	ui_inventory.start = function(mode, obj, ...)
+		if mode == "inventory" then
+			local ok, taken = pcall(toggle)
+			if not ok then printf("! webui_inventory: %s", tostring(taken)) end
+			if ok and taken then return end
+		elseif shown then
+			close()
+		end
+		return native_start(mode, obj, ...)
 	end
 end
 
@@ -303,7 +322,7 @@ local function on_before_level_changing()
 end
 
 local function on_first_update()
-	CreateTimeEvent("webui_inventory", "preload", 4, function() preload() return true end)
+	CreateTimeEvent("webui_inventory", "preload", 0.2, function() preload() return true end)
 end
 
 -- the inventory changed: the page (shown or hidden) gets it in the next update
@@ -313,10 +332,9 @@ end
 
 function on_game_start()
 	if not webui then return end
-	-- the demo page is the page of the window "inventory" unless an addon gives another one (a higher priority wins)
-	webui.register_window(WINDOW, PAGE, -100, "webui demo")
+	wrap_native()
 	webui_bridge.ensure_callbacks()
-	RegisterScriptCallback("on_key_press", on_key_press)
+	RegisterScriptCallback("on_before_key_press", on_before_key_press)
 	RegisterScriptCallback("actor_on_update", actor_on_update)
 	RegisterScriptCallback("on_webui_event", on_webui_event)
 	RegisterScriptCallback("on_before_level_changing", on_before_level_changing)

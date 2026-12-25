@@ -22,6 +22,8 @@
 #include "string_table.h"
 #include "../xrEngine/igame_persistent.h"
 #include "autosave_manager.h"
+#include "../xrEngine/load_par.h" // [ext:webui]
+#include "ext/webui/load_objects.h" // [ext:webui]
 //Alundaio
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 #include "pch_script.h"
@@ -136,11 +138,14 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 	IReader source(buffer, buffer_size);
 	header().load(source);
 	time_manager().load(source);
+	load_par::step("A-Life: the spawn registry"); // [ext:webui]
 	spawns().load(source, file_name);
 	graph().on_load();
 	objects().load(source);
 	spawns().remap_legacy(objects().objects());
+	load_files_of_objects(objects(), ai().alife().online_distance()); // [ext:webui]
 
+	load_par::step("A-Life: the objects registered"); // [ext:webui]
 	VERIFY(can_register_objects());
 	can_register_objects(false);
 	CALifeObjectRegistry::OBJECT_REGISTRY::iterator B = objects().objects().begin();
@@ -152,14 +157,20 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 		(*I).second->ID = server().PerformIDgen(id);
 		VERIFY(id == (*I).second->ID);
 		register_object((*I).second, false);
+		load_par::pulse(load_par::alife); // [ext:webui]
 	}
 
+	load_par::step("A-Life: the registries"); // [ext:webui]
 	registry().load(source);
 
 	can_register_objects(true);
 
+	load_par::step("A-Life: on_register of the objects"); // [ext:webui]
 	for (I = B; I != E; ++I)
+	{
 		(*I).second->on_register();
+		load_par::pulse(load_par::alife); // [ext:webui]
+	}
 
 	if (!g_pGameLevel)
 		return;

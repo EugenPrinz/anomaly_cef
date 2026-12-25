@@ -5,6 +5,7 @@
 
 #include "SoundRender_Core.h"
 #include "SoundRender_Source.h"
+#include "sound_info.h" // [ext:webui]
 
 //	SEEK_SET	0	File beginning
 //	SEEK_CUR	1	Current file pointer position
@@ -61,9 +62,43 @@ void CSoundRender_Source::decompress(u32 line, OggVorbis_File* ovf)
 	i_decompress_fr(ovf, dest, left);
 }
 
+// [ext:webui] what LoadWave below takes out of the file, out of the list
+static bool load_known(CSoundRender_Source& s, LPCSTR name, const sound_info::stamp& stamp)
+{
+	sound_info::data k;
+	if (!sound_info::g_store.find(name, stamp, k, true))
+		return false;
+	WAVEFORMATEX& w = s.m_wformat;
+	ZeroMemory(&w, sizeof(w));
+	w.nSamplesPerSec = 44100; // LoadWave takes no other
+	w.wFormatTag = WAVE_FORMAT_PCM;
+	w.nChannels = u16(k.channels);
+	w.wBitsPerSample = 16;
+	w.nBlockAlign = w.wBitsPerSample / 8 * w.nChannels;
+	w.nAvgBytesPerSec = w.nSamplesPerSec * w.nBlockAlign;
+	s.dwBytesTotal = k.bytes;
+	s.fTimeTotal = s_f_def_source_footer + s.dwBytesTotal / float(w.nAvgBytesPerSec);
+	s.m_fBaseVolume = k.volume;
+	s.m_fMinDist = k.min_dist;
+	s.m_fMaxDist = k.max_dist;
+	s.m_fMaxAIDist = k.max_ai_dist;
+	s.m_uGameType = k.game_type;
+	if (k.comment != sound_info::comment_ok && strstr(Core.Params, "-dbg"))
+		Log(k.comment == sound_info::comment_missing ? "! Missing ogg-comment, file: " : "! Invalid ogg-comment version, file: ",
+			s.pname.c_str());
+	return true;
+}
+
 bool CSoundRender_Source::LoadWave(LPCSTR pName)
 {
 	pname = pName;
+
+	// [ext:webui] a sound that is in the list is not opened until it plays
+	const CLocatorAPI::file* const known = sound_info::g_on ? FS.exist(pName) : nullptr;
+	const sound_info::stamp stamp = known ? sound_info::stamp{known->size_real, known->crc, known->modif} : sound_info::stamp{};
+	if (known && load_known(*this, known->name, stamp))
+		return true;
+	unsigned comment = sound_info::comment_ok;
 
 	// Load file into memory and parse WAV-format
 	OggVorbis_File ovf;
@@ -136,6 +171,7 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
 		} 
 		else
 		{
+			comment = sound_info::comment_invalid; // [ext:webui]
 			if (strstr(Core.Params, "-dbg"))
 			{
 				Log("! Invalid ogg-comment version, file: ", pname.c_str());
@@ -144,6 +180,7 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
 	}
 	else
 	{
+		comment = sound_info::comment_missing; // [ext:webui]
 		if (strstr(Core.Params, "-dbg"))
 		{
 			Log("! Missing ogg-comment, file: ", pname.c_str());
@@ -153,6 +190,13 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
 
 	ov_clear(&ovf);
 	FS.r_close(wave);
+
+	if (known) // [ext:webui]
+	{
+		++sound_info::g_store.opened;
+		sound_info::g_store.put(known->name, stamp, {dwBytesTotal, m_wformat.nChannels, comment, m_uGameType, m_fBaseVolume,
+			m_fMinDist, m_fMaxDist, m_fMaxAIDist});
+	}
 
 	return true;
 }

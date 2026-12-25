@@ -17,41 +17,41 @@
 	},
 
 	"groups": {
-		"meds":      { "name": "лекарства",        "sections": ["^medkit", "^bandage", "^antirad", "^drug_", "^stimpack", "^glucose", "^akvatab"] },
-		"food":      { "name": "еда",              "sections": ["^conserva", "^kolbasa", "^bread", "^tushonka", "^mutant_part_flesh_meat", "^flask", "^mineral_water", "^energy_drink"] },
-		"booze":     { "name": "выпивка и курево", "sections": ["^vodka", "^beer", "^cigar", "^cigarettes", "^tobacco", "^joint", "^marijuana"] },
-		"ammo":      { "name": "патроны",          "cats": ["ammo"] },
-		"weapons":   { "name": "оружие",           "cats": ["weapon"] },
-		"armor":     { "name": "броня",            "cats": ["outfit"] },
-		"artefacts": { "name": "артефакты",        "cats": ["artefact"] },
-		"mutant":    { "name": "части мутантов",   "sections": ["^mutant_part_"] },
-		"tools":     { "name": "инструменты",      "sections": ["^toolkit", "^itm_repairkit", "^cleaning_kit", "^sewing_kit", "^glue_", "^duct_tape", "^sharpening", "^swiss_knife", "^prt_"] },
-		"devices":   { "name": "приборы",          "cats": ["device"] },
-		"freedom_gear":  { "name": "снаряжение «Свободы»", "sections": ["^svoboda_", "^freedom_", "^military_freedom", "^isg_svoboda"] },
-		"duty_gear":     { "name": "снаряжение «Долга»",   "sections": ["^dolg_"] },
-		"monolith_gear": { "name": "снаряжение «Монолита»", "sections": ["^monolith_", "^military_monolit"] },
-		"bandit_gear":   { "name": "бандитские шмотки",    "sections": ["^bandit_", "^banditmerc_", "^military_bandit"] },
-		"army_gear":     { "name": "армейское снаряжение", "sections": ["^army_", "^military_outfit", "^military_exo", "^military_proto"] }
+		"meds":      { "name": "лекарства", "name_en": "medicine",        "sections": ["^medkit", "^bandage", "^antirad", "^drug_", "^stimpack", "^glucose", "^akvatab"] },
+		"food":      { "name": "еда", "name_en": "food",              "sections": ["^conserva", "^kolbasa", "^bread", "^tushonka", "^mutant_part_flesh_meat", "^flask", "^mineral_water", "^energy_drink"] },
+		"booze":     { "name": "выпивка и курево", "name_en": "booze and smokes", "sections": ["^vodka", "^beer", "^cigar", "^cigarettes", "^tobacco", "^joint", "^marijuana"] },
+		"ammo":      { "name": "патроны", "name_en": "ammo",          "cats": ["ammo"] },
+		"weapons":   { "name": "оружие", "name_en": "weapons",           "cats": ["weapon"] },
+		"armor":     { "name": "броня", "name_en": "armor",            "cats": ["outfit"] },
+		"artefacts": { "name": "артефакты", "name_en": "artefacts",        "cats": ["artefact"] },
+		"mutant":    { "name": "части мутантов", "name_en": "mutant parts",   "sections": ["^mutant_part_"] },
+		"tools":     { "name": "инструменты", "name_en": "tools",      "sections": ["^toolkit", "^itm_repairkit", "^cleaning_kit", "^sewing_kit", "^glue_", "^duct_tape", "^sharpening", "^swiss_knife", "^prt_"] },
+		"devices":   { "name": "приборы", "name_en": "devices",          "cats": ["device"] },
+		"freedom_gear":  { "name": "снаряжение «Свободы»", "name_en": "Freedom gear", "sections": ["^svoboda_", "^freedom_", "^military_freedom", "^isg_svoboda"] },
+		"duty_gear":     { "name": "снаряжение «Долга»", "name_en": "Duty gear",   "sections": ["^dolg_"] },
+		"monolith_gear": { "name": "снаряжение «Монолита»", "name_en": "Monolith gear", "sections": ["^monolith_", "^military_monolit"] },
+		"bandit_gear":   { "name": "бандитские шмотки", "name_en": "bandit rags",    "sections": ["^bandit_", "^banditmerc_", "^military_bandit"] },
+		"army_gear":     { "name": "армейское снаряжение", "name_en": "army gear", "sections": ["^army_", "^military_outfit", "^military_exo", "^military_proto"] }
 	},
 
 	"roles": [
-		{ "id": "medic",    "name": "медик",    "match": ["medic"],                  "wants": { "meds": 1.6, "mutant": 1.2, "food": 1.1 }, "stock": "medic" },
-		{ "id": "mechanic", "name": "механик",  "match": ["mechanic", "_tech"],      "wants": { "tools": 1.6, "weapons": 1.2, "devices": 1.2 }, "stock": "mechanic" },
-		{ "id": "barman",   "name": "бармен",   "match": ["barman"],                 "wants": { "food": 1.4, "booze": 1.5, "mutant": 1.1 }, "stock": "barman" },
-		{ "id": "trader",   "name": "торговец", "match": ["trader", "baraholka"], "trader": true, "wants": { "artefacts": 1.25, "devices": 1.1 }, "stock": "trader" },
-		{ "id": "stalker",  "name": "сталкер",  "match": [],                         "wants": { "ammo": 1.3, "meds": 1.2, "food": 1.1, "weapons": 0.8, "armor": 0.8 }, "stock": "stalker" }
+		{ "id": "medic",    "name": "медик", "name_en": "medic",    "match": ["medic"],                  "wants": { "meds": 1.6, "mutant": 1.2, "food": 1.1 }, "stock": "medic" },
+		{ "id": "mechanic", "name": "механик", "name_en": "mechanic",  "match": ["mechanic", "_tech"],      "wants": { "tools": 1.6, "weapons": 1.2, "devices": 1.2 }, "stock": "mechanic" },
+		{ "id": "barman",   "name": "бармен", "name_en": "barman",   "match": ["barman"],                 "wants": { "food": 1.4, "booze": 1.5, "mutant": 1.1 }, "stock": "barman" },
+		{ "id": "trader",   "name": "торговец", "name_en": "trader", "match": ["trader", "baraholka"], "trader": true, "wants": { "artefacts": 1.25, "devices": 1.1 }, "stock": "trader" },
+		{ "id": "stalker",  "name": "сталкер", "name_en": "stalker",  "match": [],                         "wants": { "ammo": 1.3, "meds": 1.2, "food": 1.1, "weapons": 0.8, "armor": 0.8 }, "stock": "stalker" }
 	],
 
 	"factions": {
-		"dolg":     { "wants": { "mutant": 1.25 },               "refuses": ["freedom_gear", "monolith_gear"], "says": "Шмотки анархистов и сектантов? Унеси с глаз." },
-		"freedom":  { "wants": { "booze": 1.4 },                 "refuses": ["duty_gear", "monolith_gear"],    "says": "Долговское барахло не возьму, даже даром." },
-		"army":     { "wants": { "ammo": 1.2 },                  "refuses": ["bandit_gear", "monolith_gear"],  "says": "Бандитское тряпьё мне ни к чему." },
+		"dolg":     { "wants": { "mutant": 1.25 },               "refuses": ["freedom_gear", "monolith_gear"], "says": "Шмотки анархистов и сектантов? Унеси с глаз.", "says_en": "Rags of anarchists and cultists? Get them out of my sight." },
+		"freedom":  { "wants": { "booze": 1.4 },                 "refuses": ["duty_gear", "monolith_gear"],    "says": "Долговское барахло не возьму, даже даром.", "says_en": "I won't take Duty junk, not even for free." },
+		"army":     { "wants": { "ammo": 1.2 },                  "refuses": ["bandit_gear", "monolith_gear"],  "says": "Бандитское тряпьё мне ни к чему.", "says_en": "I have no use for bandit rags." },
 		"ecolog":   { "wants": { "artefacts": 1.5, "mutant": 1.4, "weapons": 0.7 }, "refuses": [] },
-		"bandit":   { "wants": { "booze": 1.4, "weapons": 1.1 }, "refuses": ["army_gear"],                     "says": "Армейское? Чтоб меня потом с этим взяли? Нет." },
+		"bandit":   { "wants": { "booze": 1.4, "weapons": 1.1 }, "refuses": ["army_gear"],                     "says": "Армейское? Чтоб меня потом с этим взяли? Нет.", "says_en": "Army stuff? So they can catch me with it? No." },
 		"csky":     { "wants": { "meds": 1.1 },                  "refuses": ["monolith_gear"] },
 		"killer":   { "wants": { "ammo": 1.2, "weapons": 1.1 },  "refuses": [] },
-		"monolith": { "wants": { "artefacts": 1.3 },             "refuses": ["freedom_gear", "duty_gear"],     "says": "Это не для детей Монолита." },
-		"stalker":  { "wants": {},                               "refuses": ["monolith_gear"],                 "says": "Сектантское не возьму — примета плохая." }
+		"monolith": { "wants": { "artefacts": 1.3 },             "refuses": ["freedom_gear", "duty_gear"],     "says": "Это не для детей Монолита.", "says_en": "This is not for the children of the Monolith." },
+		"stalker":  { "wants": {},                               "refuses": ["monolith_gear"],                 "says": "Сектантское не возьму — примета плохая.", "says_en": "I won't take cultist things. Bad luck." }
 	},
 
 	"stock": {
@@ -99,5 +99,16 @@
 		"refuse":   ["Не, так не пойдёт.", "Смеёшься? Это и половины не стоит.", "Ищи дурака в другом месте."],
 		"fed_up":   ["Всё, хватит на сегодня. Приходи завтра.", "Надоел ты мне со своими копейками. Завтра."],
 		"refused_item": ["Это я не возьму."]
+	},
+	"lines_en": {
+		"hello":    ["Well, show me what you have.", "A trade? Sure. Lay it out.", "Money is paper. Goods are goods. Go on."],
+		"empty":    ["And what do I get?", "You gave me nothing.", "I don't give things away for pretty eyes."],
+		"nothing":  ["So what do you need? Pick something.", "Well, what do you want for it?"],
+		"accept":   ["Deal.", "Good enough. Take it.", "Done. A pleasure doing business."],
+		"generous": ["Generous! I'll remember that.", "Now that's something. Thanks, brother.", "I wish it was always like this with you."],
+		"counter":  ["Almost. Add a little and we have a deal.", "Just a bit short.", "Let's do it this way: here is my word."],
+		"refuse":   ["No, that won't do.", "Are you kidding? That isn't worth half of it.", "Go find a fool somewhere else."],
+		"fed_up":   ["That's enough for today. Come back tomorrow.", "I'm tired of your pennies. Tomorrow."],
+		"refused_item": ["I won't take this."]
 	}
 }

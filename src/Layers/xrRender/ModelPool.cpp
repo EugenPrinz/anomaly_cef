@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "ModelPool.h"
+#include "../../xrEngine/load_par.h" // [ext:webui]
 
 #ifndef _EDITOR
 #include "../../xrEngine/IGame_Persistent.h"
@@ -99,6 +100,7 @@ dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V)
 
 dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, bool assert)
 {
+	load_par::scope timed(load_par::t_model); // [ext:webui]
 	dxRender_Visual* V;
 	string_path fn;
 	string_path name;
@@ -419,8 +421,10 @@ void CModelPool::Prefetch()
 	for (CInifile::SectCIt I = sect.Data.begin(); I != sect.Data.end(); I++)
 	{
 		const CInifile::Item& item = *I;
+		load_par::step("prefetch of the model", item.first.c_str()); // [ext:webui]
 		dxRender_Visual* V = Create(item.first.c_str());
 		Delete(V,FALSE);
+		load_par::pulse(load_par::prefetch); // [ext:webui]
 	}
 	Logging(TRUE);
 }

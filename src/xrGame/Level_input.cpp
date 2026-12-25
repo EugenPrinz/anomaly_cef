@@ -22,6 +22,7 @@
 #include "../xrEngine/xr_input.h"
 #include "saved_game_wrapper.h"
 #include "ui\UIPdaWnd.h"
+#include "ext/webui/webui_hooks.h" // [ext:webui]
 
 #include "../Include/xrRender/DebugRender.h"
 
@@ -161,6 +162,8 @@ void CLevel::IR_OnKeyboardPress(int key)
 {
 	if (Device.dwPrecacheFrame)
 		return;
+
+	if (!g_bDisableAllInput && bReady && webui::type_key(key, WINDOW_KEY_PRESSED)) return; // [ext:webui]
 
 	bool b_ui_exist = (!!CurrentGameUI());
 
@@ -574,6 +577,8 @@ void CLevel::IR_OnKeyboardRelease(int key)
 {
 	if (!bReady) return;
 
+	if (webui::type_key(key, WINDOW_KEY_RELEASED)) return; // [ext:webui]
+
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_release", funct))
     {
@@ -607,6 +612,8 @@ void CLevel::IR_OnKeyboardRelease(int key)
 
 void CLevel::IR_OnKeyboardHold(int key)
 {
+	if (webui::type_key(key, WINDOW_KEY_HOLD)) return; // [ext:webui]
+
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_hold", funct))
     {

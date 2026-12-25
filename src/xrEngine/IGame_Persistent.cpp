@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "load_par.h" // [ext:webui]
 #pragma hdrstop
 
 #include "IGame_Persistent.h"
@@ -198,7 +199,9 @@ void IGame_Persistent::Prefetch()
 
 		for (FS_FileSet::iterator it = fset.begin(); it != fset.end(); it++)
 			Device.m_pRender->ResourcesPrefetchCreateTexture(it->name.c_str());
+		load_par::pulse(load_par::prefetch); // [ext:webui]
 	};
+	load_par::step("the list of the textures to prefetch"); // [ext:webui]
 
 	if (m_textures_prefetch_config->section_exist("prefetch_folders"))
 	{

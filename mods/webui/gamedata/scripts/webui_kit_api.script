@@ -58,6 +58,7 @@ PERMISSIONS = {
 	["actor.write"] = "менять здоровье, выносливость, радиацию игрока",
 	["spawn"] = "создавать предметы в инвентаре игрока (с лимитом)",
 	["world.write"] = "менять мир: время суток",
+	["network"] = "сайты из списка аддона ([addon] hosts, embeds, sites): игра спрашивает игрока строгим окном",
 	["relations.write"] = "менять отношение NPC к вам (с лимитом)",
 	["ui.notify"] = "сообщения и новости КПК",
 	["ui.window"] = "открывать окна своего аддона",
@@ -974,6 +975,45 @@ def("sound.stop", "sound.play", "write", { { "int", 1, 2147483647, name = "id" }
 	return true
 end)
 
+-- net ---------------------------------------------------------------------------------------------------------------
+-- the call itself is the question: the dispatcher asks the player when the state is "ask"
+def("net.request", "network", "read", {}, "true", "Попросить у игрока доступ к сайтам аддона ([addon] hosts, embeds, sites); отказ — E_PERMISSION",
+	function() return true end)
+def("net.state", "api", "read", {}, "string", "Доступ аддона к сети: on, ask (ещё не спрашивали), off, undeclared", function(ctx)
+	local who = ctx.via or ctx.addon
+	return (not who or who == "") and "undeclared" or webui.permission_state(who, "network")
+end)
+
+-- a whole site of [addon] sites in a browser of its own over a rect of the page (CSS px). The page hears of it as
+-- bridge.on('webui.site', m): {url, title, loading, back, forward} | {blocked = url} | {error = true} | {closed = why}
+local SITE_RECT = { { "number", 0, 16384, name = "x" }, { "number", 0, 16384, name = "y" }, { "number", 64, 16384, name = "w" },
+	{ "number", 64, 16384, name = "h" } }
+local function own_site(ctx)
+	if not webui.site_open then return err("E_FAILED", "net.site: this engine has no site windows") end
+end
+def("net.site_open", "network", "write", { { "string", max = 16, name = "site" }, { "string", max = 200, name = "query" }, unpack(SITE_RECT) }, "true",
+	"Открыть сайт из [addon] sites (youtube, google) поверх прямоугольника страницы; query — поиск, пустая строка — главная, v=<id> — видео YouTube", function(ctx, site, query, x, y, w, h)
+	local no = own_site(ctx)
+	if no then return no end
+	local why = webui.site_open(ctx.view, site, query, x, y, w, h, ctx.via or "")
+	if why == "" then return true end
+	return err(why == "args" and "E_ARGS" or why == "failed" and "E_FAILED" or "E_PERMISSION", "net.site_open: " .. tostring(why))
+end, { rate = { 20, 10000 } })
+def("net.site_rect", "network", "read", SITE_RECT, "bool", "Передвинуть открытый сайт", function(ctx, x, y, w, h)
+	return own_site(ctx) or webui.site_rect(ctx.view, x, y, w, h)
+end)
+def("net.site_go", "network", "read", { { "string", max = 8, pattern = "^%l+$", name = "what" } }, "bool",
+	"Кнопки открытого сайта: back, forward, reload, stop, home", function(ctx, what)
+	return own_site(ctx) or webui.site_go(ctx.view, what)
+end)
+def("net.site_show", "network", "read", { { "bool", name = "on" } }, "bool", "Убрать открытый сайт на время (видео на паузе, звука нет) и вернуть", function(ctx, on)
+	return own_site(ctx) or webui.site_show(ctx.view, on)
+end)
+def("net.site_close", "api", "read", {}, "true", "Закрыть открытый сайт", function(ctx)
+	if webui.site_close then webui.site_close(ctx.view) end
+	return true
+end)
+
 -- storage -----------------------------------------------------------------------------------------------------------
 local function ns_store(ctx)
 	local ns = ctx.ns or ctx.view
@@ -1250,6 +1290,11 @@ end
 
 function open_window(id, params)
 	if not webui or not webui.available() then return nil end
+	-- the browser is still starting: the native window this once (the next opening is web)
+	if webui_bridge.core_state and webui_bridge.core_state() ~= "ready" then
+		printf("%s", string.format("~ webui: window [%s] native: the browser is starting", tostring(id)))
+		return nil
+	end
 	local page = webui.route and webui.route(id)
 	if not page or page == "" then
 		local ok, w = pcall(webui_bridge.windows)
@@ -1358,7 +1403,7 @@ end
 local function fail(code, message) return false, { code = code, message = message } end
 
 local function check_all(e, args, ctx)
-	if not db.actor and e.perm ~= "api" then return nil, { code = "E_FAILED", message = "no actor (not in a level)" } end
+	if not db.actor and e.perm ~= "api" and e.perm ~= "network" then return nil, { code = "E_FAILED", message = "no actor (not in a level)" } end
 	local a, why = check_args(e, args, ctx)
 	if not a then
 		local code = why and (why:find("no such") or why:find(": no section")) and "E_NOT_FOUND" or "E_ARGS"
@@ -1380,8 +1425,9 @@ end
 -- one call; done(ok, data | error) - at once, or later when the call waits for the player (a dangerous permission in
 -- the state "ask": webui_bridge.ask_permission shows the question of the game; deny, Esc, 60 s - E_PERMISSION).
 -- on_wait() is called when it waits (the page then gets kit.wait and keeps its promise longer). no_ask: never ask
--- (a synchronous caller), an "ask" is a refusal then.
-local function call_async(view, name, args, via, done, on_wait, no_ask)
+-- (a synchronous caller), an "ask" is a refusal then. given: the answers of this batch ("addon|perm" -> true): the calls
+-- of one batch are one action of the page (a deal of five things), so "allow once" is asked once for all of them.
+local function call_async(view, name, args, via, done, on_wait, no_ask, given)
 	if type(name) ~= "string" then return done(fail("E_UNKNOWN", "no function name")) end
 	local e = catalog[name]
 	if not e then return done(fail("E_UNKNOWN", "no function " .. name .. " in the API")) end
@@ -1399,7 +1445,7 @@ local function call_async(view, name, args, via, done, on_wait, no_ask)
 		if no_ask or ctx.core or BUILTIN_PERMS[e.perm] or who == "" or not (webui_bridge and webui_bridge.ask_permission) or perm_state(who, e.perm) ~= "ask" then
 			return denied()
 		end
-		ask = true
+		ask = not (given and given[who .. "|" .. e.perm])
 	end
 	-- an invalid call never asks the player: the arguments and the limits first
 	local a, aerr = check_all(e, args, ctx)
@@ -1411,6 +1457,7 @@ local function call_async(view, name, args, via, done, on_wait, no_ask)
 	if on_wait then on_wait() end
 	webui_bridge.ask_permission(view, ctx.via or ctx.addon, e.perm, function(granted)
 		if not granted then return denied("the player did not allow it") end
+		if given then given[(ctx.via or ctx.addon) .. "|" .. e.perm] = true end
 		-- the world moved while the question was open: the arguments again (objects, reach), then the call
 		local a2, aerr2 = check_all(e, args, ctx)
 		if not a2 then return done(false, aerr2) end
@@ -1478,7 +1525,7 @@ local function on_message(view, m)
 			return reply(view, m.rid, false, { code = "E_RATE", message = "too many calls" })
 		end
 		-- in order; a call that waits for the player holds the rest (they may depend on it), the answer goes when all are done
-		local rid, out, i, waited = m.rid, {}, 0, false
+		local rid, out, i, waited, given = m.rid, {}, 0, false, {}
 		local function step()
 			i = i + 1
 			if i > #calls then
@@ -1494,7 +1541,7 @@ local function on_message(view, m)
 			end), function()
 				pending = true
 				if not waited then waited = true webui_bridge.send(view, { type = "kit.wait", rid = rid, ms = WAIT_MS }) end
-			end)
+			end, false, given)
 			sync = false
 			if not pending then return step() end
 		end
@@ -1658,9 +1705,26 @@ local function load_state(m_data)
 	end
 end
 
+-- the first main menu comes before on_game_start: the pages opened there get answers too (webui_menu.early_init). Only
+-- the dispatcher, a named function: registering it again at the start of a game changes nothing
+function menu_init()
+	if not webui_bridge then return end
+	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("on_webui_message", on_message)
+end
+
+-- the pages say again what they listen to (kit.on, kit.sub): the scripts of a page subscribe while it loads, so "loaded"
+-- comes after that and forgets them (they may be of the page before); and a view that lived through the load of a level
+-- subscribed at the scripts before these. view nil - all the open ones
+function ask_listeners(view)
+	if view then webui_bridge.send(view, { type = "kit.hello" }) return end
+	for _, v in ipairs(webui_bridge.json_decode(webui.views()) or {}) do webui_bridge.send(v, { type = "kit.hello" }) end
+end
+
 function on_game_start()
 	if not webui_bridge then return end
 	webui_bridge.ensure_callbacks()
+	RegisterScriptCallback("actor_on_first_update", function() ask_listeners() end)
 	if webui_bridge.register_api then
 		-- stage 1a's generic dispatcher: this file is then only the whitelist
 		webui_bridge.register_api(catalog_data(), call)
@@ -1668,7 +1732,12 @@ function on_game_start()
 	RegisterScriptCallback("on_webui_message", on_message)
 	RegisterScriptCallback("on_webui_event", function(view, kind, data)
 		if kind == "closed" or kind == "loaded" then
-			for _, s in pairs(event_subs) do s[view] = nil end
+			local n = 0
+			for _, s in pairs(event_subs) do if s[view] then n = n + 1 s[view] = nil end end
+			if kind == "loaded" then
+				if n > 0 and webui.debug and webui.debug() then printf("~ webui_kit_api: [%s] listened to %s event(s) before it was loaded: asked again", view, n) end
+				ask_listeners(view)
+			end
 			fx_stop(view) -- the effects of a page go with it (a new page starts clean)
 		elseif kind == "talk" and view == "" then
 			talk_event(data)

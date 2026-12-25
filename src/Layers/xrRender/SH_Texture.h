@@ -105,10 +105,10 @@ public: //	Public class members (must be encapsulated furthur)
 
 	bool m_is_webui = false;			// [ext:webui] the name starts with "$webui$"
 	unsigned m_webui_version = 0;		// [ext:webui] the version of the frame in the surface (0 - none yet)
-	void* m_webui_shared[3] = {};		// [ext:webui] DX11: the shared textures of the view opened on the device of the game:
-	void* m_webui_opened[3] = {};		// the handle and the ID3D11Texture2D of each slot of the view
+	void* m_webui_shared[3] = {};		// [ext:webui] DX10/DX11: the shared textures of the view opened on the device of the game:
+	void* m_webui_opened[3] = {};		// the handle and the ID3DTexture2D of each slot of the view
 	void webui_release_shared();		// [ext:webui]
-	void webui_update();				// [ext:webui] the latched frame of the view into the surface (DX10/DX11)
+	void webui_update();				// [ext:webui] the latched frame of the view into the surface
 
 	union
 	{

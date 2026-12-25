@@ -320,7 +320,15 @@ function makeApi(via) {
 			if (typeof m === 'number') { actorStore.set({ money: m + args[0] }); undo = () => actorStore.set({ money: actorStore.money.peek() - args[0] }); }
 		}
 		try {
-			return revive(shape(f, await bridge.rpc({ type: 'kit.call', fn, args: plain(args, f), ...tag }, { what: fn })));
+			for (let left = 40; ; left--) {
+				try {
+					return revive(shape(f, await bridge.rpc({ type: 'kit.call', fn, args: plain(args, f), ...tag }, { what: fn })));
+				} catch (e) {
+					// a HUD page boots before the actor is in the game: its settings are asked again until he is (10 s at most)
+					if (fn !== 'storage.get' || left <= 0 || !/^no actor/.test(e?.message || '')) throw e;
+					await new Promise((r) => setTimeout(r, 250));
+				}
+			}
 		} catch (e) {
 			undo?.();
 			throw e;
@@ -360,7 +368,7 @@ function makeApi(via) {
 	return {
 		call, batch: batchCall, revive, ns,
 		object: (id) => handleOf(typeof id === 'object' ? id.$obj : id),
-		level: ns('level'), ini: ns('ini'), alife: ns('alife'), news: ns('news'), ui: ns('ui'), api: ns('api'), storage: ns('storage'),
+		level: ns('level'), ini: ns('ini'), alife: ns('alife'), news: ns('news'), ui: ns('ui'), api: ns('api'), storage: ns('storage'), net: ns('net'),
 		screen: ns('screen'), camera: ns('camera'), sound: ns('sound'), container: ns('container'), talk: ns('talk'),
 		translate_string: (id) => call('game.translate_string', id), get_game_time: () => call('game.get_game_time'), time: () => call('game.time'),
 		permissions: () => call('api.permissions'),

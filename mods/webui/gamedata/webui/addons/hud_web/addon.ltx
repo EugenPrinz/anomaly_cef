@@ -1,10 +1,13 @@
 ; [ext:webui] hud_web: the player's HUD as a web page - a test of moving a game UI to webui as an ADDON.
 ; The HUD widget below is opened by the engine in a level; scripts\webui_hud_web.script feeds it and hides the native
 ; bars, ammo, status icons and belt while it works (they come back when it stops). Native again: webui_window hud native.
-; F8 in a level: the layout editor. See README.md.
+; The addons manager opens the layout editor (in a level). See README.md.
 
 [addon]
-name        = Web HUD (test)
+name        = HUD
+name_rus    = HUD
+description = The bars, the ammo, the compass and the state icons of the player. Button Settings: the layout editor, every element can be moved, scaled or hidden.
+description_rus = Полоски, патроны, компас и значки состояния игрока. Кнопка «Настроить» — редактор раскладки: любой элемент можно передвинуть, изменить или скрыть.
 version     = 0.1
 author      = webui
 priority    = 0

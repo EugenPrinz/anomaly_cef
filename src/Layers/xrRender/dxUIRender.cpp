@@ -3,6 +3,7 @@
 
 #include "dxUIShader.h"
 #include "dxRenderDeviceRender.h"
+#include "../../xrEngine/load_par.h" // [ext:webui]
 
 dxUIRender UIRenderImpl;
 
@@ -165,6 +166,7 @@ bool dxUIRender::GetTextureResolution(LPCSTR name, Fvector2& res)
 	res.set(0.f, 0.f);
 
 	CTexture* T = DEV->_FindTexture(name);
+	if (T && !T->flags.bLoaded && load_par::g_batch) T->Load(); // [ext:webui] it waits for its batch
 	if (!T || !T->flags.bLoaded) return false;
 
 	u32 w = T->get_Width();

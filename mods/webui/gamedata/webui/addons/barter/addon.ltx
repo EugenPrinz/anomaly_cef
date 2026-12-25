@@ -3,7 +3,8 @@
 ; the talk is the [dialog] below (the kit makes it and opens the window with that NPC). See README.md.
 
 [addon]
-name        = Бартер (тест)
+name        = Barter
+name_rus    = Бартер
 version     = 0.2
 author      = webui
 priority    = 0
@@ -19,8 +20,10 @@ barter.main = barter.html
 ; the phrase in the talk with any living, not hostile, not wounded stalker (traders too); the window closes by itself
 ; when he goes farther than reach, dies or turns hostile
 [dialog]
-text   = Давай поменяемся? Вещь на вещь.
-answer = Можно. Показывай, что у тебя есть.
+text   = Want to trade? Goods for goods.
+text_rus = Давай поменяемся? Вещь на вещь.
+answer = Sure. Show me what you have.
+answer_rus = Можно. Показывай, что у тебя есть.
 window = barter.main
 who    = stalker
 reach  = 6

@@ -1,10 +1,11 @@
 // item_compare: the hover card, the footer/floating button and the compare window.
+import { tx } from '/kit/js/lang.js';
 import * as S from './stats.js';
 
 const COLORS = ['#d6aa4c', '#4fb3b0', '#b48be6', '#e0705a'];
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const CAT_NAME = { weapon: 'Оружие', ammo: 'Патроны', outfit: 'Снаряжение', artefact: 'Артефакт', device: 'Устройство', consumable: 'Расходник', misc: 'Прочее', quest: 'Квестовое' };
-const SLOT_NAME = { 1: 'нож', 2: 'пистолет', 3: 'основное оружие', 4: 'граната', 5: 'бинокль', 7: 'броня', 8: 'КПК', 9: 'детектор', 10: 'фонарик', 12: 'шлем', 13: 'рюкзак' };
+const CAT_NAME = { weapon: tx('Оружие', 'Weapon'), ammo: tx('Патроны', 'Ammo'), outfit: tx('Снаряжение', 'Gear'), artefact: tx('Артефакт', 'Artefact'), device: tx('Устройство', 'Device'), consumable: tx('Расходник', 'Consumable'), misc: tx('Прочее', 'Other'), quest: tx('Квестовое', 'Quest item') };
+const SLOT_NAME = { 1: tx('нож', 'knife'), 2: tx('пистолет', 'pistol'), 3: tx('основное оружие', 'primary weapon'), 4: tx('граната', 'grenade'), 5: tx('бинокль', 'binoculars'), 7: tx('броня', 'armor'), 8: tx('КПК', 'PDA'), 9: tx('детектор', 'detector'), 10: tx('фонарик', 'torch'), 12: tx('шлем', 'helmet'), 13: tx('рюкзак', 'backpack') };
 
 function svg(tag, attrs = {}, ...kids) {
 	const el = document.createElementNS(SVG_NS, tag);
@@ -55,32 +56,32 @@ export function createView(api) {
 		if (cp.mode === 'none' && !shift) { hideCard(); return; }
 		if (cp.mode === 'none' && !res.rows.length) { hideCard(); return; }
 		let head;
-		if (cp.mode === 'slot') head = [h('span', { class: 'icmp-card__vs', text: cp.alt ? `против (слот ${cp.slot})` : 'против' }), h('b', { text: res.title })];
+		if (cp.mode === 'slot') head = [h('span', { class: 'icmp-card__vs', text: cp.alt ? tx(`против (слот ${cp.slot})`, `against (slot ${cp.slot})`) : tx('против', 'against') }), h('b', { text: res.title })];
 		else if (cp.mode === 'belt') {
 			const n = cp.belt.length;
-			head = [h('span', { class: 'icmp-card__vs', text: `пояс ${n}${cp.cap != null ? `/${cp.cap}` : ''}` }),
-				h('b', { text: res.free ? (n ? 'в свободный контейнер' : 'пояс пуст') : res.out ? `вместо «${res.out.short || res.out.name}»` : 'пояс полон' })];
-		} else if (cp.mode === 'self') head = [h('b', { text: it.belt ? 'на поясе' : 'надето' })];
-		else head = [h('span', { class: 'icmp-card__vs', text: cp.slot ? `слот «${SLOT_NAME[cp.slot] || cp.slot}» пуст` : 'не надевается' })];
+			head = [h('span', { class: 'icmp-card__vs', text: tx(`пояс ${n}${cp.cap != null ? `/${cp.cap}` : ''}`, `belt ${n}${cp.cap != null ? `/${cp.cap}` : ''}`) }),
+				h('b', { text: res.free ? (n ? tx('в свободный контейнер', 'into a free container') : tx('пояс пуст', 'the belt is empty')) : res.out ? tx(`вместо «${res.out.short || res.out.name}»`, `instead of "${res.out.short || res.out.name}"`) : tx('пояс полон', 'the belt is full') })];
+		} else if (cp.mode === 'self') head = [h('b', { text: it.belt ? tx('на поясе', 'on the belt') : tx('надето', 'worn') })];
+		else head = [h('span', { class: 'icmp-card__vs', text: cp.slot ? tx(`слот «${SLOT_NAME[cp.slot] || cp.slot}» пуст`, `the slot "${SLOT_NAME[cp.slot] || cp.slot}" is empty`) : tx('не надевается', 'cannot be worn') })];
 		const full = shift;
 		const rows = res.rows.slice(0, full ? 40 : 10);
 		const twoCols = cp.mode === 'slot' || cp.mode === 'belt';
 		const body = rows.length
 			? h('table', { class: 'icmp-card__rows' },
-				full && twoCols && h('tr', { class: 'icmp-card__th' }, h('td'), h('td', { text: cp.mode === 'belt' ? 'станет' : 'этот' }),
-					h('td', { text: cp.mode === 'belt' ? 'сейчас' : 'надето' }), h('td')),
+				full && twoCols && h('tr', { class: 'icmp-card__th' }, h('td'), h('td', { text: cp.mode === 'belt' ? tx('станет', 'will be') : tx('этот', 'this') }),
+					h('td', { text: cp.mode === 'belt' ? tx('сейчас', 'now') : tx('надето', 'worn') }), h('td')),
 				rows.map((r) => h('tr', { class: [!r.native && 'is-extra'] },
 					h('td', { class: 'icmp-l', text: r.label }),
 					h('td', { class: 'icmp-v', text: r.text }),
 					full && twoCols && h('td', { class: 'icmp-o', text: r.other ?? '' }),
 					h('td', { class: ['icmp-d', r.delta && (r.delta.sign > 0 ? 'is-up' : r.delta.sign < 0 ? 'is-down' : 'is-eq')],
 						text: r.delta ? `${r.delta.sign > 0 ? '▲' : r.delta.sign < 0 ? '▼' : ''} ${r.delta.text}`.trim() : '' }))))
-			: h('div', { class: 'icmp-card__same', text: cp.mode === 'slot' ? 'Характеристики те же' : 'Без изменений' });
+			: h('div', { class: 'icmp-card__same', text: cp.mode === 'slot' ? tx('Характеристики те же', 'The same characteristics') : tx('Без изменений', 'No changes') });
 		card.replaceChildren(...[
 			h('div', { class: 'icmp-card__head' }, h('span', { class: 'icmp-card__ico', text: '⚖' }), ...head),
 			body,
-			res.d.approx && h('div', { class: 'icmp-card__note', text: '≈ по секции: без улучшений и износа' }),
-			h('div', { class: 'icmp-card__hint', text: full ? 'отпустите Shift — коротко' : (res.rows.length > rows.length ? `ещё ${res.rows.length - rows.length} · ` : '') + 'Shift — все характеристики' }),
+			res.d.approx && h('div', { class: 'icmp-card__note', text: tx('≈ по секции: без улучшений и износа', '≈ by its section: without upgrades and wear') }),
+			h('div', { class: 'icmp-card__hint', text: full ? tx('отпустите Shift — коротко', 'release Shift for the short list') : (res.rows.length > rows.length ? tx(`ещё ${res.rows.length - rows.length} · `, `${res.rows.length - rows.length} more · `) : '') + tx('Shift — все характеристики', 'Shift: all characteristics') }),
 		].filter(Boolean));
 		card.hidden = false;
 		shownFor = id;
@@ -136,7 +137,7 @@ export function createView(api) {
 	function badge(inFooter) {
 		const n = h('b');
 		const b = h('button', { type: 'button', class: ['icmp-badge', inFooter ? 'icmp-badge--foot' : 'icmp-badge--float'],
-			'data-tip': 'Окно сравнения предметов', onclick: () => open() }, h('span', { text: '⚖ Сравнение' }), n);
+			'data-tip': tx('Окно сравнения предметов', 'Item comparison window'), onclick: () => open() }, h('span', { text: tx('⚖ Сравнение', '⚖ Compare') }), n);
 		const upd = () => { n.textContent = `${api.list.length}/${S.MAX_LIST}`; b.hidden = !api.list.length; };
 		api.onList(upd);
 		upd();
@@ -212,7 +213,7 @@ export function createView(api) {
 		const t = ++fillToken;
 		const el = win.el;
 		if (!el) return;
-		if (!el.firstChild) el.append(h('div', { class: 'icmp-win__load', text: 'Загрузка…' }));
+		if (!el.firstChild) el.append(h('div', { class: 'icmp-win__load', text: tx('Загрузка…', 'Loading…') }));
 		const data = await api.loadList();
 		if (t !== fillToken || !win.open) return;
 		drop3d();
@@ -220,14 +221,14 @@ export function createView(api) {
 		const modeBtn = (v, label) => h('button', { type: 'button', class: ['icmp-seg', opts.hover === v && 'is-on'],
 			onclick: () => { opts.hover = v; api.saveOpts(); fill(); } , text: label });
 		const head = h('div', { class: 'icmp-win__head' },
-			h('div', { class: 'icmp-win__title' }, h('span', { text: '⚖' }), h('b', { text: 'Сравнение предметов' }), h('span', { class: 'icmp-muted', text: `${n}/${S.MAX_LIST}` })),
+			h('div', { class: 'icmp-win__title' }, h('span', { text: '⚖' }), h('b', { text: tx('Сравнение предметов', 'Item comparison') }), h('span', { class: 'icmp-muted', text: `${n}/${S.MAX_LIST}` })),
 			h('div', { class: 'icmp-win__tools' },
-				h('span', { class: 'icmp-muted', text: 'При наведении:' }), modeBtn('always', 'всегда'), modeBtn('shift', 'с Shift'), modeBtn('off', 'нет'),
-				n > 0 && h('button', { type: 'button', class: 'icmp-btn', text: 'Очистить', onclick: () => api.clear() }),
-				h('button', { type: 'button', class: 'icmp-btn icmp-btn--x', text: '✕', 'aria-label': 'Закрыть', onclick: () => close() })));
+				h('span', { class: 'icmp-muted', text: tx('При наведении:', 'On hover:') }), modeBtn('always', tx('всегда', 'always')), modeBtn('shift', tx('с Shift', 'with Shift')), modeBtn('off', tx('нет', 'no')),
+				n > 0 && h('button', { type: 'button', class: 'icmp-btn', text: tx('Очистить', 'Clear'), onclick: () => api.clear() }),
+				h('button', { type: 'button', class: 'icmp-btn icmp-btn--x', text: '✕', 'aria-label': tx('Закрыть', 'Close'), onclick: () => close() })));
 		if (!n) {
 			el.replaceChildren(head, h('div', { class: 'icmp-win__empty' },
-				h('p', { text: 'Список пуст.' }), h('p', { text: 'ПКМ по предмету → «Сравнить» (до 4 предметов).' })));
+				h('p', { text: tx('Список пуст.', 'The list is empty.') }), h('p', { text: tx('ПКМ по предмету → «Сравнить» (до 4 предметов).', 'RMB on an item → "Compare" (up to 4 items).') })));
 			return;
 		}
 		const want3d = [];
@@ -237,7 +238,7 @@ export function createView(api) {
 		// item heads (with the 3D previews): a grid of their own ABOVE the scrolling body, so a model never scrolls
 		// out of its cell (the game draws it under the page wherever the cell is)
 		const heads = h('div', { class: 'icmp-grid icmp-heads', style: { gridTemplateColumns: cols }, 'data-tut': 'compare.slots' });
-		heads.append(h('div', { class: 'icmp-cell icmp-corner' }, h('span', { class: 'icmp-muted', text: 'Δ — к первому' })));
+		heads.append(h('div', { class: 'icmp-cell icmp-corner' }, h('span', { class: 'icmp-muted', text: tx('Δ — к первому', 'Δ to the first') })));
 		data.forEach((d, i) => {
 			const it = d.it;
 			const prev = h('div', { class: 'icmp-prev' });
@@ -248,16 +249,16 @@ export function createView(api) {
 				prev,
 				h('div', { class: 'icmp-item__name' }, h('i', { class: 'icmp-dot' }), h('b', { text: it.name || it.sec })),
 				h('div', { class: 'icmp-item__sub' }, h('span', { text: CAT_NAME[it.cat] || '' }),
-					it.slot ? h('span', { class: 'icmp-tag', text: 'надето' }) : it.belt ? h('span', { class: 'icmp-tag', text: 'на поясе' }) : null,
-					d.approx ? h('span', { class: 'icmp-tag icmp-tag--warn', 'data-tip': 'Нет item.stats в SDK: значения секции', text: '≈' }) : null),
-				h('button', { type: 'button', class: 'icmp-item__x', text: '✕', 'data-tip': 'Убрать из сравнения', onclick: () => api.remove(it.id) })));
+					it.slot ? h('span', { class: 'icmp-tag', text: tx('надето', 'worn') }) : it.belt ? h('span', { class: 'icmp-tag', text: tx('на поясе', 'on the belt') }) : null,
+					d.approx ? h('span', { class: 'icmp-tag icmp-tag--warn', 'data-tip': tx('Нет item.stats в SDK: значения секции', 'No item.stats in the SDK: the values of the section'), text: '≈' }) : null),
+				h('button', { type: 'button', class: 'icmp-item__x', text: '✕', 'data-tip': tx('Убрать из сравнения', 'Remove from the comparison'), onclick: () => api.remove(it.id) })));
 		});
 		// radar: every item of one kind
 		const groups = new Set(data.map((d) => d.stats?.group || d.it.cat));
 		const g = groups.size === 1 ? [...groups][0] : null;
 		const radar = g && S.radarAxes(g, data);
 		if (radar && radar.axes.some((a) => radar.per.some((m) => a.of(m) != null))) {
-			grid.append(h('div', { class: 'icmp-cell icmp-cat', style: { gridColumn: `1 / span ${n + 1}` }, text: 'Профиль' }));
+			grid.append(h('div', { class: 'icmp-cell icmp-cat', style: { gridColumn: `1 / span ${n + 1}` }, text: tx('Профиль', 'Profile') }));
 			grid.append(h('div', { class: 'icmp-cell icmp-radar', style: { gridColumn: `1 / span ${n + 1}` } }, radarSvg(radar, data)));
 		}
 		// the table
@@ -277,7 +278,7 @@ export function createView(api) {
 		}
 		const body = h('div', { class: 'icmp-win__body' }, grid);
 		el.replaceChildren(head, heads, body,
-			h('div', { class: 'icmp-win__foot icmp-muted', text: 'Лучшее значение отмечено. Наведение на предмет — сравнение с надетым, Shift — все характеристики. Esc — закрыть.' }));
+			h('div', { class: 'icmp-win__foot icmp-muted', text: tx('Лучшее значение отмечено. Наведение на предмет — сравнение с надетым, Shift — все характеристики. Esc — закрыть.', 'The best value is marked. Hover over an item to compare it with the worn one, Shift: all characteristics. Esc: close.') }));
 		fit();
 		// the heads line up with the body's columns: the body's scrollbar width on the right of the heads too
 		const gutter = () => { heads.style.paddingRight = `${Math.max(0, body.offsetWidth - body.clientWidth)}px`; };

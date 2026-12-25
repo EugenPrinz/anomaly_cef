@@ -20,6 +20,7 @@
 #include "../xrRenderDX10/dx10ConstantBuffer.h"
 
 #include "../xrRender/ShaderResourceTraits.h"
+#include "../../xrEngine/load_par.h" // [ext:webui]
 
 #ifdef USE_DX11
 SHS* CResourceManager::_CreateHS(LPCSTR Name)
@@ -663,6 +664,7 @@ CTexture* CResourceManager::_CreateTexture(LPCSTR _Name)
 		m_textures.insert(mk_pair(T->set_name(Name), T));
 		T->Preload();
 		if (Device.b_is_Ready && !bDeferredLoad) T->Load();
+		else if (load_par::g_batch) ++load_par::g_batch_textures; // [ext:webui]
 		return T;
 	}
 }

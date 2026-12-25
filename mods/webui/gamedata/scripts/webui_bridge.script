@@ -5,7 +5,13 @@
 --                                                msg - the JSON decoded (a table, a string...), nil if not JSON; raw - the
 --                                                string; seq - the frame tag of sendFrame (0 for send)
 --   webui_bridge.on_events(name, fn(kind, data)) "loaded" (data - HTTP status), "load_error", "blur" (the page gave the
---                                                input back), "closed" (the page closed itself), "reloaded" (webui_reload)
+--                                                input back), "closed" (the page closed itself), "reloaded" (webui_reload),
+--                                                "crashed" (its page process ended or it stopped painting: the engine
+--                                                reloads it, gave the input back; "loaded" follows), "failed" (crashed
+--                                                3 times a minute: given up), "timeout" (no frame 15 s after it opened)
+--   webui_bridge.core_state()                    "off" / "starting" / "ready" / "failed" (the browser of the engine)
+--   webui_bridge.when_ready(fn, key)             fn now when the browser is up, else once it is (key: one per key);
+--                                                on_webui_event("", "core", "ready" | "failed <why>") says it too
 --   webui_bridge.on_frame(name, fn(seq), key)    the frame with the tag seq of the page is on the screen in this game
 --                                                frame (called early in the frame, before the level updates); several
 --                                                listeners per view, key names one (to remove it: on_frame(name, nil, key))
@@ -36,6 +42,8 @@ local frame_handlers = {}   -- name -> { key -> fn }
 local callbacks_added = false
 local CONSENT_VIEW = "webui-consent"            -- the view of the questions of the permissions (below)
 local on_consent_message, on_consent_event
+local asking = nil             -- the question of a permission on the screen
+local consent_prev_focus = ""  -- the window under it
 
 function on(name, fn)
 	handlers[name] = fn
@@ -300,12 +308,51 @@ function on_message(name, raw, seq, source)
 end
 
 
+-- the state of the browser of the engine: "off" (not started), "starting", "ready", "failed" (an older engine: "ready"
+-- when webui.available() says so). A window asked while it starts is native that once; when_ready(fn) runs fn now
+-- or once it is up (on_webui_event "", "core", "ready"), so no script polls and none stays native for the run
+function core_state()
+	if not webui then return "failed" end
+	if webui.state then return webui.state() end
+	return webui.available() and "ready" or "failed"
+end
+
+local ready_waiters = {}
+function when_ready(fn, key)
+	if core_state() == "ready" then
+		local ok, err = pcall(fn)
+		if not ok then printf("! webui_bridge.when_ready: %s", tostring(err)) end
+		return true
+	end
+	ready_waiters[key or (#ready_waiters + 1)] = fn
+	return false
+end
+
+local function core_event(kind, data)
+	if kind ~= "core" then return end
+	if tostring(data):sub(1, 5) == "ready" then
+		local list = ready_waiters
+		ready_waiters = {}
+		for k, fn in pairs(list) do
+			local ok, err = pcall(fn)
+			if not ok then printf("! webui_bridge.when_ready [%s]: %s", tostring(k), tostring(err)) end
+		end
+	else
+		ready_waiters = {} -- failed: nothing waits for it any more
+		printf("! webui: the browser failed: %s", tostring(data))
+	end
+end
+
 -- the engine: loaded / load_error / blur / closed
 function on_event(name, kind, data)
+	if name == "" then core_event(kind, data) end
 	if name == CONSENT_VIEW then
 		on_consent_event(kind)
 		return
 	end
+	-- the question of a permission took the input from this window: it stays open under it and gets the input back
+	-- after the answer (a window closes on "blur": for it that is Esc)
+	if kind == "blur" and asking and name == consent_prev_focus then return end
 	local fn = event_handlers[name]
 	if fn then
 		local ok, err = pcall(fn, kind, data)
@@ -326,13 +373,28 @@ function route(id)
 	return nil
 end
 
--- opts: { web = fn(page), native = fn() }
+-- why a window is native now (open_window's log line); nil - it may be web
+function native_reason(id)
+	local st = core_state()
+	if st == "starting" or st == "off" then return "the browser is starting: native this time" end
+	if st == "failed" then return "the browser failed: " .. tostring(webui.last_error and webui.last_error() or "") end
+	if webui.window_mode and webui.window_mode(id) ~= "web" then return "the window is in native mode" end
+	if not route(id) then return "no page is registered for it" end
+	return nil
+end
+
+-- opts: { web = fn(page), native = fn() }; one line in the log for each opening: web or native, and why
 function open_window(id, opts)
 	local page = route(id)
 	if page and opts.web then
 		local ok, err = pcall(opts.web, page)
-		if ok then return "web" end
-		printf("! webui_bridge.open_window [%s]: the web page failed (%s), the native window", id, err)
+		if ok then
+			printf("~ webui: window [%s] web (%s)", tostring(id), tostring(page))
+			return "web"
+		end
+		printf("! webui: window [%s] native: its web page failed (%s)", tostring(id), tostring(err))
+	else
+		printf("~ webui: window [%s] native: %s", tostring(id), tostring(native_reason(id) or "no web opener"))
 	end
 	if opts.native then opts.native() end
 	return "native"
@@ -419,10 +481,15 @@ end
 -- that declared one has it in the state "ask" until the player answers. The question is a page of the game
 -- (core/consent.html) in a view of its own that takes the mouse and the keyboard: the addon can not draw it, click it
 -- or navigate to it as itself. "Allow always" switches the permission on (webui_permission, saved), "Allow once"
--- lets this call (and the calls waiting with it) through, "Deny" refuses it and every ask of it till the game restarts.
+-- lets this call (the calls waiting with it, the rest of its batch) through, "Deny" refuses it and every ask of it till the game restarts.
 -- No answer in 60 s, Esc, a closed question - deny.
 --
 --   webui_bridge.ask_permission(view, addon, perm, fn(granted))   fn at once when the state is on/off/undeclared
+--
+-- "network" has a stricter question: the list of the sites and what they get, the allowing buttons sleep for 5 s, "always"
+-- needs a tick. "Once" is till the game closes (a request is not a call Lua could let through one by one). The answer
+-- holds for the list the player saw: the engine asks again when the addon names other sites. by_player = true (5th
+-- argument): the player switches it on in the list of the addons - the same question, whatever was answered before.
 --
 -- The dispatcher of the SDK calls it when webui.permission_state(addon, perm) is "ask" and answers the page later.
 
@@ -430,10 +497,8 @@ local CONSENT_PAGE = "core/consent.html"
 local CONSENT_TICKS = 240      -- of on_tick (250 ms): 60 s
 
 local asks = {}                -- waiting questions: { id, view, addon, perm, cbs }
-local asking = nil             -- the one on the screen
 local ask_id = 0
 local consent_ready = false
-local consent_prev_focus = ""
 local session_denied = {}      -- "addon|perm" -> true
 
 local function call_all(q, granted)
@@ -443,19 +508,27 @@ local function call_all(q, granted)
 	end
 end
 
-local function addon_name(folder)
+local function addon_of(folder)
 	for _, a in ipairs(addons()) do
-		if a.folder == folder then return a.name or folder end
+		if a.folder == folder then return a end
 	end
-	return folder
+	return {}
 end
 
 local show_next
 
 local function send_question()
 	if not asking or not consent_ready then return end
-	send(CONSENT_VIEW, { type = "consent.ask", id = asking.id, addon = addon_name(asking.addon), folder = asking.addon,
-		perm = asking.perm })
+	local a = addon_of(asking.addon)
+	local m = { type = "consent.ask", id = asking.id, addon = a.name or asking.addon, folder = asking.addon,
+		perm = asking.perm }
+	local ok, lang = pcall(game.translate_string, "ui_st_webui_item_view_lang")
+	m.lang = ok and lang == "en" and "en" or "ru"
+	if asking.perm == "network" then
+		m.author, m.version = a.author or "", a.version or ""
+		m.hosts, m.embeds, m.sites = a.hosts or {}, a.embeds or {}, a.sites or {}
+	end
+	send(CONSENT_VIEW, m)
 end
 
 local function finish(answer)
@@ -464,6 +537,10 @@ local function finish(answer)
 	asking = nil
 	if answer == "always" then
 		webui.set_permission(q.addon, q.perm, "on")
+		session_denied[q.addon .. "|" .. q.perm] = nil
+	elseif answer == "once" and q.perm == "network" then
+		webui.set_permission(q.addon, q.perm, "session")
+		session_denied[q.addon .. "|" .. q.perm] = nil
 	elseif answer ~= "once" then
 		session_denied[q.addon .. "|" .. q.perm] = true
 	end
@@ -498,11 +575,11 @@ show_next = function()
 	send_question()
 end
 
-function ask_permission(view, addon, perm, cb)
+function ask_permission(view, addon, perm, cb, by_player)
 	local state = webui.permission_state(addon or "", perm or "")
-	if state ~= "ask" then return cb(state == "on") end
+	if state == "undeclared" or state == "on" or (state ~= "ask" and not by_player) then return cb(state == "on") end
 	local key = addon .. "|" .. perm
-	if session_denied[key] then return cb(false) end
+	if session_denied[key] and not by_player then return cb(false) end
 	-- one question per addon and permission: the calls wait for the same answer
 	if asking and asking.addon == addon and asking.perm == perm then
 		asking.cbs[#asking.cbs + 1] = cb

@@ -8,7 +8,7 @@
 компоненти, невеликий реактивний стан, фокус для клавіатури й геймпада, дані гри з Lua та сторінкова частина API аддонів.
 Звичайні ES-модулі та CSS: без збирання, без npm, працює офлайн, вантажиться з `gamedata\webui\kit\` як `https://webui.local/kit/...`.
 
-Вітрина всіх компонентів — `kit/showcase.html` (у грі — **Scroll Lock**, див. нижче; у браузері — теж, з даними-заглушками).
+Вітрина всіх компонентів — `kit/showcase.html` (у грі — **Scroll Lock** з модом розробника `mods/webui_demo`; у браузері — теж, з даними-заглушками).
 
 ## Склад
 
@@ -33,6 +33,7 @@ kit/
   js/addons.js            теми, слоти віджетів, хуки, завантажувач аддонів
   js/textures.js          текстури гри: регіони атласів, склеювання рамок, змінні скіна (kit.tex)
   js/icons3d.js           прозорі вікна під 3D-моделі предметів (конвенція 'cells' / 'no3d' / 'i3d')
+  js/scroll.js            прокручування: список, який крутять, стає окремим шаром (плавно поруч із грою); колесо після краю списку
   js/tutorial.js          навчання: уроки з прожектором за даними (JSON), F1 — уроки вікна; css/tutorial.css
   js/mock.js              «гра понарошку» для браузера (актор, рюкзак, схованка, торговець, склад на 3000, API гри)
   js/api_catalog.js       білий список API гри як дані (генерує tools/gen_api.lua)
@@ -232,6 +233,7 @@ ui.itemGrid({
   Шари кита (підказка, меню, діалог) непрозорі й закривають моделі — їх рушій малює ПІД сторінкою.
   Клітинка, яку обрізає її область прокрутки, надсилається з `clip: { x, y, w, h }` (видима частина, частки екрана) — лише
   коли рушій повідомив, що обрізає моделі за нею (`i3d { clip: true }`); до того така клітинка показує пласку іконку.
+  На DX8–DX10 моделей немає: `webui_icons3d` сам каже про це сторінці, і кит показує іконки гри.
 - **Тексти гри.** Рядки гри несуть розмітку CUIStatic: `%c[ui_gray_1]` (колір за іменем із `color_defs.xml`),
   `%c[a,r,g,b]`, `%c[default]`, `\n` (два символи) — перенесення рядка. `kit.gameText(s)` → фрагмент із кольоровими `<span>` і `<br>`
   (порожні рядки по краях прибрано, надто темні кольори гри трохи освітлено для темних вікон), `kit.gameTextPlain(s)` —
@@ -281,7 +283,7 @@ webui_kit.allow(view, id, "box")          -- дозвіл сторінці на 
 webui_kit.forbid(view[, id])
 webui_kit.set_theme("pda", { ["--kit-accent"] = "#6edc82" }[, view])
 webui_kit.addons_provider = function(page) return { { id = "x", module = "addons/x/main.js" } } end
-webui_kit.open_showcase()                 -- Scroll Lock у грі
+webui_kit.open_showcase()                 -- вітрина (Scroll Lock з mods/webui_demo)
 ```
 
 Дозволи: сторінка завжди має доступ до актора і лише до тих чужих інвентарів, які Lua дозволив її виду (`allow`). Дії
@@ -491,7 +493,7 @@ catch (e) { if (e instanceof kit.GameError) console.log(e.code, e.message); }   
   прийшло з хендлом; `obj.id`, `obj.sec`, `obj.$obj` — поля. Порожня таблиця Lua там, де каталог обіцяє список
   (`string[]`, `GameObject[]`), на сторінці — `[]`.
 - **Протокол:** `{type:'kit.call', rid, fn, args, via?}` / `{type:'kit.batch', rid, calls:[{fn, args}], via?}` →
-  `{type:'kit.res', rid, ok, data | error:{code, message}}`; `{type:'kit.on'|'kit.off', event}` → `{type:'kit.event', event, data}`.
+  `{type:'kit.res', rid, ok, data | error:{code, message}}`; `{type:'kit.on'|'kit.off', event}` → `{type:'kit.event', event, data}`. Lua → сторінка `{type:'kit.hello'}`: повтори свої `kit.on` / `kit.sub` (сторінка завантажилась або скрипти гри почались заново); кіт відповідає сам.
 - **Типи для VS Code:** `kit/game.d.ts` (сигнатури, дозволи й обмеження в підказках). Він і `js/api_catalog.js`
   генеруються з каталогу: `lua webui\kit\tools\gen_api.lua` (з `mods\webui\gamedata`) — після зміни каталогу.
 - **У браузері** `mock.js` відповідає на той самий протокол із тими самими дозволами, схемами, лімітами й кодами помилок;

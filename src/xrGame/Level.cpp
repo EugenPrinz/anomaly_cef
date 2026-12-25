@@ -70,6 +70,7 @@
 #include "debug_text_tree.h"
 #endif
 #include "ext/webui/webui_hooks.h" // [ext:webui]
+#include "../xrEngine/load_par.h" // [ext:webui]
 extern ENGINE_API bool g_dedicated_server;
 extern ENGINE_API BOOL	g_bootComplete;
 extern CUISequencer* g_tutorial;
@@ -845,6 +846,8 @@ void CLevel::ProcessGameEvents()
 #endif
 //-AVO
 			it++; // Move to next event
+			load_par::pulse(load_par::spawn); // [ext:webui] all the objects of a level are made here in its first frame
+			load_par::step("a game event"); // [ext:webui]
 			switch (ID)
 			{
 			case M_SPAWN:
@@ -1015,7 +1018,10 @@ void CLevel::OnFrame()
 		Device.Statistic->netClient1.End();
 	}
 	
-	ProcessGameEvents();
+	{
+		load_par::texture_batch together; // [ext:webui]
+		ProcessGameEvents();
+	}
 #ifdef SPAWN_ANTIFREEZE
 	{
 		bool queueEmpty = false;

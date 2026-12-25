@@ -86,6 +86,7 @@ inventory = inv_extra.js, inv_extra.css
 | `module`, `pages`, `css` | `[addon]` | файл `.js`; список id; список файлів | передає kit через `webui_bridge.addons_for_page(page)` (§9) |
 | `permissions` | `[addon]` | список дозволів | дозволи викликів SDK і подій (§15); видно у `webui.addons()` (`permissions`, `granted`) і `webui_permission` |
 | `description` | `[addon]` | рядок (UTF-8) | опис для сторінки аддонів; видно у `webui.addons()` |
+| `name_rus`, `description_rus`, … | `[addon]` | рядок (UTF-8) | той самий текст для гри цією мовою: `<ключ>_<мова>`, мова — як у `localization.ltx` (`rus`, `eng`, `ukr`…). Працює для `name` і `description`, а в `[dialog]` — для `text` і `answer`. Немає ключа — береться загальний; українська гра спершу шукає `_ukr`, потім `_rus`. Загальний ключ краще писати англійською |
 | `fps` | `[addon]` | число 1..240 | скільки кадрів на секунду малюють сторінки аддона (вікна й HUD-віджети). За замовчуванням — частота екрана, але не більше 60. Понад 60 — лише на моніторі з такою частотою і лише в режимі відмальовування gpu (обмеження CEF). Менше — дешевше (ефекти HUD на 30). Lua може перевизначити через `webui.frame_rate(view, n)`; `n = 0` повертає значення аддона |
 | `hosts` | `[addon]` | список хостів | дозволяє запити й переходи на `https://<хост>` (і піддомени) та додає їх у `connect-src` сторінок аддона — лише коли дозвіл `network` увімкнено |
 | `<window id> = <сторінка>` | `[windows]` | файл `.html` або URL | кандидат на сторінку вікна (§3, §4) |
@@ -168,7 +169,7 @@ webui_bridge.open_window("X", {
 режим відкритого вікна, його треба закрити й відкрити знову.
 
 Стандартні сторінки етапів реєструються так само, як аддони, але з низьким пріоритетом:
-`webui.register_window("inventory", "demo/grid.html", -100, "webui demo")` (так робить демо).
+`webui.register_window("inventory", "addons/hello/inventory.html", -100, "hello")`.
 
 ---
 
@@ -419,7 +420,7 @@ await game.storage.set('best', 42);                        // сховище а�
 
 Протокол поверх `window.webui`: `{type:'kit.call', rid, fn, args, via?}` і `{type:'kit.batch', rid, calls, via?}` →
 `{type:'kit.res', rid, ok, data | error:{code, message}}`; `{type:'kit.on'|'kit.off', event}` →
-`{type:'kit.event', event, data}`.
+`{type:'kit.event', event, data}`. Lua → сторінка `{type:'kit.hello'}`: повтори свої `kit.on` / `kit.sub` (сторінка завантажилась або скрипти гри почались заново); кіт відповідає сам.
 
 ### 13.1. Хто що робить
 

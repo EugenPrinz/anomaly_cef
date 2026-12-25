@@ -3,6 +3,7 @@
 #include "IGame_Persistent.h"
 #include "igame_objectpool.h"
 #include "xr_object.h"
+#include "load_par.h" // [ext:webui]
 
 IGame_ObjectPool::IGame_ObjectPool(void)
 {
@@ -27,12 +28,14 @@ void IGame_ObjectPool::prefetch()
 	for (CInifile::SectCIt I = sect.Data.begin(); I != sect.Data.end(); I++)
 	{
 		const CInifile::Item& item = *I;
+		load_par::step("prefetch of the object", item.first.c_str()); // [ext:webui]
 		CLASS_ID CLS = pSettings->r_clsid(item.first.c_str(), "class");
 		p_count++;
 		CObject* pObject = (CObject*)NEW_INSTANCE(CLS);
 		pObject->Load(item.first.c_str());
 		VERIFY2(pObject->cNameSect().c_str(), item.first.c_str());
 		m_PrefetchObjects.push_back(pObject);
+		load_par::pulse(load_par::prefetch); // [ext:webui]
 	}
 
 	// out statistic

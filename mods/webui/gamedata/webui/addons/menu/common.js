@@ -57,7 +57,7 @@ const TEXTS = {
 	},
 };
 
-export const lang = signal('ru');
+export const lang = signal(kit.lang); // Lua says it once more
 export function t(key, ...args) {
 	const s = (TEXTS[lang.peek()] || TEXTS.ru)[key] ?? TEXTS.ru[key] ?? key;
 	return args.length ? s.replace(/\{(\d)\}/g, (_, i) => String(args[i] ?? '')) : s;
@@ -86,17 +86,23 @@ export function keyName(k) {
 }
 
 // the background of the game's main menu: ui\ui_actor_main_menu, the rect 0,0,1280,768 of the file stretched over
-// the screen (ui_mm_main.xml); the size of the file is learned from the image
+// the screen (ui_mm_main.xml); the size of the file is learned from the image.
+// An <img decoding="sync">, not a CSS background: Chromium paints without a big CSS picture while it decodes it again
+// (the menu opened, its buttons changed), and the grey under it flashed for some frames
+// -> a promise: the picture is there (or will not come)
 export function menuBackground(el) {
-	const url = '/tex/ui/ui_actor_main_menu.png';
 	const img = new Image();
+	const there = new Promise((done) => { img.addEventListener('load', done); img.addEventListener('error', done); setTimeout(done, 3000); });
+	img.decoding = 'sync';
+	img.alt = '';
 	img.onload = () => {
-		el.style.backgroundImage = `url("${url}")`;
-		el.style.backgroundSize = `${(img.naturalWidth / 1280) * 100}% ${(img.naturalHeight / 768) * 100}%`;
-		el.style.backgroundPosition = '0 0';
+		img.style.width = `${(img.naturalWidth / 1280) * 100}%`;
+		img.style.height = `${(img.naturalHeight / 768) * 100}%`;
+		el.replaceChildren(img);
 		el.classList.add('mm-bg--tex');
 	};
-	img.src = url;
+	img.src = '/tex/ui/ui_actor_main_menu.png';
+	return there;
 }
 
 // the thumbnail of a save (the engine: /save-thumb/<name>.png, the .dds of the save as PNG); the date of the file in
@@ -138,6 +144,16 @@ kit.bridge.on('menu.state', (m) => { if (m.state) setState(m.state); });
 export function setState(s) {
 	if (s.lang) lang.value = s.lang;
 	menuState.value = s;
+}
+// "menu.open" that came before the page was built waits for it
+let openFn = null;
+let openMsg = null;
+kit.bridge.on('menu.open', (m) => { if (m.state) setState(m.state); if (openFn) openFn(m); else openMsg = m; });
+export function onOpen(fn) {
+	openFn = fn;
+	const m = openMsg;
+	openMsg = null;
+	if (m) fn(m);
 }
 export async function loadState() {
 	try { setState(await call('menu.state')); } catch (e) { console.error('menu.state', e); }

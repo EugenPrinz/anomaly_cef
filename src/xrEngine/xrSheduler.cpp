@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
+#include "load_par.h" // [ext:webui]
 
 //#define DEBUG_SCHEDULER
 
@@ -364,6 +365,7 @@ void CSheduler::ProcessStep()
 
 
 		m_current_step_obj = T.Object;
+		load_par::step("scheduled update of", T.scheduled_name.c_str()); // [ext:webui]
 		// try {
 		T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
 		if (!m_current_step_obj)
@@ -380,6 +382,7 @@ void CSheduler::ProcessStep()
 #endif // DEBUG
 		// }
 		m_current_step_obj = NULL;
+		load_par::pulse(load_par::update); // [ext:webui]
 
 #ifdef DEBUG
 		// u32 execTime = eTimer.GetElapsed_ms ();

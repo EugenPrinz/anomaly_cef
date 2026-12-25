@@ -1,0 +1,10 @@
+.yt-browser { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.yt-bar { display: flex; gap: 6px; align-items: center; }
+.yt-field { flex: 1; min-width: 0; display: flex; }
+.yt-field > * { flex: 1; min-width: 0; }
+.yt-screen { flex: 1; min-height: 0; background: #000; display: grid; place-items: center; }
+.yt-screen iframe { width: 100%; height: 100%; border: 0; }
+.yt-empty { color: #8a8a80; }
+.yt-note { min-height: 1.3em; display: flex; justify-content: space-between; gap: 16px; }
+.yt-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8a8a80; }
+.yt-warn { color: #d8a25a; white-space: nowrap; }

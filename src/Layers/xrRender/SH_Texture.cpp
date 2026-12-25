@@ -12,6 +12,7 @@
 #include "gifPlayer.h"
 
 #include "dxRenderDeviceRender.h"
+#include "../../xrEngine/webui_textures.h" // [ext:webui]
 
 #define		PRIORITY_HIGH	12
 #define		PRIORITY_NORMAL	8
@@ -71,6 +72,7 @@ void CTexture::PostLoad()
 {
 	if (pTheora) bind = fastdelegate::FastDelegate1<u32>(this, &CTexture::apply_theora);
 	else if (pAVI) bind = fastdelegate::FastDelegate1<u32>(this, &CTexture::apply_avi);
+	else if (m_is_webui) bind = fastdelegate::FastDelegate1<u32>(this, &CTexture::apply_webui); // [ext:webui]
 	else if (!seqDATA.empty()) bind = fastdelegate::FastDelegate1<u32>(this, &CTexture::apply_seq);
     else if (gifPlayer) bind = fastdelegate::FastDelegate1<u32>(this, &CTexture::apply_gif);
 	else bind = fastdelegate::FastDelegate1<u32>(this, &CTexture::apply_normal);
@@ -166,10 +168,72 @@ void CTexture::apply_normal(u32 dwStage)
 	CHK_DX(HW.pDevice->SetTexture(dwStage,pSurface));
 };
 
-void CTexture::apply_webui(u32 dwStage) // [ext:webui] no web views in DX9 (dx10SH_Texture.cpp draws them)
+// [ext:webui] the frame of the web view of the name ("$webui$<view>"), as in dx10SH_Texture.cpp; here the frames always
+// come on the CPU. The texture is a managed one: it lives through a reset of the device
+void CTexture::apply_webui(u32 dwStage)
 {
+	webui_update();
 	apply_normal(dwStage);
 };
+
+void CTexture::webui_update()
+{
+	IWebUITextureSource* src = g_webui_textures;
+	const char* view = cName.c_str() + WEBUI_TEXTURE_PREFIX_LEN;
+	WebUIFrame f;
+	if (!m_is_webui || !src || !src->frame(view, f) || f.version == m_webui_version || !f.w || !f.h || !f.bits)
+		return;
+	LARGE_INTEGER t0, t1, freq;
+	QueryPerformanceCounter(&t0);
+	bool whole = (m_webui_version == 0);
+	if (!pSurface || get_Width() != f.w || get_Height() != f.h)
+	{
+		ID3DTexture2D* tex = nullptr;
+		if (FAILED(HW.pDevice->CreateTexture(f.w, f.h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex, nullptr)))
+			tex = nullptr;
+		surface_set(tex);
+		_RELEASE(tex);
+		flags.MemoryUsage = pSurface ? f.w * f.h * 4 : 0;
+		whole = true;
+	}
+	if (!pSurface)
+		return;
+	RECT r = {LONG(f.dirty_x), LONG(f.dirty_y), LONG(f.dirty_x + f.dirty_w), LONG(f.dirty_y + f.dirty_h)};
+	if (whole)
+		SetRect(&r, 0, 0, f.w, f.h);
+	if (r.right > r.left && r.bottom > r.top)
+	{
+		D3DLOCKED_RECT to;
+		if (FAILED(((ID3DTexture2D*)pSurface)->LockRect(0, &to, &r, 0)))
+			return; // the next bind tries again
+		const size_t row = size_t(r.right - r.left) * 4;
+		const u8* from = (const u8*)f.bits + (size_t(r.top) * f.w + r.left) * 4;
+		for (LONG y = r.top; y < r.bottom; ++y, from += size_t(f.w) * 4)
+			CopyMemory((u8*)to.pBits + size_t(y - r.top) * to.Pitch, from, row);
+		((ID3DTexture2D*)pSurface)->UnlockRect(0);
+	}
+	m_webui_version = f.version;
+	QueryPerformanceCounter(&t1);
+	QueryPerformanceFrequency(&freq);
+	src->taken(view, f.version, unsigned((t1.QuadPart - t0.QuadPart) * 1000000 / freq.QuadPart));
+}
+
+namespace
+{
+	// the texture of a view takes its latched frame now (webui_textures.h)
+	void webui_update_texture(const char* view)
+	{
+		string_path name;
+		xr_sprintf(name, "%s%s", WEBUI_TEXTURE_PREFIX, view);
+		if (CTexture* t = DEV->_FindTexture(name))
+			t->webui_update();
+	}
+
+	struct webui_update_registrar
+	{
+		webui_update_registrar() { g_webui_update_texture = &webui_update_texture; }
+	} g_webui_update_registrar;
+}
 
 void CTexture::Preload()
 {
@@ -191,9 +255,24 @@ void CTexture::Load()
 		flags.bUser = true;
 		return;
 	}
-	if (0 == strncmp(*cName, "$webui$", 7)) // [ext:webui] the web views draw in DX10/DX11 only: empty here
-	{
+	if (0 == strncmp(*cName, WEBUI_TEXTURE_PREFIX, WEBUI_TEXTURE_PREFIX_LEN)) // [ext:webui] the surface comes with the
+	{                                                                         // first frame (apply_webui)
 		m_is_webui = true;
+		m_webui_version = 0;
+		// until then one clear pixel: DX9 draws a stage without a texture white (DX10/DX11 - clear)
+		ID3DTexture2D* clear = nullptr;
+		D3DLOCKED_RECT px;
+		if (SUCCEEDED(HW.pDevice->CreateTexture(1, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &clear, nullptr)))
+		{
+			if (SUCCEEDED(clear->LockRect(0, &px, nullptr, 0)))
+			{
+				*(u32*)px.pBits = 0;
+				clear->UnlockRect(0);
+			}
+			surface_set(clear);
+			_RELEASE(clear);
+		}
+		PostLoad();
 		return;
 	}
 

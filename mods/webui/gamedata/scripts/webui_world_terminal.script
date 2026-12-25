@@ -31,7 +31,6 @@ local REACH = 2.0      -- metres from the eye to the screen to use it
 local LEAVE = 2.6      -- look mode: the eye further than this from the screen lets go
 local HIDE_FAR = 35    -- further than this the page stops painting (the screen keeps its last frame)
 local NEWS_MAX = 30
-local DIK_END = DIK_keys and DIK_keys.DIK_END
 
 local overrides = {}   -- level name -> { x, y, z, h } placed by hand in a -dbg game (Shift+End), saved
 local terms = {}       -- key (level name) -> { view, att, pos, h, scr, surfaces, hidden, near, time }
@@ -62,6 +61,7 @@ end
 
 local function enabled()
 	if not (webui and webui.available and webui.available()) then return false end
+	if webui.window_mode and webui.window_mode(ADDON) ~= "web" then return false end -- webui_mode, webui_window world_terminal
 	if webui.addon_enabled then return webui.addon_enabled(ADDON) ~= false end
 	return true
 end
@@ -435,8 +435,10 @@ local function put_level()
 	if x then put(lvl, x, y, z, h) end
 end
 
--- -dbg: Shift+End puts the terminal of this level at the crosshair, the screen toward the player (kept in the save)
-local function place_at_crosshair()
+-- puts the terminal of this level at the crosshair, the screen toward the player (kept in the save); for developers:
+-- mods/webui_demo has it on Shift+End
+function place_at_crosshair()
+	if not enabled() then return end
 	local cp, cd = device().cam_pos, device().cam_dir
 	local d = ray(cp, cd, 5)
 	if not d then return end
@@ -447,7 +449,7 @@ local function place_at_crosshair()
 	overrides[lvl] = { x = x, y = y, z = z, h = h }
 	put(lvl, x, y, z, h)
 	printf("~ world_terminal: for configs\\mod_system_webui_world_terminal.ltx [webui_world_terminal]:")
-	printf("%s = %.2f, %.2f, %.2f, %.0f", lvl, x, y, z, math.deg(look))
+	printf("%s", string.format("%s = %.2f, %.2f, %.2f, %.0f", lvl, x, y, z, math.deg(look)))
 	actor_menu.set_msg(1, string.format("world_terminal: %s = %.2f, %.2f, %.2f, %.0f (log)", lvl, x, y, z, math.deg(look)), 6)
 end
 
@@ -545,6 +547,14 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- callbacks
 
+local was_on = nil
+
+local function remove_all()
+	if using then leave() end
+	for id in pairs(terms) do remove(id) end
+	looking = nil
+end
+
 local function actor_on_update()
 	if using then
 		if using.mode == "look" then safe(update_look) end
@@ -554,6 +564,12 @@ local function actor_on_update()
 	local now = time_global()
 	if now < next_poll then return end
 	next_poll = now + 500
+	local on = enabled()
+	if on ~= was_on then -- the mode was switched: native - the terminals go, web - put back below
+		was_on = on
+		if not on then remove_all() end
+		tried = {}
+	end
 	local lvl = level.name()
 	if not tried[lvl] then
 		tried[lvl] = true
@@ -578,20 +594,10 @@ local function actor_on_update()
 	end
 end
 
-local function held(dik)
-	if not key_state then return false end
-	local r = key_state(dik)
-	return r == true or (type(r) == "number" and r ~= 0)
-end
-
 local function on_before_key_press(dik, bind, dis, flags)
 	if not using then
 		if looking and bind == key_bindings.kUSE then
 			safe(enter, looking)
-			flags.ret_value = false
-		elseif DIK_END and dik == DIK_END and webui.debug and webui.debug() and enabled()
-			and (held(DIK_keys.DIK_LSHIFT) or held(DIK_keys.DIK_RSHIFT)) then
-			safe(place_at_crosshair)
 			flags.ret_value = false
 		end
 		return
@@ -613,12 +619,6 @@ local function on_mouse_wheel(d, flags)
 	if not (using and using.mode == "look") then return end
 	if using.inside then send(using.id, { type = "wt.wheel", x = using.x, y = using.y, d = d == 1 and -1 or 1 }) end
 	flags.ret_value = false
-end
-
-local function remove_all()
-	if using then leave() end
-	for id in pairs(terms) do remove(id) end
-	looking = nil
 end
 
 local function on_webui_event(name, kind, data)

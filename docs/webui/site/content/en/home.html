@@ -1,0 +1,78 @@
+---
+title: anomaly_cef — web interfaces for S.T.A.L.K.E.R. Anomaly
+description: An experimental version of the S.T.A.L.K.E.R. Anomaly 1.5.3 engine with built-in Chromium. Windows, HUD and game mechanics in HTML, CSS and JavaScript.
+---
+<section class="hero">
+<h1>Web interfaces for S.T.A.L.K.E.R. Anomaly</h1>
+<p class="sub">An experimental version of the Anomaly 1.5.3 engine with the Chromium browser built in. Windows, HUD widgets and game mechanics are created with HTML, CSS and JavaScript.</p>
+<p class="actions"><a class="btn main" href="wiki:first-addon">Create an addon</a><a class="btn" href="wiki:index">Documentation</a><a class="btn" href="https://youtu.be/hDyNGoyn1h0">Watch the video</a></p>
+<p class="note alert"><strong>This is an experiment, not a finished mod.</strong> The final version is still far away: expect bugs, unfinished windows and changes that break old addons and settings. Back up your saves before installing.</p>
+<p class="note">Open beta. <a href="https://github.com/EugenPrinz/anomaly_cef/releases">Download the archive</a> · <a href="wiki:install">how to install</a> · <a href="wiki:build">build from source</a>.</p>
+<div class="example">
+{{tabs examples/hello/diary.js examples/hello/addon.ltx examples/hello/diary.html examples/hello/diary.css}}
+{{demo src="addons/hello/diary.html?ask=money.write&perms=storage,money.write" addr="https://webui.local/addons/hello/diary.html" poster="hello.webp" caption="The window created by this code. The player's data is simulated." w=720 h=520}}
+</div>
+</section>
+
+<section>
+<h2>Framework capabilities</h2>
+<p class="sub">Examples of interfaces built with webui. In-game screenshots.</p>
+<div class="shots two">
+<figure>{{img item-view.webp "M4A1 in full screen with labels tied to its parts"}}<figcaption><b>3D model rendering in the interface</b>Game models are displayed on a page with their own camera and lighting. Interface elements can be attached to the bones of a model.</figcaption></figure>
+<figure>{{img inventory.webp "Grid inventory with a panel added by another addon"}}<figcaption><b>Extensible windows</b>Windows are built with HTML, CSS and JavaScript. Addons add panels and elements to them without modifying the original files.</figcaption></figure>
+<figure>{{img pda-browser.webp "YouTube on the screen of the 3D PDA in the hands of the player"}}<figcaption><b>Web content on objects in the game world</b>Pages are rendered on the screens of 3D models. Video, audio and external sites are supported; network access requires the permission of the player.</figcaption></figure>
+<figure>{{img hud-layout.webp "HUD editor: widgets of several addons on one grid"}}<figcaption><b>Modular HUD</b>Addons place widgets on a shared HUD layer. The position and size of the elements are configured in the built-in editor.</figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>Included interfaces</h2>
+<p class="sub">The main menu, PDA, inventory, HUD, dialogue and loading screen. The original interface remains in the game and can be turned on in the options.</p>
+<div class="shots">
+<figure>{{img barter.webp "The barter window: the player's items, the exchange area and the trader's items"}}<figcaption><b>Barter</b>Item exchange with NPCs. Browser preview</figcaption></figure>
+<figure>{{img pda-map.webp "The map of Cordon in the PDA"}}<figcaption><b>PDA</b>The map, tasks, contacts and other tabs. Browser preview</figcaption></figure>
+<figure>{{img terminal.webp "A terminal screen with a list of contracts"}}<figcaption><b>Base terminal</b>A page on a monitor in the game world. Browser preview</figcaption></figure>
+</div>
+<p><a href="wiki:addons">All included addons</a></p>
+</section>
+
+<section class="row">
+<div>
+<h2>Where pages can be placed</h2>
+<p>The place of a page in the game is set in the <a href="wiki:manifest">manifest</a> of the addon.</p>
+</div>
+<div class="table"><table><tbody>
+<tr><td>Game window</td><td>Replaces the inventory, PDA, dialogue or main menu</td></tr>
+<tr><td>New window</td><td>Opens from a conversation with an NPC, from the addon list or from Lua</td></tr>
+<tr><td>HUD</td><td>A transparent page over the game image</td></tr>
+<tr><td>Existing page</td><td>Additional tabs, menu items and panels</td></tr>
+<tr><td>Object in the game world</td><td>An interactive screen of a monitor or another device</td></tr>
+<tr><td>Loading screen</td><td>Shows the actual loading progress</td></tr>
+</tbody></table></div>
+</section>
+
+<section class="row">
+<div>
+<h2>Permission control</h2>
+<p>By default addons can only read game data. Potentially dangerous actions are performed with the player's consent.</p>
+<p>Pages have no access to files on the computer. The Chromium system sandbox is not used yet, and permissions do not apply to Lua scripts of mods. <a href="wiki:permissions">More about security</a></p>
+</div>
+{{img consent-en.webp "A permission request: an addon asks for permission to change the amount of money"}}
+</section>
+
+<section class="row">
+<div>
+<h2>Getting started</h2>
+<p>Requires 64-bit Windows, DirectX 11, Anomaly 1.5.3 and Visual Studio 2022.</p>
+</div>
+<ol>
+<li><a href="wiki:build">Build the engine</a> with the webui module from the <a href="repo:">source code</a>.</li>
+<li>Back up the <code>bin</code> folder and <a href="wiki:install">copy the files</a> to the game folder.</li>
+<li>Run <code>AnomalyDX11.exe</code> and choose the new windows.</li>
+</ol>
+</section>
+
+<section class="row">
+<h2>Licences</h2>
+<div><p>The webui code is distributed under the GNU GPL v3. The X-Ray engine is covered by the GSC Game World licence, which prohibits commercial use. CEF and Chromium have their own licences. <a href="wiki:license">More about licences</a></p></div>
+</section>

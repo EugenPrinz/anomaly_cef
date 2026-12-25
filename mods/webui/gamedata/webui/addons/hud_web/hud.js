@@ -7,12 +7,13 @@
 //                    quick: [{ i, bind, sec, n }], opts: { belt } }                  ~2 a second, when it changed
 //   hud_web.marks  { marks: [{ k, x, z, kind, label }] }                           ~1 a second, when it changed
 //   hud_web.cam    { h, x, z }                                                     each game frame the camera turned
-//   hud_web.edit   { on }                                                          the layout editor (F8 in the game)
+//   hud_web.edit   { on }                                                          the layout editor (the addons manager opens it)
 // The page says hud_web.ready when it can draw (Lua hides the native parts only after that; hud_web.ping asks it again)
 // and hud_web.edit_done when the player closes the editor.
 //
 // The elements wear the game's own textures (/tex-region/<id>.png of the engine) and icons (/icon/<section>.png).
 // Other addons may put widgets into kit slots hud.left / hud.right (kit.widget({ slot: 'hud.right', ... })).
+import { tx } from '/kit/js/lang.js';
 import kit, { h, game, tex, bridge } from '/kit/js/kit.js';
 import { createLayout } from './layout.js';
 import { createCompass } from './compass.js';
@@ -49,13 +50,13 @@ const stBar = bar('st', 'ui_inGame2_Patroni_HUD_blue_bar');
 const vitals = h('div', { class: 'vit' },
 	h('div', { class: 'vit-main', style: { backgroundImage: T('ui_inGame2_Patroni_HUD_main_window') } }, hpBar, psyBar),
 	stBar);
-layout.add('vitals', vitals, { ax: 'l', ay: 'b', x: 22, y: 18 }, 'Здоровье и выносливость');
+layout.add('vitals', vitals, { ax: 'l', ay: 'b', x: 22, y: 18 }, tx('Здоровье и выносливость', 'Health and stamina'));
 
 // --------------------------------------------------------------------------------------------- the status icons
 // actor_status.script (UIIndicators): a slot background coloured by the level (white .. red), the icon over it; some
 // blink (ui_slow_blinking_alpha). The bleeding icon (blood_icon_part_1..3) goes first, as the old hud_states had it.
 const icons = h('div', { class: 'ind' });
-layout.add('icons', icons, { ax: 'l', ay: 'b', x: 300, y: 6 }, 'Индикаторы состояния');
+layout.add('icons', icons, { ax: 'l', ay: 'b', x: 300, y: 6 }, tx('Индикаторы состояния', 'Status icons'));
 const iconEls = new Map();
 function iconEl(k) {
 	let e = iconEls.get(k);
@@ -99,7 +100,7 @@ function setIcons(list, bleed) {
 const wMag = h('b', { class: 'wpn-mag', text: '—' });
 const wTotal = h('span', { class: 'wpn-total' });
 const wFire = h('span', { class: 'wpn-fire' });
-const wGl = h('span', { class: 'wpn-gl', text: 'ПГ' });
+const wGl = h('span', { class: 'wpn-gl', text: tx('ПГ', 'GL') });
 const wIcon = h('img', { class: 'wpn-icon', alt: '' });
 const wName = h('span', { class: 'wpn-ammo' });
 wIcon.addEventListener('error', () => { wIcon.style.visibility = 'hidden'; });
@@ -107,7 +108,7 @@ wIcon.addEventListener('load', () => { wIcon.style.visibility = ''; });
 const weapon = h('div', { class: 'wpn is-empty' },
 	h('div', { class: 'wpn-side' }, wFire, wGl),
 	h('div', { class: 'wpn-main' }, h('div', { class: 'wpn-count' }, wMag, wTotal), h('div', { class: 'wpn-ammoline' }, wIcon, wName)));
-layout.add('weapon', weapon, { ax: 'r', ay: 'b', x: 22, y: 8 }, 'Оружие и патроны');
+layout.add('weapon', weapon, { ax: 'r', ay: 'b', x: 22, y: 8 }, tx('Оружие и патроны', 'Weapon and ammo'));
 let lastAmmo = null;
 function setWeapon(w) {
 	weapon.classList.toggle('is-empty', !w);
@@ -129,7 +130,7 @@ function setWeapon(w) {
 // ---------------------------------------------------------------------------------------------------- the belt
 // item_artefact.script (UIBelt): the artefacts on the belt, each on the slot texture ui_hud_icon_artefact.
 const belt = h('div', { class: 'belt is-empty' });
-layout.add('belt', belt, { ax: 'r', ay: 'b', x: 200, y: 12 }, 'Пояс (артефакты)');
+layout.add('belt', belt, { ax: 'r', ay: 'b', x: 200, y: 12 }, tx('Пояс (артефакты)', 'Belt (artefacts)'));
 let beltSig = '';
 function setBelt(list, on) {
 	list = on === false ? [] : list;
@@ -144,7 +145,7 @@ function setBelt(list, on) {
 // ---------------------------------------------------------------------------------------------- the quick slots
 // maingame.xml quick_slot0..3 (the console variables slot_0..3): the item, how many the player has, the key.
 const quick = h('div', { class: 'quick is-empty' });
-layout.add('quick', quick, { ax: 'c', ay: 'b', x: 0, y: 14 }, 'Быстрые слоты');
+layout.add('quick', quick, { ax: 'c', ay: 'b', x: 0, y: 14 }, tx('Быстрые слоты', 'Quick slots'));
 const qEls = [0, 1, 2, 3].map((i) => {
 	const img = h('img', { class: 'q-icon', alt: '' });
 	img.addEventListener('error', () => { img.hidden = true; });
@@ -174,13 +175,13 @@ function setQuick(list) {
 
 // ----------------------------------------------------------------------------------------------- the compass
 const compass = createCompass();
-layout.add('compass', compass.el, { ax: 'c', ay: 't', x: 0, y: 12 }, 'Компас');
+layout.add('compass', compass.el, { ax: 'c', ay: 't', x: 0, y: 12 }, tx('Компас', 'Compass'));
 
 // ----------------------------------------------------------------------------------- slots for other addons
 const extL = h('div', { class: 'hud-ext' }, kit.slot('hud.left'));
 const extR = h('div', { class: 'hud-ext' }, kit.slot('hud.right'));
-layout.add('ext_left', extL, { ax: 'l', ay: 'c', x: 22, y: 0 }, 'Виджеты аддонов (слева)');
-layout.add('ext_right', extR, { ax: 'r', ay: 'c', x: 22, y: 0 }, 'Виджеты аддонов (справа)');
+layout.add('ext_left', extL, { ax: 'l', ay: 'c', x: 22, y: 0 }, tx('Виджеты аддонов (слева)', 'Addon widgets (left)'));
+layout.add('ext_right', extR, { ax: 'r', ay: 'c', x: 22, y: 0 }, tx('Виджеты аддонов (справа)', 'Addon widgets (right)'));
 
 // hud.free: each widget of this slot is an element of the layout of its own - moved, scaled and hidden in the editor
 // like the HUD's own ones, its place kept by its id ('w:<widget id>'). Where it is first: the layout of the widget -
@@ -281,8 +282,8 @@ if (!bridge.inGame) {
 	quick: [{ i: 1, bind: 'kQUICK_USE_1', sec: 'medkit', n: 3 }, { i: 2, bind: 'kQUICK_USE_2', sec: 'bandage', n: 5 }, { i: 3, bind: 'kQUICK_USE_3' }, { i: 4, bind: 'kQUICK_USE_4', sec: 'antirad', n: 0 }],
 	opts: { belt: true } });
 	bridge.emit({ type: 'hud_web.marks', marks: [
-		{ k: 'task:a', x: 120, z: 300, kind: 'task', label: 'Найти тайник' },
-		{ k: 'task:b', x: -200, z: -50, kind: 'task2', label: 'Убить химеру' },
+		{ k: 'task:a', x: 120, z: 300, kind: 'task', label: tx('Найти тайник', 'Find the stash') },
+		{ k: 'task:b', x: -200, z: -50, kind: 'task2', label: tx('Убить химеру', 'Kill the chimera') },
 		{ k: 'mate:1', x: 10, z: -20, kind: 'mate' }] });
 	if (P.get('edit')) layout.edit(true);
 	window.hudWeb = { layout, compass };
